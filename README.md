@@ -262,8 +262,9 @@ En todos los casos los destinatarios son:
    | `FMAIER@ENERSA.COM.AR` | MAIER, FERNANDO (admin) | 12684 |
    | `LMATEO@ENERSA.COM.AR` | MATEO, LUCAS JUAN MARCOS (admin) | 16088 |
    | `EECKERT@ENERSA.COM.AR` | ECKERT, ENZO EMANUEL (encargado de suministro) | 11123 |
-   | `GGRIMALDI@ENERSA.COM.AR` | GRIMALDI, GABRIEL | — |
+   | `GGRIMALDI@ENERSA.COM.AR` | GRIMALDI, GABRIEL | 10486 |
    | `RGIMENEZ@ENERSA.COM.AR` | GIMENEZ, ROSENDO EMANUEL | 13870 |
+   | `JESTEBEN@ENERSA.COM.AR` | ESTEBENET, JONATHAN | 13871 |
 
 2. **Además, al que hizo el pedido**, según su legajo, con la tabla `MAILS_POR_LEGAJO`
    del `Code.gs`. El mail de la **entrega** y el de la **anulación** también le llegan
@@ -276,7 +277,8 @@ Para **cambiar o agregar una casilla** se edita solo esta línea del `Code.gs` y
 vuelve a implementar:
 
 ```js
-'18286': 'GGRIMALDI@ENERSA.COM.AR',   // MIGNOLA, LUIS GABRIEL ← la casilla es de Grimaldi
+'10486': 'GGRIMALDI@ENERSA.COM.AR',   // GRIMALDI, GABRIEL
+'13871': 'JESTEBEN@ENERSA.COM.AR'     // ESTEBENET, JONATHAN
 ```
 
 Para verificar qué quedó cargado, en el navegador:
