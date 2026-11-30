@@ -70,6 +70,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     const LEGAJOS = [
         { legajo: '10246', nombre: 'VERA, LEANDRO FEDERICO' },
+        { legajo: '10486', nombre: 'GRIMALDI, GABRIEL' },
         { legajo: '11123', nombre: 'ECKERT, ENZO EMANUEL' },
         { legajo: '11166', nombre: 'OLGIATTI, DUILIO JOAQUIN' },
         { legajo: '11188', nombre: 'CIARROCA, ENZO SIMON' },
@@ -87,6 +88,7 @@ document.addEventListener('DOMContentLoaded', function () {
         { legajo: '12684', nombre: 'MAIER, FERNANDO' },
         { legajo: '13810', nombre: 'ISAAC, LEANDRO' },
         { legajo: '13870', nombre: 'GIMENEZ, ROSENDO EMANUEL' },
+        { legajo: '13871', nombre: 'ESTEBENET, JONATHAN' },
         { legajo: '16088', nombre: 'MATEO, LUCAS JUAN MARCOS' },
         { legajo: '17902', nombre: 'ALBARENQUE, FERNANDO' },
         { legajo: '18286', nombre: 'MIGNOLA, LUIS GABRIEL' },
