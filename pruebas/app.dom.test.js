@@ -1,0 +1,177 @@
+/**
+ * Pruebas de interfaz con jsdom (no se ejecutan en el sandbox de Arena, sí en una PC):
+ *   npm install --no-save jsdom
+ *   node pruebas/app.dom.test.js
+ */
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { JSDOM } = require('jsdom');
+
+const RAIZ = path.resolve(__dirname, '..');
+let HTML = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
+
+// El entorno de prueba no descarga CDNs: se quitan los <script>/<link> externos.
+HTML = HTML.replace(/<script src="https:\/\/[^"]+"><\/script>/g, '')
+           .replace(/<link rel="stylesheet" href="https:\/\/[^"]+">/g, '');
+
+const esperas = [];
+const dom = new JSDOM(HTML, {
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    url: 'https://leavera77.github.io/PedidosdematerialesMariaGrande/',
+    beforeParse(window) {
+        // fetch que nunca resuelve: simula la vista previa sin red.
+        window.fetch = () => new Promise(() => {});
+        window.XLSX = undefined;
+        window.alert = () => {};
+        window.confirm = () => true;
+        window.print = () => {};
+        window.TextEncoder = TextEncoder;
+    }
+});
+
+const { window } = dom;
+const { document } = window;
+const $ = (id) => document.getElementById(id);
+let pasadas = 0, falladas = 0;
+const ok = (c, m) => { if (c) { pasadas++; return; } falladas++; console.error('  ✗ ' + m); };
+const grupo = (n) => console.log('\n• ' + n);
+
+function disparar(el, tipo) { el.dispatchEvent(new window.Event(tipo, { bubbles: true })); }
+function escribir(el, valor) { el.value = valor; disparar(el, 'input'); }
+
+setTimeout(() => {
+    grupo('Estructura');
+    ok(!!$('loginModal'), 'existe la pantalla de identificación');
+    ok($('loginModal').style.display === 'flex', 'la identificación está abierta al iniciar');
+    ok(!!$('codigoObra'), 'existe el campo Código de Obra');
+    ok($('itemsContainer').querySelectorAll('.item-row').length === 1, 'arranca con una fila de material');
+    ok($('enviarPedidoBtn').disabled === true, 'sin sesión no se puede enviar');
+    ok($('addItemBtn').disabled === true, 'sin sesión no se pueden agregar materiales');
+    ok($('codigoObra').disabled === true, 'sin sesión el Código de Obra está bloqueado');
+    ok($('verPedidosBtn').style.display === 'none', 'el panel de administración está oculto para empleados');
+    ok($('verDespachoBtn').style.display === 'none', 'el botón de despacho está oculto sin sesión');
+    ok(!!$('remitoModal') && !!$('remitoContent'), 'existe la ventana de remito');
+    ok(!!$('cuenta') && !!$('centroCosto') && !!$('usoCodigo'), 'existen Cuenta, Centro de costo y Uso');
+    ok(!!$('cuentaLista') && !!$('centroCostoLista') && !!$('usoCodigoLista'), 'los tres tienen lista de búsqueda');
+    ok(!!$('ubicacion'), 'existe Ubicación geográfica (opcional)');
+    ok(!!window.CATALOGO_CUENTAS && window.CATALOGO_CUENTAS.length > 700,
+       'el plan de cuentas viene embebido en el HTML');
+    ok(!!window.CATALOGO_CENTROS && window.CATALOGO_CENTROS.length > 150,
+       'el plan de centros de costo viene embebido');
+
+    grupo('Índice de materiales (respaldo embebido, sin red)');
+    const input = $('itemsContainer').querySelector('.material-input');
+    escribir(input, 'aceite para trans');
+    const box = $('itemsContainer').querySelector('.suggestions-box');
+    ok(box.style.display === 'block', 'aparecen sugerencias al escribir');
+    const items = box.querySelectorAll('.sug-item');
+    ok(items.length > 0, 'hay al menos una sugerencia');
+    const primero = items[0];
+    ok(primero && primero.querySelector('.sug-matricula').textContent === '01511306473', 'la sugerencia muestra la matrícula 01511306473');
+    ok(primero && /Litro/.test(primero.querySelector('.sug-um').textContent), 'la sugerencia muestra la UM (Litro)');
+
+    // elegir con mousedown (igual que el navegador)
+    const ev = new window.Event('mousedown', { bubbles: true });
+    primero.dispatchEvent(ev);
+    const fila = $('itemsContainer').querySelector('.item-row');
+    ok(fila.querySelector('.material-matricula').value === '01511306473', 'al elegir se inserta la matrícula');
+    ok(fila.querySelector('.unit-input').value === 'Litro', 'al elegir se completa la unidad de medida');
+    ok(fila.querySelector('.material-input').value === 'Aceite para transformador', 'el nombre queda canónico');
+
+    grupo('Código de Obra');
+    escribir($('codigoObra'), 'ab-12cd34x');
+    ok($('codigoObra').value === 'AB12CD34', 'el código se normaliza a 8 alfanuméricos en mayúscula');
+    ok($('obraHint').className.indexOf('ok') >= 0, 'el aviso marca el código como válido');
+    escribir($('codigoObra'), 'ab-12');
+    ok($('obraHint').className.indexOf('error') >= 0, 'un código corto se marca como inválido');
+
+    grupo('Identificación (legajo)');
+    escribir($('legajoInput'), '11188');
+    $('loginForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    setTimeout(() => {
+        ok($('pasoCrearPin').style.display === 'block', 'un legajo sin PIN pasa a crear el PIN');
+        ok(/CIARROCA/.test($('crearNombre').textContent), 'muestra el nombre del empleado');
+
+        // crear PIN
+        escribir($('pinNuevo'), '1234');
+        escribir($('pinNuevo2'), '1234');
+        $('loginForm').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        setTimeout(() => {
+            grupo('Sesión');
+            ok($('loginModal').style.display === 'none', 'la identificación se cierra (PIN local válido)');
+            ok($('sessionBar').style.display === 'flex', 'aparece la barra de sesión');
+            ok($('enviarPedidoBtn').disabled === false, 'con sesión se habilita Enviar pedido');
+            ok($('codigoObra').disabled === false, 'con sesión se habilita el Código de Obra');
+            ok($('verMisPedidosBtn').style.display === 'inline-flex', 'el empleado ve "Mis pedidos"');
+            ok($('verPedidosBtn').style.display === 'none', 'el empleado NO ve el panel del almacén');
+
+            grupo('Validación del pedido');
+            escribir($('codigoObra'), 'OBRA2026');
+            fila.querySelector('.qty-input').value = '3';
+            // Sin cuenta/centro/uso/observaciones, el envío tiene que frenarse
+            $('enviarPedidoBtn').click();
+            setTimeout(() => {
+                ok(/Cuenta/i.test($('toast').textContent), 'sin cuenta no deja enviar: "' + $('toast').textContent + '"');
+
+                grupo('Imputación (cuenta + centro de costo + uso desde los planes)');
+                // se escribe en los buscadores y se elige de la lista
+                escribir($('cuenta'), '5120100');
+                const liCuenta = $('cuentaLista').querySelector('li[data-i]');
+                ok(!!liCuenta, 'el buscador de cuentas encuentra 5120100');
+                liCuenta.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                ok($('cuentaValor').value === '5120100', 'la cuenta elegida queda en el valor oculto');
+
+                escribir($('centroCosto'), 'almacenes');
+                const liCentro = $('centroCostoLista').querySelector('li[data-i]');
+                ok(!!liCentro && /0253/.test(liCentro.textContent), 'el buscador de centros encuentra Almacenes (0253)');
+                liCentro.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                ok($('centroCostoValor').value === '0253', 'el centro de costo elegido queda en el valor oculto');
+
+                escribir($('usoCodigo'), '3401');
+                const liUso = $('usoCodigoLista').querySelector('li[data-i]');
+                ok(!!liUso, 'el buscador de usos encuentra 3401');
+                liUso.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                ok($('usoCodigoValor').value === '3401', 'el uso elegido queda en el valor oculto');
+
+                ok($('imputacionValor').textContent === '1-E-5120100-0253-3401-OBRA2026',
+                   'la imputación se arma en pantalla: ' + $('imputacionValor').textContent);
+                escribir($('observacionesPedido'), 'Materiales para la obra');
+                // simular clic en enviar con URL de backend vacía
+                $('enviarPedidoBtn').click();
+                setTimeout(() => {
+                    const t = $('toast').textContent;
+                    ok(/backend/i.test(t), 'sin URL de backend avisa claramente qué falta configurar: "' + t + '"');
+                    ok($('toast').className.indexOf('error') >= 0, 'el aviso de falta de backend es un error visible');
+
+                    grupo('Validación: cantidad inválida');
+                    fila.querySelector('.qty-input').value = '0';
+                    $('enviarPedidoBtn').click();
+                    setTimeout(() => {
+                        ok(/mayor que cero/.test($('toast').textContent), 'cantidad 0 se rechaza');
+
+                        grupo('Ítems sin límite');
+                        for (let i = 0; i < 24; i++) $('addItemBtn').click();
+                        ok($('itemsContainer').querySelectorAll('.item-row').length === 25,
+                           'se pueden agregar 25 filas (sin límite de 10)');
+                        for (let i = 0; i < 22; i++) {
+                            const q = $('itemsContainer').querySelectorAll('.remove-item');
+                            q[q.length - 1].click();
+                        }
+                        ok($('itemsContainer').querySelectorAll('.item-row').length === 3,
+                           'se pueden quitar filas hasta dejar 3');
+
+                        grupo('Observaciones obligatorias');
+                        ok(!!$('observacionesPedido'), 'existe el campo de observaciones del pedido');
+
+                        console.log('\n──────────────────────────────────────────');
+                        console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
+                        if (falladas) process.exit(1);
+                        console.log('✅ Todo OK');
+                    }, 200);
+                }, 300);
+            }, 200);
+        }, 400);
+    }, 400);
+}, 600);

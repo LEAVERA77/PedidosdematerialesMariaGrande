@@ -1,0 +1,1068 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+ENERSA · Pedidos de Materiales · Almacén María Grande
+----------------------------------------------------------------------------
+Lógica de la GitHub Action. Recibe el pedido por la variable de entorno DATOS
+(client_payload del repository_dispatch) y ESCRITURA SIEMPRE total o nada:
+
+  · pedido nuevo      → hojas Pedidos + Detalle (estado PENDIENTE)
+  · pedido_entregar   → Pedidos.ESTADO = ENTREGADO, Detalle.ESTADO = ENTREGADO
+  · pedido_anular     → Pedidos.ESTADO = ANULADO    (solo administradores)
+  · pin_establecer    → hoja Empleados: SAL$HASH
+  · pin_resetear      → hoja Empleados: celda PIN vacía (solo administradores)
+
+El archivo Excel vive en el repositorio (Pedidos_Maria_Grande.xlsx) y es la
+base de datos: la app lo lee para "Mis pedidos" y el panel del almacén.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+import unicodedata
+from datetime import datetime
+from pathlib import Path
+
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.utils import get_column_letter
+
+RAIZ = Path(__file__).resolve().parent.parent
+REGISTRO = RAIZ / "Pedidos_Maria_Grande.xlsx"
+MAESTRO = RAIZ / "Maestro de matrículas ENERSA.xlsx"
+MAESTRO_XLS = RAIZ / "Maestro de matrículas ENERSA.xls"  # respaldo (formato viejo)
+
+ADMIN_LEGAJOS = {"12684", "16088", "10246"}
+# Encargado de suministro: despacha/entrega los pedidos.
+ENCARGADO_LEGAJOS = {"11123"}
+# Pueden despachar el encargado de suministro y los administradores.
+PUEDEN_DESPACHAR = ADMIN_LEGAJOS | ENCARGADO_LEGAJOS
+DESTINATARIOS_MAIL = ["EECKERT@ENERSA.COM.AR", "LMATEO@ENERSA.COM.AR",
+                      "FMAIER@ENERSA.COM.AR", "LVERA@ENERSA.COM.AR"]
+# Cantidad de ítems: sin límite (el formato de mails e imputación lo hace válido)
+MAX_ITEMS = 0
+MAX_CANTIDAD = 999999.0
+
+# Planes oficiales de ENERSA (los mismos Excel que usa la app).
+PLAN_CUENTAS = RAIZ / "Plan_de_Cuentas.xlsx"
+PLAN_CENTROS = RAIZ / "Plan de Centros de Costos.xlsx"
+PLAN_USOS = RAIZ / "Plan_de_Usos.xls"
+PLAN_USOS_XLSX = RAIZ / "Plan_de_Usos.xlsx"
+PLAN_UBICACIONES = RAIZ / "Plan de Ubicaciones Geograficas.xls"
+PLAN_UBICACIONES_XLSX = RAIZ / "Plan de Ubicaciones Geograficas.xlsx"
+
+# Respaldo mínimo si los planes no están en el repositorio (no debería pasar:
+# el workflow falla con "cuenta_invalida" y queda claro en el log).
+CUENTAS_DEFECTO = [
+    ("5120100", "Materiales"),
+    ("1555111", "Materiales"),
+    ("1550341", "Transform.De Distribucion"),
+    ("1550312", "Transformadores En Reserva"),
+    ("5120400", "Materiales de Seguridad"),
+]
+CENTROS_DEFECTO = [
+    ("0000", "No Aplicable"),
+    ("0253", "Almacenes"),
+    ("0254", "Suministros"),
+    ("0262", "Suministros"),
+    ("0263", "Planificación y Gestión de Materiales"),
+]
+USOS_DEFECTO = [
+    ("3401", "Redes 0,380/0,220 kV Obras y Depreciaciones"),
+    ("3403", "Redes 0,380/0,220 kV Mantenimiento Preventivo"),
+    ("3404", "Redes 0,380/0,220 kV Mantenimiento Correctivo"),
+    ("3751", "S.E.T.D. 13,2/BT - 7,62/BT Obras y Depreciaciones"),
+    ("3701", "S.E.T.D. 33/BT - 19,05/BT Obras y Depreciaciones"),
+    ("3301", "Líneas 13,2/7,62 kV Obras y Depreciaciones"),
+    ("3201", "Líneas 33/19,05 kV Obras y Depreciaciones"),
+]
+
+HOJAS = {
+    "Empleados": ["LEGAJO", "APELLIDO Y NOMBRE", "PIN", "ACTIVO",
+                  "PIN ACTUALIZADO", "NOTAS", "ALTA"],
+    "Pedidos": ["N° PEDIDO", "FECHA", "LEGAJO", "EMPLEADO", "CÓDIGO DE OBRA",
+                "CUENTA", "CENTRO DE COSTO", "USO", "IMPUTACIÓN", "OBSERVACIONES",
+                "ESTADO", "ÍTEMS", "CANTIDAD PEDIDA", "CANTIDAD ENTREGADA",
+                "FECHA ENTREGA", "ENTREGADO POR", "DISPOSITIVO", "HUELLA"],
+    "Detalle": ["N° PEDIDO", "FECHA", "LEGAJO", "CÓDIGO DE OBRA", "MATRÍCULA",
+                "DESCRIPCIÓN", "UM", "CANTIDAD", "CANTIDAD ENTREGADA",
+                "PENDIENTE", "CAUSA", "ESTADO"],
+    "Bitacora": ["FECHA", "N° PEDIDO", "ACCIÓN", "LEGAJO", "EMPLEADO",
+                 "DETALLE", "DISPOSITIVO"],
+}
+
+# Equivalencias de estados que pueda mandar el Apps Script
+ACCION_ENTREGAR = {"pedido_entregar", "entregar", "ENTREGAR"}
+ACCION_ANULAR = {"pedido_anular", "anular", "ANULAR"}
+
+
+# ---------------------------------------------------------------------------
+# Utilidades
+# ---------------------------------------------------------------------------
+def normalizar(t) -> str:
+    """Sin acentos, sin mayúsculas, espacios simples (igual que la app)."""
+    t = unicodedata.normalize("NFD", str(t or ""))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", t).strip().lower()
+
+
+def normalizar_matricula(m) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(m or "")).upper()
+
+
+def normalizar_legajo(l) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(l or "")).upper()
+
+
+def sha256(t: str) -> str:
+    return hashlib.sha256(str(t).encode("utf-8")).hexdigest()
+
+
+def estado_pin_valido(guardado, legajo, pin) -> bool:
+    """Misma regla que Code.gs: 'SAL$HASH' | hash de 64 hex | texto plano."""
+    guardado = str(guardado or "").strip()
+    pin = str(pin or "").strip()
+    if not guardado or not pin:
+        return False
+    if "$" in guardado:
+        sal, _, esperado = guardado.partition("$")
+        return sha256(sal + "|" + normalizar_legajo(legajo) + "|" + pin) == esperado.lower()
+    if re.fullmatch(r"[a-f0-9]{64}", guardado, re.I):
+        return sha256(pin) == guardado.lower()
+    if guardado == pin:
+        return True
+    if guardado.isdigit() and pin.isdigit():
+        return int(guardado) == int(pin)
+    return False
+
+
+def a_float(valor, defecto=0.0) -> float:
+    if valor is None or str(valor).strip() == "":
+        return defecto
+    try:
+        return float(str(valor).replace(",", "."))
+    except ValueError:
+        return defecto
+
+
+def a_entero(valor, defecto=0) -> int:
+    try:
+        return int(float(str(valor).replace(",", ".")))
+    except (TypeError, ValueError):
+        return defecto
+
+
+def cantidad_texto(n: float):
+    return int(n) if float(n).is_integer() else round(float(n), 3)
+
+
+# ---------------------------------------------------------------------------
+# Libro de trabajo
+# ---------------------------------------------------------------------------
+FILL_CAB = PatternFill("solid", fgColor="0F172A")
+FUENTE_CAB = Font(color="FFFFFF", bold=True)
+
+
+def preparar_hoja(wb, nombre):
+    if nombre in wb.sheetnames:
+        return wb[nombre]
+    ws = wb.create_sheet(nombre)
+    columnas = HOJAS[nombre]
+    ws.append(columnas)
+    for c, _ in enumerate(columnas, start=1):
+        celda = ws.cell(row=1, column=c)
+        celda.fill = FILL_CAB
+        celda.font = FUENTE_CAB
+        celda.alignment = Alignment(horizontal="center")
+    ws.freeze_panes = "A2"
+    anchos = {"A": 16, "B": 98, "C": 12} if nombre == "Empleados" else None
+    if anchos:
+        for col, ancho in anchos.items():
+            ws.column_dimensions[col].width = ancho
+    return ws
+
+
+def abrir_registro() -> Workbook:
+    if REGISTRO.exists():
+        wb = load_workbook(REGISTRO)
+    else:
+        wb = Workbook()
+        wb.remove(wb.active)
+    for nombre in ("Empleados", "Pedidos", "Detalle", "Bitacora"):
+        preparar_hoja(wb, nombre)
+    ajustar_anchos(wb)
+    return wb
+
+
+def ajustar_anchos(wb):
+    """Anchos de columna legibles (solo la primera vez, si están sin configurar)."""
+    ws_p = wb["Pedidos"]
+    if ws_p.column_dimensions["A"].width in (None, 13) or ws_p.column_dimensions["A"].width < 18:
+        anchos = {"A": 26, "B": 18, "C": 10, "D": 30, "E": 15, "F": 40,
+                  "G": 12, "H": 8, "I": 12, "J": 18, "K": 22, "L": 30, "M": 16, "N": 18}
+        for col, ancho in anchos.items():
+            ws_p.column_dimensions[col].width = ancho
+    ws_d = wb["Detalle"]
+    if ws_d.column_dimensions["B"].width in (None, 13) or ws_d.column_dimensions["B"].width < 18:
+        anchos = {"A": 26, "B": 18, "C": 10, "D": 15, "E": 16, "F": 60, "G": 12, "H": 12, "I": 12}
+        for col, ancho in anchos.items():
+            ws_d.column_dimensions[col].width = ancho
+        wb["Bitacora"].column_dimensions["F"].width = 60
+
+
+def filas_como_dict(ws):
+    """Devuelve (encabezados, [dict por fila]) de una hoja."""
+    filas = list(ws.iter_rows(values_only=True))
+    if not filas:
+        return [], []
+    cabecera = [str(c).strip().upper() if c is not None else "" for c in filas[0]]
+    registros = []
+    for fila in filas[1:]:
+        if fila is None or all(v in (None, "") for v in fila):
+            continue
+        registros.append({cabecera[i]: fila[i] if i < len(fila) else None
+                          for i in range(len(cabecera))})
+    return cabecera, registros
+
+
+def buscar_empleado(wb, legajo):
+    ws = wb["Empleados"]
+    legajo = normalizar_legajo(legajo)
+    for fila in range(2, ws.max_row + 1):
+        if normalizar_legajo(ws.cell(row=fila, column=1).value) == legajo:
+            return fila
+    return None
+
+
+def agregar_bitacora(wb, datos, accion, legajo, empleado, detalle):
+    ws = wb["Bitacora"]
+    disp = datos.get("dispositivo") or {}
+    ws.append([
+        datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        str(datos.get("nro_pedido") or datos.get("pedido") or datos.get("numero") or ""),
+        accion,
+        legajo,
+        empleado,
+        detalle,
+        str(disp.get("id") or "") if isinstance(disp, dict) else "",
+    ])
+
+
+# ---------------------------------------------------------------------------
+# Maestro de matrículas (para validar los ítems del pedido)
+# ---------------------------------------------------------------------------
+def _leer_filas_xlsx(ruta):
+    wb = load_workbook(ruta, read_only=True, data_only=True)
+    ws = wb[wb.sheetnames[0]]
+    filas = list(ws.iter_rows(values_only=True))
+    wb.close()
+    return filas
+
+
+def _leer_filas_xls(ruta):
+    import xlrd  # solo se necesita si el maestro está en formato .xls
+    libro = xlrd.open_workbook(ruta)
+    hoja = libro.sheet_by_index(0)
+    return [tuple(hoja.row_values(f)) for f in range(hoja.nrows)]
+
+
+def cargar_maestro():
+    """Índice {matrícula: datos} desde el maestro del repositorio (.xlsx o .xls)."""
+    if MAESTRO.exists():
+        filas = _leer_filas_xlsx(MAESTRO)
+    elif MAESTRO_XLS.exists():
+        try:
+            filas = _leer_filas_xls(MAESTRO_XLS)
+        except ImportError:
+            print("AVISO: el maestro está en .xls y falta xlrd; se valida sin maestro.")
+            return None
+    else:
+        return None
+
+    indice = {}
+    for i, fila in enumerate(filas):
+        if i == 0 or not fila or fila[0] is None:
+            continue
+        matricula = normalizar_matricula(fila[0])
+        descripcion = str(fila[1] or "").strip()
+        um = str(fila[2] or "").strip() or "Pieza"
+        if matricula and descripcion:
+            indice[matricula] = {"matricula": matricula, "descripcion": descripcion, "um": um}
+    return indice
+
+
+# ---------------------------------------------------------------------------
+# Cuentas, usos e imputación contable
+# ---------------------------------------------------------------------------
+CATALOGOS = RAIZ / "cuentas_usos.xlsx"
+
+
+def normalizar_obra(o) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(o or "")).upper()[:8]
+
+
+def armar_imputacion(cuenta, centro_costo, uso, obra) -> str:
+    """Formato fijo: 1-E-(cuenta)-(centro de costo)-(uso)-(código)."""
+    cta = re.sub(r"[^0-9]", "", str(cuenta or ""))
+    cc = re.sub(r"[^0-9A-Za-z]", "", str(centro_costo or "")).upper()
+    us = re.sub(r"[^0-9]", "", str(uso or ""))
+    cod = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()
+    if not (cta and cc and us and cod):
+        return ""
+    return f"1-E-{cta}-{cc}-{us}-{cod}"
+
+
+_INVISIBLES = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u200e\u200f\u200b\ufeff"), None)
+_CACHE_PLANES: dict[str, dict[str, str]] = {}
+
+
+def _limpiar(valor) -> str:
+    texto = str(valor if valor is not None else "").translate(_INVISIBLES)
+    return re.sub(r"\s+", " ", texto.replace("\r", " ").replace("\n", " ")).strip()
+
+
+def _sin_acentos(texto: str) -> str:
+    t = unicodedata.normalize("NFD", str(texto or ""))
+    return "".join(c for c in t if unicodedata.category(c) != "Mn").lower()
+
+
+def _filas_de(ruta: Path):
+    if ruta.suffix.lower() == ".xlsx":
+        wb = load_workbook(ruta, read_only=True, data_only=True)
+        try:
+            hoja = wb[wb.sheetnames[0]]
+            return [list(f) for f in hoja.iter_rows(values_only=True)]
+        finally:
+            wb.close()
+    import xlrd
+    libro = xlrd.open_workbook(str(ruta))
+    hoja = libro.sheet_by_index(0)
+    return [[hoja.cell_value(r, c) for c in range(hoja.ncols)] for r in range(hoja.nrows)]
+
+
+def leer_plan(ruta: Path, encabezado: str) -> dict[str, str]:
+    """
+    Lee un plan oficial y devuelve {codigo: nombre}.
+    Se busca la fila de encabezado (Cuenta / Centro de Costo / Uso) y se toman
+    el código de la columna A y la descripción de la columna "Descripción".
+    """
+    clave = str(ruta)
+    if clave in _CACHE_PLANES:
+        return _CACHE_PLANES[clave]
+    datos: dict[str, str] = {}
+    if not ruta.exists():
+        _CACHE_PLANES[clave] = datos
+        return datos
+    try:
+        filas = _filas_de(ruta)
+        cabecera = -1
+        for i, fila in enumerate(filas[:40]):
+            for celda in fila[:3]:
+                if _sin_acentos(_limpiar(celda)).startswith(encabezado.lower()):
+                    cabecera = i
+                    break
+            if cabecera >= 0:
+                break
+        if cabecera < 0:
+            _CACHE_PLANES[clave] = datos
+            return datos
+        titulos = [_sin_acentos(_limpiar(c)) for c in filas[cabecera]]
+        col_nombre = next((j for j, t in enumerate(titulos) if t.startswith("descrip")), 1)
+        col_activo = next((j for j, t in enumerate(titulos) if t.startswith("activ")), None)
+        for fila in filas[cabecera + 1:]:
+            if not fila:
+                continue
+            crudo = _limpiar(fila[0])
+            if re.fullmatch(r"\d+\.0+", crudo):
+                crudo = crudo.split(".")[0]
+            codigo = re.sub(r"[^0-9A-Za-z]", "", crudo).upper()
+            nombre = _limpiar(fila[col_nombre]) if len(fila) > col_nombre else ""
+            if not codigo or not nombre or codigo in datos:
+                continue
+            if nombre.lower().startswith(("total", "fin de informe", "descripci")):
+                continue
+            if col_activo is not None and len(fila) > col_activo:
+                if _sin_acentos(_limpiar(fila[col_activo])).startswith(("no", "false", "0")):
+                    continue
+            if not re.fullmatch(r"[0-9]{4,8}", codigo):
+                continue
+            datos[codigo] = nombre
+    except Exception:  # noqa: BLE001 - un plan roto no debe tumbar el pedido
+        datos = {}
+    _CACHE_PLANES[clave] = datos
+    return datos
+
+
+def plan_cuentas() -> dict[str, str]:
+    return leer_plan(PLAN_CUENTAS, "cuenta") or dict(CUENTAS_DEFECTO)
+
+
+def plan_centros() -> dict[str, str]:
+    return leer_plan(PLAN_CENTROS, "centro de costo") or dict(CENTROS_DEFECTO)
+
+
+def plan_usos() -> dict[str, str]:
+    return leer_plan(PLAN_USOS, "uso") or leer_plan(PLAN_USOS_XLSX, "uso") or dict(USOS_DEFECTO)
+
+
+def plan_ubicaciones() -> dict[str, str]:
+    return (leer_plan(PLAN_UBICACIONES, "ubic")
+            or leer_plan(PLAN_UBICACIONES_XLSX, "ubic")
+            or {})
+
+
+def _leer_catalogo(nombre_hoja, minimo_largo, maximo_largo):
+    """Lee una hoja de cuentas_usos.xlsx: col A código, col B nombre."""
+    if not CATALOGOS.exists():
+        return {}
+    try:
+        wb = load_workbook(CATALOGOS, read_only=True, data_only=True)
+        if nombre_hoja not in wb.sheetnames:
+            wb.close()
+            return {}
+        ws = wb[nombre_hoja]
+        datos = {}
+        for i, fila in enumerate(ws.iter_rows(values_only=True)):
+            if i == 0 or not fila or fila[0] is None:
+                continue
+            codigo = re.sub(r"[^0-9]", "", str(fila[0]))
+            nombre = re.sub(r"\s+", " ", str(fila[1] or "")).strip()
+            if minimo_largo <= len(codigo) <= maximo_largo and nombre:
+                datos[codigo] = nombre
+        wb.close()
+        return datos
+    except Exception:  # noqa: BLE001 - un catalogo roto no debe frenar el pedido
+        return {}
+
+
+def cargar_cuentas_personalizadas():
+    return _leer_catalogo("Cuentas", 4, 10)
+
+
+def cargar_usos_personalizados():
+    return _leer_catalogo("Usos", 4, 4)
+
+
+def cargar_nombres_cuentas():
+    nombres = plan_cuentas()
+    nombres.update(cargar_cuentas_personalizadas())
+    return nombres
+
+
+def cargar_nombres_centros():
+    return plan_centros()
+
+
+def cargar_nombres_ubicaciones():
+    return plan_ubicaciones()
+
+
+def cargar_nombres_usos():
+    nombres = plan_usos()
+    nombres.update(cargar_usos_personalizados())
+    return nombres
+
+
+# ---------------------------------------------------------------------------
+# Validación del pedido (todo o nada)
+# ---------------------------------------------------------------------------
+class ErrorPedido(Exception):
+    pass
+
+
+def validar_pedido(datos, wb, maestro):
+    legajo = normalizar_legajo(datos.get("legajo"))
+    if not legajo:
+        raise ErrorPedido("falta_legajo")
+    fila_emp = buscar_empleado(wb, legajo)
+    if fila_emp is None:
+        raise ErrorPedido("legajo_inexistente")
+    ws_e = wb["Empleados"]
+    activo = str(ws_e.cell(row=fila_emp, column=4).value or "SI").strip().upper()
+    empleado = str(ws_e.cell(row=fila_emp, column=2).value or datos.get("usuario") or "").strip()
+    if activo in ("NO", "FALSE", "0"):
+        raise ErrorPedido("legajo_inactivo")
+
+    obra = normalizar_obra(datos.get("obra") or datos.get("codigo_obra"))
+    if not re.fullmatch(r"[0-9A-Z]{8}", obra):
+        raise ErrorPedido("codigo_obra_invalido")
+
+    cuenta = re.sub(r"[^0-9]", "", str(datos.get("cuenta") or ""))
+    cuentas_validas = dict(plan_cuentas())
+    cuentas_validas.update({c: n for c, n in cargar_cuentas_personalizadas().items()})
+    if cuenta not in cuentas_validas:
+        raise ErrorPedido("cuenta_invalida")
+
+    centro_costo = re.sub(r"[^0-9A-Za-z]", "", str(datos.get("centro_costo") or datos.get("centroCosto") or "")).upper()[:8]
+    if not centro_costo:
+        raise ErrorPedido("centro_costo_invalido")
+    centros_validos = dict(plan_centros())
+    centros_validos.update({c: n for c, n in _leer_catalogo("Centros", 1, 8).items()})
+    if centro_costo not in centros_validos:
+        raise ErrorPedido("centro_costo_no_en_plan")
+
+    uso = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
+    usos_validos = dict(plan_usos())
+    usos_validos.update({u: n for u, n in cargar_usos_personalizados().items()})
+    if uso not in usos_validos:
+        raise ErrorPedido("uso_invalido")
+
+    observaciones = re.sub(r"\s+", " ", str(datos.get("observaciones") or "")).strip()
+    if len(observaciones) < 3 or len(observaciones) > 500:
+        raise ErrorPedido("observaciones_invalidas")
+
+    imputacion = armar_imputacion(cuenta, centro_costo, uso, obra)
+    if not imputacion:
+        raise ErrorPedido("imputacion_invalida")
+
+    items = datos.get("items")
+    if not isinstance(items, list) or not items:
+        raise ErrorPedido("sin_items")
+    if MAX_ITEMS and len(items) > MAX_ITEMS:
+        raise ErrorPedido("demasiados_items")
+
+    limpios = []
+    for it in items:
+        if not isinstance(it, dict):
+            raise ErrorPedido("item_invalido")
+        matricula = normalizar_matricula(it.get("matricula"))
+        cantidad = a_float(it.get("cantidad"), 0.0)
+        if not matricula:
+            raise ErrorPedido("item_sin_matricula")
+        if cantidad <= 0 or cantidad > MAX_CANTIDAD:
+            raise ErrorPedido("cantidad_invalida")
+        if maestro is not None:
+            if matricula not in maestro:
+                raise ErrorPedido("matricula_no_en_maestro")
+            info = maestro[matricula]
+            descripcion, um = info["descripcion"], info["um"]
+        else:
+            descripcion = re.sub(r"\s+", " ", str(it.get("descripcion") or "")).strip()
+            um = str(it.get("um") or "").strip() or "Pieza"
+        if not descripcion:
+            raise ErrorPedido("item_sin_descripcion")
+        limpios.append({
+            "matricula": matricula,
+            "descripcion": descripcion,
+            "um": um,
+            "cantidad": cantidad,
+        })
+
+    # Materiales repetidos: se suman en una sola línea
+    unicos = {}
+    for it in limpios:
+        if it["matricula"] in unicos:
+            unicos[it["matricula"]]["cantidad"] += it["cantidad"]
+        else:
+            unicos[it["matricula"]] = dict(it)
+    limpios = list(unicos.values())
+    total = sum(it["cantidad"] for it in limpios)
+
+    return {
+        "legajo": legajo,
+        "empleado": empleado,
+        "obra": obra,
+        "ubicacion": re.sub(r"[^0-9A-Za-z]", "", str(datos.get("ubicacion") or "")).upper()[:8],
+        "cuenta": cuenta,
+        "centro_costo": centro_costo,
+        "uso": uso,
+        "imputacion": imputacion,
+        "observaciones": observaciones,
+        "items": limpios,
+        "total": total,
+        "fecha": str(datos.get("fecha") or datetime.now().strftime("%Y-%m-%d %H:%M")),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Operaciones
+# ---------------------------------------------------------------------------
+def crear_pedido(datos):
+    wb = abrir_registro()
+    maestro = cargar_maestro()
+    pedido = validar_pedido(datos, wb, maestro)
+
+    nro = str(datos.get("nro_pedido") or datos.get("pedido") or datos.get("numero") or "").strip().upper()
+    if not re.fullmatch(r"P-[0-9]{8}-[0-9]{6}-[0-9]{4}", nro):
+        ahora = datetime.now()
+        nro = "P-" + ahora.strftime("%Y%m%d-%H%M%S") + "-" + str(ahora.microsecond).zfill(6)[:4]
+
+    _, existentes = filas_como_dict(wb["Pedidos"])
+    if any(str(r.get("N° PEDIDO") or "").strip().upper() == nro for r in existentes):
+        raise ErrorPedido("pedido_duplicado")
+
+    disp = datos.get("dispositivo") if isinstance(datos.get("dispositivo"), dict) else {}
+    ws_p = wb["Pedidos"]
+    ws_p.append([
+        nro,                                   # N° PEDIDO
+        pedido["fecha"],                       # FECHA
+        pedido["legajo"],                      # LEGAJO
+        pedido["empleado"],                    # EMPLEADO
+        pedido["obra"],                        # CÓDIGO DE OBRA
+        pedido["cuenta"],                      # CUENTA
+        pedido["centro_costo"],                # CENTRO DE COSTO
+        pedido["uso"],                         # USO
+        pedido["imputacion"],                  # IMPUTACIÓN
+        pedido["observaciones"],               # OBSERVACIONES
+        "PENDIENTE",                           # ESTADO
+        len(pedido["items"]),                  # ÍTEMS
+        cantidad_texto(pedido["total"]),       # CANTIDAD PEDIDA
+        0,                                     # CANTIDAD ENTREGADA
+        "",                                    # FECHA ENTREGA
+        "",                                    # ENTREGADO POR
+        str(disp.get("id") or ""),             # DISPOSITIVO
+        str(disp.get("huella") or ""),         # HUELLA
+    ])
+    ws_d = wb["Detalle"]
+    for it in pedido["items"]:
+        ws_d.append([
+            nro, pedido["fecha"], pedido["legajo"], pedido["obra"],
+            it["matricula"], it["descripcion"], it["um"],
+            cantidad_texto(it["cantidad"]),    # CANTIDAD
+            0,                                 # CANTIDAD ENTREGADA
+            cantidad_texto(it["cantidad"]),    # PENDIENTE
+            "",                                # CAUSA
+            "PENDIENTE",                       # ESTADO
+        ])
+    agregar_bitacora(wb, {**datos, "nro_pedido": nro}, "PEDIDO", pedido["legajo"],
+                     pedido["empleado"],
+                     f"{len(pedido['items'])} ítem(s) · {cantidad_texto(pedido['total'])} en total · "
+                     f"obra {pedido['obra']} · imputación {pedido['imputacion']}"
+                     + (f" · ubicación {pedido['ubicacion']}" if pedido.get("ubicacion") else ""))
+
+    wb.save(REGISTRO)
+
+    # Aviso por mail al encargado de suministro y a los responsables (no frena el pedido).
+    enviar_mails_async("NUEVO PEDIDO " + nro, armar_mail_pedido(nro, pedido))
+    return f"pedido {nro} registrado con {len(pedido['items'])} ítem(s)"
+
+
+def obtener_numero(datos) -> str:
+    return str(datos.get("nro_pedido") or datos.get("pedido") or datos.get("numero") or "").strip().upper()
+
+
+def operador_autorizado(datos, solo_admin=False):
+    legajo = normalizar_legajo(datos.get("legajo"))
+    admin = normalizar_legajo(datos.get("admin_legajo"))
+    permitidos = ADMIN_LEGAJOS if solo_admin else PUEDEN_DESPACHAR
+    if legajo in permitidos and (not admin or admin == legajo):
+        return legajo
+    return None
+
+
+def _fila_pedido(ws_p, cabecera, nro):
+    for i, fila in enumerate(ws_p.iter_rows(min_row=2, values_only=True), start=2):
+        if str(fila[0] or "").strip().upper() == nro:
+            return i, {cabecera[k]: fila[k] for k in range(len(cabecera)) if k < len(fila)}
+    return None, None
+
+
+def _texto_causa(valor) -> str:
+    return re.sub(r"\s+", " ", str(valor or "")).strip()
+
+
+def _limpiar_item_entrega(it, permitidos):
+    matricula = normalizar_matricula(it.get("matricula"))
+    cantidad = a_float(it.get("cantidad"), 0.0)
+    causa = _texto_causa(it.get("causa"))
+    if not matricula:
+        raise ErrorPedido("item_sin_matricula")
+    if matricula not in permitidos:
+        raise ErrorPedido("item_fuera_del_pedido")
+    if cantidad < 0 or cantidad > MAX_CANTIDAD:
+        raise ErrorPedido("cantidad_invalida")
+    return {"matricula": matricula, "cantidad": cantidad, "causa": causa}
+
+
+# ---------------------------------------------------------------------------
+# Mails: los envía el Apps Script (MailApp) al recibir la acción. Acá se arma el
+# texto y se deja en el log del workflow para que quede trazado qué se avisó.
+# ---------------------------------------------------------------------------
+def _lineas_mail(items, mostrar_causa=False):
+    filas = []
+    for i, it in enumerate(items, start=1):
+        fila = f"{i:>2}. {it.get('matricula','')} · {it.get('descripcion','')} · {it.get('um','')}"
+        fila += f" · pedido {cantidad_texto(float(it.get('cantidad') or 0))}"
+        if "entregado" in it:
+            fila += f" · entregado {cantidad_texto(float(it.get('entregado') or 0))}"
+            fila += f" · pendiente {cantidad_texto(float(it.get('pendiente') or 0))}"
+        if mostrar_causa and it.get("causa"):
+            fila += f" · causa: {it['causa']}"
+        filas.append(fila)
+    return "\n".join(filas)
+
+
+def armar_mail_pedido(nro, pedido) -> str:
+    nombres_cuentas = cargar_nombres_cuentas()
+    nombres_usos = cargar_nombres_usos()
+    nombres_ubicaciones = cargar_nombres_ubicaciones()
+    return (
+        f"PEDIDO DE MATERIALES {nro}\n"
+        f"Almacén María Grande · ENERSA\n"
+        f"{'-' * 62}\n"
+        f"Solicitante : {pedido['empleado']} (Leg. {pedido['legajo']})\n"
+        f"Fecha       : {pedido['fecha']}\n"
+        f"Obra        : {pedido['obra']}\n"
+        f"Cuenta      : {pedido['cuenta']} - {nombres_cuentas.get(pedido['cuenta'], '')}\n"
+        f"Centro costo: {pedido['centro_costo']}\n"
+        f"Uso         : {pedido['uso']} - {nombres_usos.get(pedido['uso'], '')}\n"
+        f"Imputación  : {pedido['imputacion']}\n"
+        f"{('Ubicación   : ' + pedido['ubicacion'] + ' - ' + nombres_ubicaciones.get(pedido['ubicacion'], '')) if pedido.get('ubicacion') else ''}"
+        f"{'\n' if pedido.get('ubicacion') else ''}"
+        f"Observaciones: {pedido['observaciones']}\n"
+        f"{'-' * 62}\n"
+        f"{_lineas_mail(pedido['items'])}\n"
+        f"{'-' * 62}\n"
+        f"Total: {len(pedido['items'])} ítem(s) · {cantidad_texto(pedido['total'])}\n"
+        f"Pendiente de despacho por el encargado de suministro.\n"
+    )
+
+
+def armar_mail_entrega(reg) -> str:
+    nombres_cuentas = cargar_nombres_cuentas()
+    nombres_usos = cargar_nombres_usos()
+    return (
+        f"ENTREGA DE MATERIALES · PEDIDO {reg['nro']} · REMITO {reg['remito']}\n"
+        f"Almacén María Grande · ENERSA\n"
+        f"{'-' * 62}\n"
+        f"Solicitante : {reg['empleado']} (Leg. {reg['legajo']})\n"
+        f"Obra        : {reg['obra']}\n"
+        f"Cuenta      : {reg['cuenta']} - {nombres_cuentas.get(reg['cuenta'], '')}\n"
+        f"Uso         : {reg['uso']} - {nombres_usos.get(reg['uso'], '')}\n"
+        f"Imputación  : {reg['imputacion']}\n"
+        f"{(('Ubicación   : ' + reg['ubicacion']) + chr(10)) if reg.get('ubicacion') else ''}"
+        f"Estado      : {reg['estado']}\n"
+        f"Despachó    : {reg['entregado_por']} · {reg['fecha_entrega']}\n"
+        f"Observaciones del despacho: {reg['observaciones_despacho']}\n"
+        f"{'-' * 62}\n"
+        f"{_lineas_mail(reg['items'], mostrar_causa=True)}\n"
+        f"{'-' * 62}\n"
+        f"Entregado {cantidad_texto(sum(float(i['entregado']) for i in reg['items']))} · "
+        f"Pedido {cantidad_texto(sum(float(i['cantidad']) for i in reg['items']))} · "
+        f"Pendiente {cantidad_texto(sum(float(i['pendiente']) for i in reg['items']))}\n"
+    )
+
+
+def enviar_mails_async(asunto, cuerpo):
+    """El envío real lo hace el Apps Script con MailApp. Acá queda la traza."""
+    print("MAIL -> " + asunto)
+    for linea in cuerpo.strip().splitlines():
+        print("  | " + linea)
+    return None
+
+
+def registrar_entrega(datos):
+    """
+    Entrega/despacho por línea. Enzo escribe cuánto entrega de cada material y
+    la causa si no completa lo pedido. Con la entrega:
+      · se actualiza el Detalle (entregado, pendiente, causa y estado por línea),
+      · se pone el estado del Pedido en ENTREGADO (total) o PARCIAL (faltantes),
+      · se numera el Remito del pedido (R-...),
+      · se envían los mails con el detalle de lo suministrado y lo pendiente.
+    """
+    wb = abrir_registro()
+    operador = operador_autorizado(datos)
+    if not operador:
+        raise ErrorPedido("no_autorizado")
+    nro = obtener_numero(datos)
+    if not nro:
+        raise ErrorPedido("falta_numero_pedido")
+
+    ws_p = wb["Pedidos"]
+    cabecera, _ = filas_como_dict(ws_p)
+    fila_pedido, reg = _fila_pedido(ws_p, cabecera, nro)
+    if fila_pedido is None:
+        raise ErrorPedido("pedido_inexistente")
+    estado_actual = str(reg.get("ESTADO") or "").strip().upper()
+    if estado_actual == "ANULADO":
+        raise ErrorPedido("pedido_anulado_no_se_entrega")
+
+    # Reglas de quién entrega
+    fila_emp = buscar_empleado(wb, operador)
+    nombre_operador = str(wb["Empleados"].cell(row=fila_emp, column=2).value or "") if fila_emp else ""
+    es_encargado = operador in ENCARGADO_LEGAJOS
+
+    obs_despacho = _texto_causa(datos.get("observaciones"))
+    if len(obs_despacho) < 3:
+        raise ErrorPedido("observaciones_invalidas")
+
+    ws_d = wb["Detalle"]
+    cab_d, _ = filas_como_dict(ws_d)
+    if "N° PEDIDO" not in cab_d:
+        raise ErrorPedido("registro_invalido")
+    col = {nombre: i for i, nombre in enumerate(cab_d, start=1)}
+    lineas = {}
+    for fila in ws_d.iter_rows(min_row=2, values_only=False):
+        if str(fila[0].value or "").strip().upper() == nro:
+            lineas[normalizar_matricula(fila[col["MATRÍCULA"] - 1].value)] = fila
+
+    items = datos.get("items")
+    if items is None:
+        # Sin detalle por línea: se entrega TODO lo pendiente (compatibilidad).
+        items = [{"matricula": m, "cantidad": a_float(f[col["CANTIDAD"] - 1].value) - a_float(f[col["CANTIDAD ENTREGADA"] - 1].value) if "CANTIDAD ENTREGADA" in col else a_float(f[col["CANTIDAD"] - 1].value)}
+                 for m, f in lineas.items()]
+    if not isinstance(items, list) or not items:
+        raise ErrorPedido("sin_items")
+
+    # Validación total o nada
+    limpios = [_limpiar_item_entrega(it, lineas.keys()) for it in items]
+    if not any(x["cantidad"] > 0 for x in limpios):
+        raise ErrorPedido("entrega_vacia")
+
+    detalle_final = []
+    for matricula, fila_celda in lineas.items():
+        cantidad = a_float(fila_celda[col["CANTIDAD"] - 1].value)
+        entregada_previa = a_float(fila_celda[col["CANTIDAD ENTREGADA"] - 1].value) if "CANTIDAD ENTREGADA" in col else 0.0
+        caja = next((x for x in limpios if x["matricula"] == matricula), None)
+        causa = caja["causa"] if caja else ""
+        entregada = caja["cantidad"] if caja else 0.0
+        pendiente_previo = max(0.0, cantidad - entregada_previa)
+        if entregada > pendiente_previo + 0.0001:
+            raise ErrorPedido("entrega_mayor_al_pendiente")
+        entregada_total = min(cantidad, entregada_previa + entregada)
+        pendiente = max(0.0, cantidad - entregada_total)
+        if pendiente > 0 and len(causa) < 3:
+            raise ErrorPedido("causa_obligatoria")
+        if pendiente <= 0:
+            estado = "ENTREGADO"
+        elif entregada_total > 0:
+            estado = "PARCIAL"
+        else:
+            estado = "PENDIENTE"
+        detalle_final.append({
+            "matricula": matricula,
+            "descripcion": str(fila_celda[col["DESCRIPCIÓN"] - 1].value or "") if "DESCRIPCIÓN" in col else "",
+            "um": str(fila_celda[col["UM"] - 1].value or "") if "UM" in col else "",
+            "cantidad": cantidad,
+            "entregado": entregada_total,
+            "pendiente": pendiente,
+            "causa": causa,
+            "estado": estado,
+            "fila": fila_celda,
+        })
+
+        # Se escribe en la hoja
+        if "CANTIDAD ENTREGADA" in col:
+            fila_celda[col["CANTIDAD ENTREGADA"] - 1].value = cantidad_texto(entregada_total)
+        if "PENDIENTE" in col:
+            fila_celda[col["PENDIENTE"] - 1].value = cantidad_texto(pendiente)
+        if "CAUSA" in col:
+            fila_celda[col["CAUSA"] - 1].value = causa
+        if "ESTADO" in col:
+            fila_celda[col["ESTADO"] - 1].value = estado
+
+    total_pedido = sum(d["cantidad"] for d in detalle_final)
+    total_entregado = sum(d["entregado"] for d in detalle_final)
+    total_pendiente = sum(d["pendiente"] for d in detalle_final)
+    estado_pedido = "ENTREGADO" if total_pendiente <= 0 else "PARCIAL"
+
+    # Número de remito estable para el pedido: R-AAAAMMDD-...
+    numero_remito = str(reg.get("N° REMITO") or "").strip() if "N° REMITO" in cabecera else ""
+    if not numero_remito:
+        numero_remito = "R-" + nro.replace("P-", "", 1)
+
+    ws_p.cell(row=fila_pedido, column=cabecera.index("ESTADO") + 1, value=estado_pedido)
+    ws_p.cell(row=fila_pedido, column=cabecera.index("CANTIDAD ENTREGADA") + 1, value=cantidad_texto(total_entregado))
+    ws_p.cell(row=fila_pedido, column=cabecera.index("FECHA ENTREGA") + 1, value=datetime.now().strftime("%Y-%m-%d %H:%M"))
+    ws_p.cell(row=fila_pedido, column=cabecera.index("ENTREGADO POR") + 1,
+              value=f"{nombre_operador} · Leg. {operador}")
+    if "OBSERVACIONES" in cabecera:
+        ws_p.cell(row=fila_pedido, column=cabecera.index("OBSERVACIONES") + 1,
+                  value=(str(reg.get("OBSERVACIONES") or "") + " | Despacho: " + obs_despacho).strip(" |")[:500])
+
+    agregar_bitacora(wb, {**datos, "nro_pedido": nro}, "ENTREGA", operador, nombre_operador,
+                     f"Remito {numero_remito} · entregado {cantidad_texto(total_entregado)} de "
+                     f"{cantidad_texto(total_pedido)} · pendiente {cantidad_texto(total_pendiente)}")
+
+    wb.save(REGISTRO)
+
+    detalle_registro = {
+        "nro": nro,
+        "fecha": str(reg.get("FECHA") or ""),
+        "legajo": normalizar_legajo(reg.get("LEGAJO")),
+        "empleado": str(reg.get("EMPLEADO") or ""),
+        "obra": str(reg.get("CÓDIGO DE OBRA") or ""),
+        "cuenta": str(reg.get("CUENTA") or ""),
+        "centro_costo": str(reg.get("CENTRO DE COSTO") or ""),
+        "uso": str(reg.get("USO") or ""),
+        "imputacion": str(reg.get("IMPUTACIÓN") or ""),
+        "observaciones": str(reg.get("OBSERVACIONES") or ""),
+        "observaciones_despacho": obs_despacho,
+        "entregado_por": f"{nombre_operador} · Leg. {operador}",
+        "fecha_entrega": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "estado": estado_pedido,
+        "remito": numero_remito,
+        "items": detalle_final,
+    }
+    enviar_mails_async("ENTREGA PEDIDO " + nro, armar_mail_entrega(detalle_registro))
+    return (f"entrega del pedido {nro} registrada · remito {numero_remito} · "
+            f"entregado {cantidad_texto(total_entregado)} / pedido {cantidad_texto(total_pedido)}")
+
+
+def cambiar_estado_pedido(datos, nuevo_estado):
+    """Anulación (o entregado directo sin detalle). Solo administradores / encargado."""
+    wb = abrir_registro()
+    operador = operador_autorizado(datos, solo_admin=(nuevo_estado == "ANULADO"))
+    if not operador:
+        raise ErrorPedido("no_autorizado")
+    # El "entregado" siempre pasa por la entrega por línea: así queda el remito y el mail.
+    if nuevo_estado == "ENTREGADO":
+        return registrar_entrega(datos)
+
+    nro = obtener_numero(datos)
+    if not nro:
+        raise ErrorPedido("falta_numero_pedido")
+
+    ws_p = wb["Pedidos"]
+    cabecera, registros = filas_como_dict(ws_p)
+    if "N° PEDIDO" not in cabecera:
+        raise ErrorPedido("registro_invalido")
+    fila_objetivo = None
+    estado_actual = ""
+    for i, reg in enumerate(registros, start=2):
+        if str(reg.get("N° PEDIDO") or "").strip().upper() == nro:
+            fila_objetivo = i
+            estado_actual = str(reg.get("ESTADO") or "").strip().upper()
+            break
+    if fila_objetivo is None:
+        raise ErrorPedido("pedido_inexistente")
+    if estado_actual == nuevo_estado:
+        raise ErrorPedido("pedido_ya_en_ese_estado")
+
+    ws_p.cell(row=fila_objetivo, column=cabecera.index("ESTADO") + 1, value=nuevo_estado)
+    obs = _texto_causa(datos.get("observaciones"))
+    if obs and "OBSERVACIONES" in cabecera:
+        previo = str(ws_p.cell(row=fila_objetivo, column=cabecera.index("OBSERVACIONES") + 1).value or "")
+        ws_p.cell(row=fila_objetivo, column=cabecera.index("OBSERVACIONES") + 1,
+                  value=(previo + " | Anulación: " + obs).strip(" |")[:500])
+
+    ws_d = wb["Detalle"]
+    cab_d, _ = filas_como_dict(ws_d)
+    if "N° PEDIDO" in cab_d and "ESTADO" in cab_d:
+        col_nro = cab_d.index("N° PEDIDO") + 1
+        col_est = cab_d.index("ESTADO") + 1
+        for fila in range(2, ws_d.max_row + 1):
+            if str(ws_d.cell(row=fila, column=col_nro).value or "").strip().upper() == nro:
+                ws_d.cell(row=fila, column=col_est, value=nuevo_estado)
+
+    fila_emp = buscar_empleado(wb, operador)
+    nombre_operador = str(wb["Empleados"].cell(row=fila_emp, column=2).value or "") if fila_emp else ""
+    agregar_bitacora(wb, {**datos, "nro_pedido": nro}, nuevo_estado, operador, nombre_operador,
+                     f"Anulación de {nro}" + (f" · {obs}" if obs else ""))
+    wb.save(REGISTRO)
+    return f"pedido {nro} → {nuevo_estado}"
+
+
+def actualizar_pin(datos, resetear=False):
+    wb = abrir_registro()
+    legajo = normalizar_legajo(datos.get("legajo"))
+    if not legajo:
+        raise ErrorPedido("falta_legajo")
+    fila = buscar_empleado(wb, legajo)
+    ws_e = wb["Empleados"]
+    if fila is None:
+        ws_e.append([legajo, str(datos.get("usuario") or "").strip().upper() or legajo,
+                     None, "SI", None, "Alta automática desde la app",
+                     datetime.now().strftime("%Y-%m-%d %H:%M")])
+        fila = ws_e.max_row
+
+    if resetear:
+        admin = normalizar_legajo(datos.get("admin_legajo"))
+        if admin not in ADMIN_LEGAJOS:
+            raise ErrorPedido("no_autorizado")
+        fila_admin = buscar_empleado(wb, admin)
+        nombre_admin = str(ws_e.cell(row=fila_admin, column=2).value or "") if fila_admin else ""
+        ws_e.cell(row=fila, column=3, value="")
+        ws_e.cell(row=fila, column=5, value=datetime.now().strftime("%Y-%m-%d %H:%M"))
+        ws_e.cell(row=fila, column=6, value=f"PIN restablecido por {nombre_admin} (Leg. {admin})")
+        detalle = f"PIN restablecido por legajo {admin}"
+    else:
+        sal = str(datos.get("sal") or "").strip()
+        pin_hash = str(datos.get("pin_hash") or "").strip().lower()
+        if not re.fullmatch(r"[a-f0-9]{64}", pin_hash):
+            raise ErrorPedido("pin_hash_invalido")
+        ws_e.cell(row=fila, column=3, value=f"{sal}${pin_hash}")
+        ws_e.cell(row=fila, column=5, value=datetime.now().strftime("%Y-%m-%d %H:%M"))
+        ws_e.cell(row=fila, column=6, value="PIN creado por el empleado")
+        detalle = "Alta/cambio de PIN"
+
+    agregar_bitacora(wb, datos, "PIN_RESET" if resetear else "PIN_ALTA",
+                     legajo, str(ws_e.cell(row=fila, column=2).value or ""), detalle)
+    wb.save(REGISTRO)
+    return f"PIN {'restablecido' if resetear else 'guardado'} para legajo {legajo}"
+
+
+def validar_login(datos):
+    """Acción 'login': valida legajo + PIN contra la hoja Empleados (opcional)."""
+    wb = abrir_registro()
+    legajo = normalizar_legajo(datos.get("legajo"))
+    pin = str(datos.get("pin") or "").strip()
+    fila = buscar_empleado(wb, legajo)
+    if fila is None or not pin:
+        return {"ok": False, "motivo": "credenciales"}
+    ws_e = wb["Empleados"]
+    activo = str(ws_e.cell(row=fila, column=4).value or "SI").strip().upper()
+    if activo in ("NO", "FALSE", "0"):
+        return {"ok": False, "motivo": "inactivo"}
+    guardado = ws_e.cell(row=fila, column=3).value
+    if estado_pin_valido(guardado, legajo, pin):
+        return {"ok": True, "nombre": str(ws_e.cell(row=fila, column=2).value or "")}
+    return {"ok": False, "motivo": "credenciales"}
+
+
+# ---------------------------------------------------------------------------
+# Punto de entrada
+# ---------------------------------------------------------------------------
+def main():
+    crudo = os.environ.get("DATOS", "").strip()
+    if not crudo:
+        print("ERROR: falta la variable DATOS (client_payload del dispatch).")
+        return 2
+    try:
+        datos = json.loads(crudo)
+    except json.JSONDecodeError as exc:
+        print(f"ERROR: DATOS no es JSON válido: {exc}")
+        return 2
+
+    # El Apps Script agrupa obra/cuenta/centro/uso/observaciones en "pedido"
+    # para no pasar de 10 claves en el repository_dispatch: se aplanan acá.
+    anidado = datos.get("pedido")
+    if isinstance(anidado, dict):
+        for clave, valor in anidado.items():
+            datos.setdefault(clave, valor)
+
+    accion = str(datos.get("accion") or datos.get("operacion") or "pedido").strip().lower()
+
+    try:
+        if accion == "login":
+            print(json.dumps(validar_login(datos), ensure_ascii=False))
+            return 0
+        if accion in ("pin_establecer", "pin_alta", "pin"):
+            print(actualizar_pin(datos, resetear=False))
+            return 0
+        if accion in ("pin_resetear", "pin_reset"):
+            print(actualizar_pin(datos, resetear=True))
+            return 0
+        if accion in ACCION_ENTREGAR:
+            print(cambiar_estado_pedido(datos, "ENTREGADO"))
+            return 0
+        if accion in ACCION_ANULAR:
+            print(cambiar_estado_pedido(datos, "ANULADO"))
+            return 0
+        if accion in ("pedido", "pedido_nuevo"):
+            print(crear_pedido(datos))
+            return 0
+        print(f"ERROR: acción desconocida: {accion}")
+        return 2
+    except ErrorPedido as exc:
+        # Se informa al Apps Script (que responde ok:false) y la Action falla a propósito:
+        # no se escribe nada en el Excel.
+        print(f"RECHAZADO: {exc}")
+        return 3
+
+
+if __name__ == "__main__":
+    sys.exit(main())

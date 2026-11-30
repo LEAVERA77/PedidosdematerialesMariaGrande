@@ -1,0 +1,460 @@
+<!-- ============================================================
+     IDENTIFICACIÓN DEL EMPLEADO
+     Igual que en Materiales No Matriculados: legajo → PIN.
+     La primera vez que ingresa, el empleado crea su PIN.
+     ============================================================ -->
+<div class="modal-overlay" id="loginModal" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div class="login-card">
+        <div class="login-head">
+            <i class="fas fa-clipboard-list brand"></i>
+            <h2 id="loginTitle">Pedido de Materiales · Almacén ENERSA María Grande</h2>
+            <p>María Grande · Identificación de empleado</p>
+        </div>
+        <form class="login-body" id="loginForm" autocomplete="off">
+
+            <!-- PASO 1: legajo -->
+            <div id="pasoLegajo">
+                <label for="legajoInput">Legajo</label>
+                <input type="text" id="legajoInput" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+                       placeholder="00000" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button type="submit" class="btn btn-primary" id="btnLegajo" style="width:100%; margin-top:0.9rem;">
+                    <i class="fas fa-arrow-right"></i> <span id="btnLegajoText">Continuar</span>
+                </button>
+            </div>
+
+            <!-- PASO 2a: PIN existente -->
+            <div id="pasoPin" style="display:none;">
+                <div class="login-who">
+                    <i class="fas fa-user-check"></i>
+                    <span id="pinNombre">—</span>
+                    <small>Legajo <span id="pinLegajoMostrar">—</span></small>
+                </div>
+                <label for="pinInput" style="margin-top:0.85rem;">Tu PIN</label>
+                <div class="pin-wrap">
+                    <input type="password" id="pinInput" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+                           placeholder="••••" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <button type="button" class="pass-toggle" id="pinToggle" aria-label="Mostrar PIN"><i class="fas fa-eye"></i></button>
+                </div>
+                <button type="submit" class="btn btn-primary" style="width:100%; margin-top:0.9rem;">
+                    <i class="fas fa-right-to-bracket"></i> Ingresar
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="volverLegajo" style="width:100%; margin-top:0.5rem;">
+                    <i class="fas fa-arrow-left"></i> Usar otro legajo
+                </button>
+                <div class="login-hint" style="margin-top:0.75rem;">
+                    ¿Olvidaste tu PIN? Pedile a un administrador que te lo restablezca:
+                    <strong>VERA, MAIER o MATEO</strong>.
+                </div>
+            </div>
+
+            <!-- PASO 2b: crear PIN (primer ingreso o PIN restablecido) -->
+            <div id="pasoCrearPin" style="display:none;">
+                <div class="login-who">
+                    <i class="fas fa-user-plus"></i>
+                    <span id="crearNombre">—</span>
+                    <small>Legajo <span id="crearLegajoMostrar">—</span></small>
+                </div>
+                <div class="login-hint" style="margin:0.85rem 0;">
+                    <strong>Primer ingreso:</strong> elegí tu PIN personal (4 a 8 dígitos). Lo vas a usar siempre junto a tu legajo.
+                </div>
+                <label for="pinNuevo">Nuevo PIN</label>
+                <div class="pin-wrap">
+                    <input type="password" id="pinNuevo" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+                           placeholder="••••" autocomplete="off" autocapitalize="off" spellcheck="false">
+                    <button type="button" class="pass-toggle" id="pinNuevoToggle" aria-label="Mostrar PIN"><i class="fas fa-eye"></i></button>
+                </div>
+                <label for="pinNuevo2" style="margin-top:0.7rem;">Repetí el PIN</label>
+                <input type="password" id="pinNuevo2" inputmode="numeric" pattern="[0-9]*" maxlength="8"
+                       placeholder="••••" autocomplete="off" autocapitalize="off" spellcheck="false">
+                <button type="submit" class="btn btn-primary" id="btnCrearPin" style="width:100%; margin-top:0.9rem;">
+                    <i class="fas fa-floppy-disk"></i> <span id="btnCrearPinText">Guardar PIN e ingresar</span>
+                </button>
+                <button type="button" class="btn btn-secondary btn-sm" id="volverLegajo2" style="width:100%; margin-top:0.5rem;">
+                    <i class="fas fa-arrow-left"></i> Usar otro legajo
+                </button>
+            </div>
+
+            <div class="login-error" id="loginError" role="alert"></div>
+        </form>
+        <div class="login-foot">
+            <i class="fas fa-fingerprint"></i>
+            <span>Equipo registrado: <span id="loginDeviceId">—</span> · Huella <span id="loginDeviceFp">—</span></span>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     ADMINISTRACIÓN DE PIN (solo administradores)
+     ============================================================ -->
+<div class="modal-overlay" id="adminModal">
+    <div class="modal-content" style="max-width: 620px;">
+        <div class="modal-header">
+            <h2><i class="fas fa-user-shield"></i> Administración de PIN</h2>
+            <button type="button" id="closeAdminBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <p style="font-size:0.82rem; color:var(--text-muted); margin-bottom:0.5rem;">
+                Solo los administradores pueden restablecer el PIN de un empleado. Al restablecerlo,
+                el empleado vuelve a ingresar con su legajo y define un PIN nuevo.
+            </p>
+            <p id="adminAlcance" style="font-size:0.78rem; color:#1e3a8a; background:#eff6ff; border:1px solid #bfdbfe; border-radius:var(--radius-sm); padding:0.5rem 0.7rem; margin-bottom:1rem;"></p>
+            <div style="display:flex; gap:0.75rem; flex-wrap:wrap; align-items:flex-end; margin-bottom:1rem;">
+                <div class="field-group" style="flex:1 1 200px;">
+                    <label for="adminLegajoInput">Legajo del empleado</label>
+                    <input type="text" id="adminLegajoInput" inputmode="numeric" placeholder="00000" maxlength="8" autocomplete="off">
+                </div>
+                <button type="button" class="btn btn-primary" id="resetPinBtn"><i class="fas fa-key"></i> Restablecer PIN</button>
+            </div>
+            <div class="login-error" id="adminMensaje" role="status" style="min-height:1.1em;"></div>
+            <div class="modal-search" style="padding:0.75rem 0; background:transparent; border:none;">
+                <input type="text" id="adminBuscar" placeholder="Buscar empleado por legajo o nombre...">
+                <button type="button" class="btn btn-secondary btn-sm" id="adminRefreshBtn"><i class="fas fa-rotate-right"></i> Actualizar</button>
+            </div>
+            <div class="table-responsive" style="max-height:320px; overflow-y:auto;">
+                <table class="table-stock" id="adminTable" style="min-width: 0;">
+                    <thead><tr><th>Legajo</th><th>Apellido y nombre</th><th>PIN</th><th></th></tr></thead>
+                    <tbody id="adminTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="closeAdminBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     FORMULARIO DE PEDIDO
+     ============================================================ -->
+<div class="container">
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem; border-bottom:1px solid var(--border-color); padding-bottom:1.5rem; margin-bottom:1.75rem;">
+        <h1 style="border:none; margin:0; padding:0;"><i class="fas fa-clipboard-list"></i> Pedido de Materiales</h1>
+        <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
+            <button type="button" id="ayudaBtn" class="lock-btn" style="border:1px solid var(--border-color); background:var(--surface-color); border-radius:var(--radius-md); padding:0.4rem 0.7rem; color:var(--text-muted); cursor:pointer; font-size:0.82rem; display:inline-flex; gap:0.4rem; align-items:center;"><i class="fas fa-circle-info"></i> Ayuda</button>
+            <span style="color:var(--text-muted); font-size:0.85rem; font-weight:500;">Almacén · ENERSA María Grande</span>
+        </div>
+    </div>
+
+    <!-- Barra de sesión: quién opera y desde qué equipo -->
+    <div class="session-bar" id="sessionBar" style="display:none;">
+        <div class="session-user">
+            <i class="fas fa-id-badge"></i>
+            <div>
+                <span id="sessionNombre">—</span>
+                <span class="session-sub">Legajo <span id="sessionLegajo">—</span> · <span id="sessionValidez">sesión activa</span></span>
+            </div>
+        </div>
+        <div class="session-actions">
+            <button type="button" class="device-chip" id="deviceChip" title="Ver datos del dispositivo desde el que se opera">
+                <i class="fas fa-fingerprint"></i>
+                <span id="deviceChipText">—</span>
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="adminPinBtn" style="display:none;" title="Restablecer el PIN de un empleado">
+                <i class="fas fa-user-shield"></i> PINs
+            </button>
+            <button type="button" class="btn btn-secondary btn-sm" id="cambiarUsuarioBtn" title="Cerrar sesión e identificarse con otro legajo">
+                <i class="fas fa-arrows-rotate"></i> Cambiar
+            </button>
+        </div>
+    </div>
+
+    <div class="form-grid">
+        <div class="field-group">
+            <label for="fecha">Fecha <span class="required"></span></label>
+            <input type="date" id="fecha" required>
+        </div>
+        <div class="field-group">
+            <label for="usuarioDisplay">Empleado identificado <span class="required"></span></label>
+            <input type="text" id="usuarioDisplay" readonly placeholder="Ingrese su legajo para operar" value="">
+        </div>
+        <div class="field-group ancho-completo">
+            <label for="codigoObra">Código de Obra <span class="required"></span></label>
+            <input type="text" id="codigoObra" maxlength="16" inputmode="text" autocomplete="off"
+                   autocapitalize="characters" spellcheck="false" placeholder="OBRA0001">
+            <span class="obra-hint" id="obraHint"><i class="fas fa-circle-info"></i> 8 caracteres alfanuméricos (letras y números). Se guarda en mayúscula.</span>
+        </div>
+    </div>
+
+    <div class="form-grid">
+        <div class="field-group">
+            <label for="cuenta">Cuenta contable <span class="required"></span></label>
+            <div class="combo" id="comboCuenta">
+                <input type="text" id="cuenta" autocomplete="off" spellcheck="false"
+                       placeholder="Escribí el código o el nombre…" aria-autocomplete="list"
+                       aria-controls="cuentaLista" role="combobox" aria-expanded="false">
+                <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver cuentas"><i class="fas fa-chevron-down"></i></button>
+                <input type="hidden" id="cuentaValor">
+                <ul class="combo-lista" id="cuentaLista" role="listbox"></ul>
+            </div>
+            <span class="obra-hint" id="cuentaHint"></span>
+        </div>
+        <div class="field-group">
+            <label for="centroCosto">Centro de costo <span class="required"></span></label>
+            <div class="combo" id="comboCentro">
+                <input type="text" id="centroCosto" autocomplete="off" spellcheck="false"
+                       placeholder="Escribí el código o el nombre…" aria-autocomplete="list"
+                       aria-controls="centroCostoLista" role="combobox" aria-expanded="false">
+                <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver centros de costo"><i class="fas fa-chevron-down"></i></button>
+                <input type="hidden" id="centroCostoValor">
+                <ul class="combo-lista" id="centroCostoLista" role="listbox"></ul>
+            </div>
+            <span class="obra-hint" id="centroCostoHint"><i class="fas fa-circle-info"></i> Lo indica el sector solicitante.</span>
+        </div>
+        <div class="field-group ancho-completo">
+            <label for="usoCodigo">Uso <span class="required"></span></label>
+            <div class="combo" id="comboUso">
+                <input type="text" id="usoCodigo" autocomplete="off" spellcheck="false"
+                       placeholder="Escribí el código o el nombre…" aria-autocomplete="list"
+                       aria-controls="usoCodigoLista" role="combobox" aria-expanded="false">
+                <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver usos"><i class="fas fa-chevron-down"></i></button>
+                <input type="hidden" id="usoCodigoValor">
+                <ul class="combo-lista" id="usoCodigoLista" role="listbox"></ul>
+            </div>
+            <span class="obra-hint" id="usoHint"></span>
+        </div>
+        <div class="field-group ancho-completo">
+            <label for="ubicacion">Ubicación geográfica <span class="opcional">(opcional)</span></label>
+            <div class="combo" id="comboUbicacion">
+                <input type="text" id="ubicacion" autocomplete="off" spellcheck="false"
+                       placeholder="Ej.: 3320 · S.E.T. María Grande" aria-autocomplete="list"
+                       aria-controls="ubicacionLista" role="combobox" aria-expanded="false">
+                <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver ubicaciones"><i class="fas fa-chevron-down"></i></button>
+                <input type="hidden" id="ubicacionValor">
+                <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
+            </div>
+            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Datos del plan de ubicaciones geográficas (no forma parte de la imputación).</span>
+        </div>
+    </div>
+
+    <div class="imputacion-box" id="imputacionBox">
+        <div class="imputacion-titulo"><i class="fas fa-link"></i> Imputación</div>
+        <div class="imputacion-valor" id="imputacionValor">1-E-…</div>
+        <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(uso)-(código)</strong></div>
+    </div>
+
+    <div class="field-group" style="margin: 1.5rem 0;">
+        <label for="observacionesPedido">Código y observaciones <span class="required"></span></label>
+        <textarea id="observacionesPedido" placeholder="Observaciones obligatorias del solicitante (ej.: para qué se necesita, urgencia, referencia)..." rows="2" required></textarea>
+        <span class="obra-hint" id="observacionesHint"><i class="fas fa-circle-info"></i> Campo obligatorio.</span>
+    </div>
+
+    <div class="items-section">
+        <h2><i class="fas fa-list-ul"></i> Materiales del pedido <span class="contador" id="itemsContador"></span></h2>
+        <div class="buscador-estado" id="buscadorEstado">
+            <span class="punto" id="buscadorPunto"></span>
+            <span id="buscadorTexto">Cargando el índice de materiales...</span>
+            <button type="button" id="buscadorRecargar" style="display:none;"><i class="fas fa-rotate-right"></i> Reintentar</button>
+        </div>
+        <div id="itemsContainer"></div>
+        <button type="button" id="addItemBtn" class="btn btn-secondary" style="margin-top: 0.5rem;">
+            <i class="fas fa-plus"></i> Añadir otro material
+        </button>
+    </div>
+
+    <div class="button-bar">
+        <div id="modeBadge" style="font-weight: 500; font-size: 0.85rem; color: var(--text-muted);">Identifíquese con su legajo</div>
+        <div class="btn-group">
+            <button type="button" id="verMisPedidosBtn" class="btn btn-info" style="display:none;"><i class="fas fa-list-check"></i> Mis pedidos</button>
+            <button type="button" id="verDespachoBtn" class="btn btn-success" style="display:none;"><i class="fas fa-dolly"></i> Despacho de pedidos</button>
+            <button type="button" id="verPedidosBtn" class="btn btn-secondary" style="display:none;"><i class="fas fa-history"></i> Pedidos del almacén</button>
+            <button type="button" id="enviarPedidoBtn" class="btn btn-primary" disabled><i class="fas fa-paper-plane"></i> Enviar pedido</button>
+            <button type="button" id="resetBtn" class="btn btn-secondary"><i class="fas fa-times"></i> Limpiar</button>
+        </div>
+    </div>
+    <div id="loader" class="loader"><i class="fas fa-circle-notch fa-spin"></i> Procesando...</div>
+</div>
+
+<!-- ============================================================
+     DETALLE DEL DISPOSITIVO
+     ============================================================ -->
+<div class="modal-overlay" id="deviceModal">
+    <div class="modal-content" style="max-width: 520px;">
+        <div class="modal-header">
+            <h2><i class="fas fa-fingerprint"></i> Dispositivo</h2>
+            <button type="button" id="closeDeviceBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body">
+            <p style="font-size:0.82rem; color: var(--text-muted); margin-bottom: 1rem;">
+                Estos datos se guardan junto a cada pedido para poder auditar desde qué equipo se realizó.
+            </p>
+            <table class="detail-table" id="deviceDetailTable"></table>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="closeDeviceBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     MIS PEDIDOS
+     ============================================================ -->
+<div class="modal-overlay" id="misPedidosModal">
+    <div class="modal-content" style="max-width: min(1000px, 96vw);">
+        <div class="modal-header">
+            <h2><i class="fas fa-list-check"></i> Mis pedidos</h2>
+            <div class="header-actions">
+                <button type="button" id="refreshMisPedidosBtn" class="lock-btn" title="Volver a leer el registro"><i class="fas fa-rotate-right"></i> Actualizar</button>
+                <button type="button" id="closeMisPedidosBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+            </div>
+        </div>
+        <div class="modal-search">
+            <input type="text" id="misPedidosBuscar" placeholder="Buscar por código de obra, material o número de pedido...">
+            <span id="misPedidosUpdatedAt" style="align-self:center; font-size:0.72rem; color:var(--text-muted); white-space:nowrap;"></span>
+        </div>
+        <div class="modal-body" id="misPedidosBody">
+            <p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Cargando pedidos...</p>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="imprimirPedidos('misPedidosBody', 'Mis pedidos')"><i class="fas fa-print"></i> Imprimir</button>
+            <button type="button" class="btn btn-secondary" id="closeMisPedidosBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     DESPACHO DE PEDIDOS (encargado de suministro + administradores)
+     Enzo escribe por línea cuánto entrega de cada material y completa
+     obligatoriamente el código y las observaciones.
+     ============================================================ -->
+<div class="modal-overlay" id="despachoModal">
+    <div class="modal-content" style="max-width: min(1100px, 96vw);">
+        <div class="modal-header">
+            <h2><i class="fas fa-dolly"></i> <span id="despachoTitulo">Despacho de pedidos</span></h2>
+            <div class="header-actions">
+                <button type="button" id="refreshDespachoBtn" class="lock-btn" title="Volver a leer el registro"><i class="fas fa-rotate-right"></i> Actualizar</button>
+                <button type="button" id="closeDespachoBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+            </div>
+        </div>
+        <div class="modal-search">
+            <input type="text" id="despachoBuscar" placeholder="Buscar por pedido, legajo, obra o material...">
+            <select id="despachoFiltro" title="Filtrar">
+                <option value="PENDIENTE">Pendientes de entrega</option>
+                <option value="TODOS">Todos los pedidos</option>
+                <option value="PARCIAL">Entregados parcialmente</option>
+                <option value="ENTREGADO">Entregados</option>
+                <option value="ANULADO">Anulados</option>
+            </select>
+            <span id="despachoUpdatedAt" style="align-self:center; font-size:0.72rem; color:var(--text-muted); white-space:nowrap;"></span>
+        </div>
+        <div class="modal-body">
+            <div class="session-bar" style="background:#ecfdf5; border-color:#a7f3d0; margin-bottom:1rem; padding:0.6rem 0.85rem;" id="despachoResumen"></div>
+            <div id="despachoBody">
+                <p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Cargando pedidos...</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="closeDespachoBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     PEDIDOS DEL ALMACÉN (solo administradores)
+     ============================================================ -->
+<div class="modal-overlay" id="pedidosModal">
+    <div class="modal-content" style="max-width: min(1100px, 96vw);">
+        <div class="modal-header">
+            <h2><i class="fas fa-history"></i> Pedidos del almacén</h2>
+            <div class="header-actions">
+                <button type="button" id="refreshPedidosBtn" class="lock-btn" title="Volver a leer el registro"><i class="fas fa-rotate-right"></i> Actualizar</button>
+                <button type="button" id="closePedidosBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+            </div>
+        </div>
+        <div class="modal-search">
+            <input type="text" id="pedidosBuscar" placeholder="Buscar pedido, legajo, obra o material...">
+            <select id="pedidosEstado" title="Filtrar por estado">
+                <option value="">Todos los estados</option>
+                <option value="PENDIENTE">Pendientes</option>
+                <option value="ENTREGADO">Entregados</option>
+                <option value="ANULADO">Anulados</option>
+            </select>
+            <select id="pedidosFecha" title="Filtrar por fecha">
+                <option value="">Todas las fechas</option>
+                <option value="HOY">Hoy</option>
+                <option value="7D">Últimos 7 días</option>
+                <option value="30D">Últimos 30 días</option>
+            </select>
+            <span id="pedidosUpdatedAt" style="align-self:center; font-size:0.72rem; color:var(--text-muted); white-space:nowrap;"></span>
+        </div>
+        <div class="modal-body">
+            <div class="session-bar" style="background:#fff7ed; border-color:#fed7aa; margin-bottom:1rem; padding:0.6rem 0.85rem;" id="pedidosResumen"></div>
+            <div id="pedidosBody">
+                <p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Cargando pedidos...</p>
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-success" onclick="exportarPedidosExcel()"><i class="fas fa-file-excel"></i> Exportar</button>
+            <button type="button" class="btn btn-secondary" onclick="imprimirPedidos('pedidosBody', 'Pedidos del almacén')"><i class="fas fa-print"></i> Imprimir</button>
+            <button type="button" class="btn btn-secondary" id="closePedidosBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     COMPROBANTE DEL PEDIDO
+     ============================================================ -->
+<div class="modal-overlay" id="receiptModal">
+    <div class="modal-content" style="max-width: 520px;">
+        <div class="modal-header">
+            <h2>Comprobante de pedido</h2>
+            <button type="button" onclick="document.getElementById('receiptModal').style.display='none'"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body" style="background: var(--bg-color);" id="printAreaReceipt">
+            <div class="receipt" id="receiptContent"></div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('receiptModal').style.display='none'">Cerrar</button>
+            <button type="button" class="btn btn-primary" onclick="imprimirComprobante()"><i class="fas fa-print"></i> Imprimir ticket</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     REMITO (lo entregado + lo pendiente con su causa)
+     ============================================================ -->
+<div class="modal-overlay" id="remitoModal">
+    <div class="modal-content" style="max-width: 620px;">
+        <div class="modal-header">
+            <h2><i class="fas fa-file-invoice"></i> Remito de entrega</h2>
+            <button type="button" id="closeRemitoBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body" style="background: var(--bg-color);" id="printAreaRemito">
+            <div class="receipt" id="remitoContent"></div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="closeRemitoBtn2">Cerrar</button>
+            <button type="button" class="btn btn-primary" onclick="imprimirRemitoModal()"><i class="fas fa-print"></i> Imprimir remito</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     VENTANA DE AYUDA
+     ============================================================ -->
+<div class="modal-overlay" id="ayudaModal">
+    <div class="modal-content" style="max-width: 560px;">
+        <div class="modal-header">
+            <h2><i class="fas fa-circle-info"></i> Cómo hacer un pedido</h2>
+            <button type="button" onclick="document.getElementById('ayudaModal').style.display='none'"><i class="fas fa-times"></i></button>
+        </div>
+        <div class="modal-body" style="font-size:0.88rem;">
+            <ol style="padding-left:1.2rem; display:flex; flex-direction:column; gap:0.6rem;">
+                <li><strong>Identifícate</strong> con tu legajo y PIN (la primera vez creás el PIN).</li>
+                <li>Completá la <strong>fecha</strong>, el <strong>Código de Obra</strong> (8 letras o números, sin separadores), la <strong>cuenta</strong>, el <strong>centro de costo</strong>, el <strong>uso</strong> y las <strong>observaciones</strong> (obligatorias).</li>
+                <li>Escribí el nombre del material: la lista sugiere resultados con su <strong>matrícula</strong> y su <strong>unidad de medida</strong>. Al elegir uno, la matrícula y la unidad se completan solas.</li>
+                <li>Cargá la <strong>cantidad</strong> y agregá todos los materiales que necesites (sin límite de ítems).</li>
+                <li><strong>Enviar pedido</strong>: recibís un comprobante con el número de pedido y la <strong>imputación</strong> completa. Se avisa por mail al encargado de suministro y a los responsables.</li>
+                <li><strong>ECKERT, ENZO EMANUEL</strong> (Leg. 11123) despacha el pedido: escribe cuánto entrega por línea y la causa de lo que no puede suplir. Al confirmar, se envían los mails con el detalle y se emite el <strong>remito</strong> con lo entregado y lo pendiente.</li>
+            </ol>
+            <div class="login-hint" style="margin-top:1rem;">
+                La búsqueda no distingue mayúsculas ni acentos y tolera errores de tipeo: <em>«union»</em> encuentra <em>«Unión»</em>.
+                También podés buscar por matrícula escribiendo parte del número.
+            </div>
+        </div>
+        <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" onclick="document.getElementById('ayudaModal').style.display='none'">Entendido</button>
+        </div>
+    </div>
+</div>
+
+<div id="toast" class="toast">Mensaje</div>

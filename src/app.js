@@ -1,0 +1,2675 @@
+/* =============================================================================
+   ENERSA · Pedido de Materiales · Almacén María Grande
+   -----------------------------------------------------------------------------
+   App estática (GitHub Pages). El backend es un Google Apps Script
+   (apps-script/Code.gs) que dispara una GitHub Action; la Action escribe el
+   registro Pedidos_Maria_Grande.xlsx en este repositorio.
+
+   El buscador de materiales usa el "Maestro de matrículas ENERSA.xlsx" que está
+   en el repositorio: cada material tiene MATRÍCULA + DESCRIPCIÓN + UM PRIMARIA.
+   La matrícula se inserta sola al elegir la sugerencia y también se puede
+   buscar por número de matrícula.
+   ============================================================================= */
+document.addEventListener('DOMContentLoaded', function () {
+    'use strict';
+
+    // =========================================================================
+    // 1. CONFIGURACIÓN
+    // =========================================================================
+    const CONFIG = {
+        GH_USUARIO: 'LEAVERA77',
+        GH_REPO: 'PedidosdematerialesMariaGrande',
+        GH_RAMA: 'main',
+
+        // Excel del maestro de matrículas: se prueban en orden (se usa el primero
+        // que exista en el repositorio). El .xlsx es el formato recomendado; el
+        // .xls original también se lee, por si todavía no se convirtió.
+        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA.xlsx', 'Maestro de matrículas ENERSA.xls'],
+
+        // Excel donde la GitHub Action escribe los pedidos y los empleados
+        REGISTRO_ARCHIVO: 'Pedidos_Maria_Grande.xlsx',
+
+        // URL del Web App de Google Apps Script (termina en /exec).
+        // Pegar acá la URL DESPUÉS de implementar apps-script/Code.gs.
+        URL_APPS_SCRIPT: '',
+
+        // Validación del PIN también en el servidor (requiere Code.gs + SPREADSHEET_ID)
+        USAR_VALIDACION_SERVIDOR: false,
+
+        HORAS_SESION: 12,
+        MAX_INTENTOS: 5,
+        // Cantidad de ítems por pedido: sin límite (0 = ilimitado)
+        MAX_ITEMS: 0,
+        // Archivo opcional del repositorio con cuentas y usos (se puede editar sin tocar el código)
+        CATALOGOS_ARCHIVO: 'cuentas_usos.xlsx',
+        DIAS_REGISTRO: 180,
+        CLAVE_SESION: 'pedidos_mg_sesion_v1',
+        CLAVE_DEVICE: 'pedidos_mg_device_v1',
+        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
+        CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1'
+    };
+
+    // =========================================================================
+    // 2. LEGAJOS Y ADMINISTRADORES (igual que Materiales No Matriculados)
+    // =========================================================================
+    // Encargado de suministro: es quien entrega el material y completa el
+    // despacho (cantidad entregada por línea + causa de lo no entregado).
+    const ENCARGADO_SUMINISTRO = {
+        '11123': { nombre: 'ECKERT, ENZO EMANUEL' }
+    };
+
+    const ADMIN_PINES = {
+        '12684': { nombre: 'MAIER, FERNANDO',          alcance: 'todos',  protegidos: [] },
+        '16088': { nombre: 'MATEO, LUCAS JUAN MARCOS', alcance: 'todos',  protegidos: [] },
+        '10246': { nombre: 'VERA, LEANDRO FEDERICO',   alcance: 'excepto', protegidos: ['12684', '16088'] }
+    };
+
+    const LEGAJOS = [
+        { legajo: '10246', nombre: 'VERA, LEANDRO FEDERICO' },
+        { legajo: '11123', nombre: 'ECKERT, ENZO EMANUEL' },
+        { legajo: '11166', nombre: 'OLGIATTI, DUILIO JOAQUIN' },
+        { legajo: '11188', nombre: 'CIARROCA, ENZO SIMON' },
+        { legajo: '11339', nombre: 'CESARIO, LEANDRO IVAN' },
+        { legajo: '11422', nombre: 'CIARROCCA, MANUEL SANTIAGO' },
+        { legajo: '11440', nombre: 'GRILLE, EMILIANO GABRIEL' },
+        { legajo: '12065', nombre: 'NARVAEZ, RAUL JORGE' },
+        { legajo: '12318', nombre: 'VALLE, ROBERTO OMAR' },
+        { legajo: '12320', nombre: 'GOMEZ, ALEJANDRO DAVID' },
+        { legajo: '12322', nombre: 'ALTAMIRANO, RODOLFO HERNAN' },
+        { legajo: '12323', nombre: 'GOMEZ, GERARDO ISIDORO' },
+        { legajo: '12324', nombre: 'RETAMAR, CARLOS HERNAN' },
+        { legajo: '12325', nombre: 'NUÑEZ, HECTOR EDUARDO' },
+        { legajo: '12663', nombre: 'MONZÓN, HUGO CESAR' },
+        { legajo: '12684', nombre: 'MAIER, FERNANDO' },
+        { legajo: '13810', nombre: 'ISAAC, LEANDRO' },
+        { legajo: '13870', nombre: 'GIMENEZ, ROSENDO EMANUEL' },
+        { legajo: '16088', nombre: 'MATEO, LUCAS JUAN MARCOS' },
+        { legajo: '17902', nombre: 'ALBARENQUE, FERNANDO' },
+        { legajo: '18286', nombre: 'MIGNOLA, LUIS GABRIEL' },
+        { legajo: '18287', nombre: 'FERNANDEZ, ARIEL ROBERTO FABIAN' },
+        { legajo: '18288', nombre: 'BATTISTI, ELIAS IMANOL' },
+        { legajo: '18289', nombre: 'VARELA, LUIS ALBERTO' },
+        { legajo: '18406', nombre: 'LARA, DIEGO VALENTIN' }
+    ];
+    let empleados = LEGAJOS.map(function (e) { return { legajo: e.legajo, nombre: e.nombre, activo: true, alta: 'código' }; });
+
+    // Atajos al núcleo (lógica pura definida en src/nucleo.js)
+    const N = window.Nucleo;
+
+    // Catálogos de imputación (se pueden ampliar desde cuentas_usos.xlsx del repo)
+    // Planes oficiales de imputación (src/catalogos.js, generado desde los Excel).
+    let CUENTAS = N.catalogoCuentas();
+    let CENTROS = N.catalogoCentros();
+    let USOS = N.catalogoUsos();
+    let UBICACIONES = N.catalogoUbicaciones();
+    let cuentasBuscables = [];
+    const normalizarTexto = N.normalizarTexto;
+    const normalizarLegajo = N.normalizarLegajo;
+
+    // =========================================================================
+    // 3. UTILIDADES
+    // =========================================================================
+    const $ = function (id) { return document.getElementById(id); };
+
+    function escaparHTML(t) {
+        return String(t === undefined || t === null ? '' : t)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    const toastEl = $('toast');
+    function showToast(msg, isError) {
+        toastEl.textContent = msg;
+        toastEl.className = 'toast show' + (isError ? ' error' : '');
+        clearTimeout(window.__toastTimeout);
+        window.__toastTimeout = setTimeout(function () { toastEl.classList.remove('show'); }, 4500);
+    }
+
+    function hexAleatorio(bytes) {
+        const arr = new Uint8Array(bytes);
+        if (window.crypto && window.crypto.getRandomValues) window.crypto.getRandomValues(arr);
+        else for (let i = 0; i < bytes; i++) arr[i] = Math.floor(Math.random() * 256);
+        return Array.from(arr).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+    }
+
+    function leerAlmacen(clave) {
+        try { return localStorage.getItem(clave); } catch (e) { return null; }
+    }
+    function guardarAlmacen(clave, valor) {
+        try { localStorage.setItem(clave, valor); return true; } catch (e) { return false; }
+    }
+
+    /** Fecha local (Argentina) en formato YYYY-MM-DD. */
+    function fechaHoyLocal() {
+        const d = new Date();
+        const off = d.getTimezoneOffset() * 60000;
+        return new Date(d.getTime() - off).toISOString().slice(0, 10);
+    }
+
+    function horaLocal() {
+        return new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' });
+    }
+
+    function fechaHoraLocal() {
+        return fechaHoyLocal() + ' ' + horaLocal();
+    }
+
+    function formatearFecha(f) {
+        const s = String(f || '').trim();
+        const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);
+        if (!m) return s;
+        const fecha = m[3] + '/' + m[2] + '/' + m[1];
+        return m[4] ? fecha + ' ' + m[4] : fecha;
+    }
+
+    function haceDias(dias) {
+        const d = new Date();
+        d.setDate(d.getDate() - dias);
+        const off = d.getTimezoneOffset() * 60000;
+        return new Date(d.getTime() - off).toISOString().slice(0, 10);
+    }
+
+    // SHA-256 en JavaScript puro (funciona también abriendo el HTML como archivo local)
+    function sha256(texto) {
+        const bytes = new TextEncoder().encode(texto);
+        const K = [0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,
+                   0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,
+                   0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,
+                   0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
+                   0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,
+                   0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,
+                   0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,
+                   0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2];
+        const H = [0x6a09e667,0xbb67ae85,0x3c6ef372,0xa54ff53a,0x510e527f,0x9b05688c,0x1f83d9ab,0x5be0cd19];
+        const len = bytes.length;
+        const total = Math.ceil((len + 9) / 64) * 64;
+        const buf = new Uint8Array(total);
+        buf.set(bytes); buf[len] = 0x80;
+        const view = new DataView(buf.buffer);
+        view.setUint32(total - 8, Math.floor(len / 0x20000000));
+        view.setUint32(total - 4, (len * 8) >>> 0);
+        const rotr = function (x, n) { return (x >>> n) | (x << (32 - n)); };
+        const W = new Uint32Array(64);
+        for (let off = 0; off < total; off += 64) {
+            for (let i = 0; i < 16; i++) W[i] = view.getUint32(off + i * 4);
+            for (let i = 16; i < 64; i++) {
+                const s0 = rotr(W[i-15], 7) ^ rotr(W[i-15], 18) ^ (W[i-15] >>> 3);
+                const s1 = rotr(W[i-2], 17) ^ rotr(W[i-2], 19) ^ (W[i-2] >>> 10);
+                W[i] = (W[i-16] + s0 + W[i-7] + s1) >>> 0;
+            }
+            let a = H[0], b = H[1], c = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+            for (let i = 0; i < 64; i++) {
+                const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+                const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + W[i]) >>> 0;
+                const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+                const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) >>> 0;
+                h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+            }
+            H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0; H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+            H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0; H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+        }
+        return H.map(function (x) { return x.toString(16).padStart(8, '0'); }).join('');
+    }
+
+    // =========================================================================
+    // 4. HUELLA / ID DEL DISPOSITIVO
+    // =========================================================================
+    function obtenerDeviceId() {
+        let id = leerAlmacen(CONFIG.CLAVE_DEVICE);
+        if (!id) {
+            id = 'DV-' + hexAleatorio(6).toUpperCase();
+            guardarAlmacen(CONFIG.CLAVE_DEVICE, id);
+        }
+        return id;
+    }
+
+    function detectarSO(ua) {
+        if (/Windows NT 10/i.test(ua)) return 'Windows 10/11';
+        if (/Windows/i.test(ua)) return 'Windows';
+        if (/Android ([0-9.]+)/i.test(ua)) return 'Android ' + ua.match(/Android ([0-9.]+)/i)[1];
+        if (/iPhone|iPad|iPod/i.test(ua)) return 'iOS';
+        if (/Mac OS X/i.test(ua)) return 'macOS';
+        if (/Linux/i.test(ua)) return 'Linux';
+        return 'Desconocido';
+    }
+
+    function detectarNavegador(ua) {
+        if (/Edg\//i.test(ua)) return 'Edge ' + (ua.match(/Edg\/([0-9]+)/) || [])[1];
+        if (/OPR\//i.test(ua)) return 'Opera ' + (ua.match(/OPR\/([0-9]+)/) || [])[1];
+        if (/Chrome\/([0-9]+)/i.test(ua) && !/Chromium/i.test(ua)) return 'Chrome ' + ua.match(/Chrome\/([0-9]+)/)[1];
+        if (/Firefox\/([0-9]+)/i.test(ua)) return 'Firefox ' + ua.match(/Firefox\/([0-9]+)/)[1];
+        if (/Safari\//i.test(ua)) return 'Safari';
+        return 'Desconocido';
+    }
+
+    const DISPOSITIVO = (function () {
+        const nav = window.navigator;
+        const scr = window.screen || {};
+        const ua = nav.userAgent || '';
+        const estable = {
+            ua: ua,
+            plataforma: nav.platform || '',
+            idioma: nav.language || '',
+            idiomas: (nav.languages || []).join('|'),
+            nucleos: nav.hardwareConcurrency || 0,
+            memoria: nav.deviceMemory || 0,
+            pantalla: (scr.width || 0) + 'x' + (scr.height || 0) + 'x' + (scr.colorDepth || 0),
+            dpr: window.devicePixelRatio || 1,
+            zona: (window.Intl && Intl.DateTimeFormat().resolvedOptions().timeZone) || '',
+            touch: nav.maxTouchPoints || 0,
+            movil: /Mobi|Android|iPhone|iPad/i.test(ua) ? 1 : 0
+        };
+        const huella = sha256(JSON.stringify(estable));
+        const huellaCorta = huella.slice(0, 12).toUpperCase().replace(/(.{4})(?=.)/g, '$1-');
+        return {
+            id: obtenerDeviceId(),
+            huella: huella,
+            huellaCorta: huellaCorta,
+            estable: estable,
+            so: detectarSO(ua),
+            navegador: detectarNavegador(ua),
+            resumen: detectarSO(ua) + ' · ' + detectarNavegador(ua) + ' · ' + (scr.width || 0) + 'x' + (scr.height || 0)
+        };
+    })();
+
+    function datosDispositivo() {
+        return {
+            id: DISPOSITIVO.id,
+            huella: DISPOSITIVO.huella,
+            huella_corta: DISPOSITIVO.huellaCorta,
+            resumen: DISPOSITIVO.resumen,
+            so: DISPOSITIVO.so,
+            navegador: DISPOSITIVO.navegador,
+            ua: DISPOSITIVO.estable.ua,
+            pantalla: DISPOSITIVO.estable.pantalla,
+            zona: DISPOSITIVO.estable.zona,
+            idioma: DISPOSITIVO.estable.idioma,
+            timestamp: new Date().toISOString()
+        };
+    }
+
+    function renderDetalleDispositivo() {
+        const filas = [
+            ['ID de dispositivo', DISPOSITIVO.id],
+            ['Huella (SHA-256)', DISPOSITIVO.huella],
+            ['Huella corta', DISPOSITIVO.huellaCorta],
+            ['Sistema operativo', DISPOSITIVO.so],
+            ['Navegador', DISPOSITIVO.navegador],
+            ['Pantalla', DISPOSITIVO.estable.pantalla + ' @' + DISPOSITIVO.estable.dpr + 'x'],
+            ['Zona horaria', DISPOSITIVO.estable.zona],
+            ['Idioma', DISPOSITIVO.estable.idioma],
+            ['Núcleos / Memoria', DISPOSITIVO.estable.nucleos + ' / ' + (DISPOSITIVO.estable.memoria || 'n/d') + ' GB'],
+            ['Touch', DISPOSITIVO.estable.touch],
+            ['User-Agent', DISPOSITIVO.estable.ua]
+        ];
+        $('deviceDetailTable').innerHTML = filas.map(function (f) {
+            return '<tr><td>' + escaparHTML(f[0]) + '</td><td>' + escaparHTML(f[1]) + '</td></tr>';
+        }).join('');
+    }
+
+    // =========================================================================
+    // 5. ÍNDICE DE MATERIALES (maestro de matrículas)
+    // =========================================================================
+    let MATERIALES = [];              // índice activo
+    let MATERIALES_LISTO = false;
+    let MATERIALES_ORIGEN = '';       // 'excel' | 'respaldo'
+    let cargaMateriales = null;
+
+    function leerMaestroEmbebido() {
+        return N.parsearMaestroEmbebido(window.MAESTRO_EMBEBIDO_RAW || '');
+    }
+
+    function usarRespaldoEmbebido() {
+        MATERIALES = N.construirIndice(leerMaestroEmbebido());
+        MATERIALES_ORIGEN = 'respaldo';
+        MATERIALES_LISTO = MATERIALES.length > 0;
+        return MATERIALES_LISTO;
+    }
+
+    function usarCacheLocal() {
+        try {
+            const raw = leerAlmacen(CONFIG.CLAVE_MAESTRO_CACHE);
+            if (!raw) return false;
+            const cache = JSON.parse(raw);
+            if (!cache || !Array.isArray(cache.filas) || !cache.filas.length) return false;
+            MATERIALES = N.construirIndice(cache.filas);
+            MATERIALES_ORIGEN = 'cache';
+            MATERIALES_LISTO = MATERIALES.length > 0;
+            return MATERIALES_LISTO;
+        } catch (e) { return false; }
+    }
+
+    /** fetch con tiempo límite: si la red se cuelga, no bloquea la app. */
+    async function fetchConTiempo(url, opciones, ms) {
+        const limite = ms || 15000;
+        const ctrl = new AbortController();
+        const timer = setTimeout(function () { ctrl.abort(); }, limite);
+        let timerDuro = null;
+        const tope = new Promise(function (_, rechazar) {
+            timerDuro = setTimeout(function () { rechazar(new Error('tiempo de espera agotado')); }, limite + 1000);
+        });
+        try {
+            const opciones2 = Object.assign({}, opciones || {}, { signal: ctrl.signal });
+            return await Promise.race([fetch(url, opciones2), tope]);
+        } finally {
+            clearTimeout(timer);
+            clearTimeout(timerDuro);
+        }
+    }
+
+    /** Descarga un archivo del repositorio (raw primero, API de GitHub como respaldo). */
+    async function descargarArchivoRepo(nombreArchivo, timeoutMs) {
+        const bust = 't=' + Date.now() + '-' + Math.random().toString(16).slice(2);
+        const ruta = encodeURIComponent(nombreArchivo);
+        const fuentes = [
+            { url: 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + ruta + '?' + bust, api: false },
+            { url: 'https://api.github.com/repos/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/contents/' + ruta + '?ref=' + CONFIG.GH_RAMA + '&' + bust, api: true }
+        ];
+        let ultimoError = null;
+        for (let i = 0; i < fuentes.length; i++) {
+            const fuente = fuentes[i];
+            try {
+                const res = await fetchConTiempo(fuente.url, {
+                    cache: 'no-store',
+                    headers: fuente.api ? { 'Accept': 'application/vnd.github.raw' } : {}
+                }, timeoutMs);
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                let buffer = await res.arrayBuffer();
+                const inicio = new TextDecoder().decode(buffer.slice(0, 48)).trimStart();
+                if (inicio.startsWith('{')) {
+                    const json = JSON.parse(new TextDecoder().decode(buffer));
+                    const bin = atob(String(json.content || '').replace(/\s/g, ''));
+                    const bytes = new Uint8Array(bin.length);
+                    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+                    buffer = bytes.buffer;
+                }
+                return buffer;
+            } catch (e) {
+                ultimoError = e;
+            }
+        }
+        throw new Error('No se pudo leer "' + nombreArchivo + '" del repositorio' + (ultimoError ? ' (' + ultimoError.message + ')' : '') + '.');
+    }
+
+    /** Lee el maestro de matrículas desde el Excel del repositorio (.xlsx o .xls). */
+    async function leerMaestroDesdeRed() {
+        let buffer = null;
+        let ultimoError = null;
+        for (const archivo of CONFIG.MAESTRO_ARCHIVOS) {
+            try {
+                buffer = await descargarArchivoRepo(archivo, 12000);
+                break;
+            } catch (e) { ultimoError = e; }
+        }
+        if (!buffer) throw ultimoError || new Error('No se encontró el maestro de matrículas.');
+        const wb = XLSX.read(buffer, { type: 'array' });
+        const hoja = wb.Sheets[wb.SheetNames[0]];
+        const aoa = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: false, defval: '' });
+        const filas = [];
+        for (let i = 0; i < aoa.length; i++) {
+            const row = aoa[i] || [];
+            if (i === 0 && /matr/i.test(String(row[0] || ''))) continue;   // cabecera
+            const m = String(row[0] || '').trim();
+            const d = String(row[1] || '').trim();
+            const u = String(row[2] || '').trim() || 'Pieza';
+            if (m && d) filas.push([m, d, u]);
+        }
+        if (!filas.length) throw new Error('El maestro no tenía filas válidas.');
+        return filas;
+    }
+
+    /**
+     * El índice queda disponible al instante (copia local o lista embebida) y se
+     * actualiza en segundo plano con el Excel del repositorio. Así el buscador
+     * nunca depende de la red ni se queda esperando.
+     */
+    function inicializarIndice() {
+        if (!MATERIALES_LISTO) {
+            if (!usarCacheLocal()) usarRespaldoEmbebido();
+        }
+        renderEstadoBuscador();
+        cargaMateriales = (async function () {
+            try {
+                const filas = await leerMaestroDesdeRed();
+                MATERIALES = N.construirIndice(filas);
+                MATERIALES_ORIGEN = 'excel';
+                MATERIALES_LISTO = true;
+                guardarAlmacen(CONFIG.CLAVE_MAESTRO_CACHE, JSON.stringify({ ts: Date.now(), filas: filas }));
+                renderEstadoBuscador();
+                return true;
+            } catch (e) {
+                console.warn('[Pedidos MG] No se pudo leer el maestro del repositorio:', e.message);
+                renderEstadoBuscador();
+                return MATERIALES_LISTO;
+            }
+        })();
+        return cargaMateriales;
+    }
+
+    /**
+     * Los catálogos salen de los planes oficiales (Plan_de_Cuentas.xlsx,
+     * Plan de Centros de Costos.xlsx, Plan_de_Usos.xls y
+     * Plan de Ubicaciones Geograficas.xls → src/catalogos.js).
+     * Si además existe cuentas_usos.xlsx en el repo, se suman sus códigos
+     * (sirve para cuentas nuevas sin regenerar el build).
+     */
+    async function cargarCatalogosDesdeRepo() {
+        try {
+            const buffer = await descargarArchivoRepo(CONFIG.CATALOGOS_ARCHIVO, 8000);
+            const wb = XLSX.read(buffer, { type: 'array' });
+            const leerHoja = function (nombre) {
+                if (!wb.SheetNames.includes(nombre)) return [];
+                const aoa = XLSX.utils.sheet_to_json(wb.Sheets[nombre], { header: 1, raw: false, defval: '' });
+                const filas = [];
+                for (let i = 1; i < aoa.length; i++) {
+                    const row = aoa[i] || [];
+                    if (!row[0]) continue;
+                    filas.push({ codigo: String(row[0]).trim(), nombre: String(row[1] || '').trim() });
+                }
+                return filas;
+            };
+            const cuentas = leerHoja('Cuentas');
+            const centros = leerHoja('Centros');
+            const usos = leerHoja('Usos');
+            if (cuentas.length) CUENTAS = N.normalizarCuentas(CUENTAS.concat(cuentas), 0);
+            if (centros.length) CENTROS = N.normalizarCentros(CENTROS.concat(centros));
+            if (usos.length) USOS = N.normalizarUsos(USOS.concat(usos));
+            cargarCatalogoCuentasUsos();
+            console.info('[Pedidos MG] Catálogos ampliados desde ' + CONFIG.CATALOGOS_ARCHIVO + '.');
+        } catch (e) {
+            // Sin archivo extra se usan solo los planes oficiales: no es un error.
+        }
+    }
+
+    function recargarMaestroDesdeRed() {
+        renderEstadoBuscador('Actualizando el índice desde el repositorio...');
+        cargaMateriales = null;
+        return inicializarIndice();
+    }
+
+    function renderEstadoBuscador(mensaje) {
+        const punto = $('buscadorPunto');
+        const texto = $('buscadorTexto');
+        const boton = $('buscadorRecargar');
+        const contenedor = $('buscadorEstado');
+        if (!punto || !texto) return;
+        if (contenedor) contenedor.title = '';
+        if (!MATERIALES_LISTO) {
+            punto.className = 'punto local';
+            texto.textContent = mensaje || 'Cargando el índice de materiales...';
+            if (boton) boton.style.display = 'none';
+            return;
+        }
+        const origenes = {
+            excel: 'maestro del repositorio',
+            cache: 'copia guardada en este equipo',
+            respaldo: 'lista de respaldo del código'
+        };
+        const origen = origenes[MATERIALES_ORIGEN] || MATERIALES_ORIGEN;
+        punto.className = 'punto' + (MATERIALES_ORIGEN === 'excel' ? '' : ' local');
+        texto.textContent = (mensaje ? mensaje + ' ' : '') + 'Índice listo: ' +
+            MATERIALES.length.toLocaleString('es-AR') + ' materiales (' + origen + ').';
+        if (contenedor) contenedor.title = 'Índice: ' + MATERIALES.length + ' materiales · origen: ' + origen;
+        if (boton) boton.style.display = MATERIALES_ORIGEN === 'excel' ? 'none' : 'inline';
+    }
+
+    // =========================================================================
+    // 6. FILAS DE MATERIALES DEL PEDIDO
+    // =========================================================================
+    const itemsContainer = $('itemsContainer');
+    let itemCount = 0;
+    const MIN_ITEMS = 1;
+
+    function actualizarContador() {
+        const filas = itemsContainer.querySelectorAll('.item-row');
+        const contador = $('itemsContador');
+        if (contador) {
+            contador.textContent = CONFIG.MAX_ITEMS > 0
+                ? filas.length + ' de ' + CONFIG.MAX_ITEMS
+                : filas.length + ' ítem(s) · sin límite';
+        }
+    }
+
+    function updateRemoveButtons() {
+        const rows = itemsContainer.querySelectorAll('.item-row');
+        rows.forEach(function (row) {
+            const btn = row.querySelector('.remove-item');
+            if (btn) btn.disabled = (rows.length <= MIN_ITEMS);
+        });
+        actualizarContador();
+    }
+
+    function crearFilaItem() {
+        const rowId = 'item-' + itemCount;
+        const rowDiv = document.createElement('div');
+        rowDiv.className = 'item-row';
+        rowDiv.id = rowId;
+        rowDiv.innerHTML =
+            '<div class="material-col">' +
+                '<input type="text" class="material-input" placeholder="Buscar material por nombre o matrícula..." autocomplete="off" spellcheck="false">' +
+                '<input type="hidden" class="material-matricula" value="">' +
+                '<input type="hidden" class="material-desc" value="">' +
+                '<div class="matricula-linea"></div>' +
+                '<div class="suggestions-box" id="sug-' + rowId + '"></div>' +
+            '</div>' +
+            '<div class="qty-col"><input type="text" class="qty-input" placeholder="Cant." inputmode="decimal" autocomplete="off"></div>' +
+            '<div class="unit-col"><input type="text" class="unit-input" placeholder="Unidad" readonly></div>' +
+            '<div class="action-col"><button type="button" class="remove-item btn-icon" title="Quitar material"><i class="fas fa-trash"></i></button></div>';
+        itemsContainer.appendChild(rowDiv);
+        itemCount++;
+
+        const materialInput = rowDiv.querySelector('.material-input');
+        const matriculaInput = rowDiv.querySelector('.material-matricula');
+        const descInput = rowDiv.querySelector('.material-desc');
+        const suggestionsBox = rowDiv.querySelector('.suggestions-box');
+        const unitInput = rowDiv.querySelector('.unit-input');
+        const qtyInput = rowDiv.querySelector('.qty-input');
+        const matriculaLinea = rowDiv.querySelector('.matricula-linea');
+
+        let resultadosActuales = [];
+        let indiceActivo = -1;
+
+        function limpiarSeleccion() {
+            matriculaInput.value = '';
+            descInput.value = '';
+            unitInput.value = '';
+            matriculaLinea.innerHTML = '';
+            rowDiv.classList.remove('seleccionado');
+        }
+
+        function mostrarMatricula(material) {
+            matriculaLinea.innerHTML = '<span style="font-size:0.72rem; color:var(--text-muted);">Matrícula</span>' +
+                '<span class="chip">' + escaparHTML(material.matricula) + '</span>' +
+                '<span style="font-size:0.72rem; color:var(--text-muted);">·</span>' +
+                '<span class="chip um">' + escaparHTML(material.um) + '</span>';
+            rowDiv.classList.add('seleccionado');
+        }
+
+        function marcarActivo(i) {
+            const nodos = suggestionsBox.querySelectorAll('.sug-item');
+            nodos.forEach(function (n, k) { n.classList.toggle('activo', k === i); });
+            indiceActivo = i;
+            if (i >= 0 && nodos[i]) nodos[i].scrollIntoView({ block: 'nearest' });
+        }
+
+        function elegir(material) {
+            materialInput.value = material.descripcion;
+            matriculaInput.value = material.matricula;
+            descInput.value = material.descripcion;
+            unitInput.value = material.um;
+            mostrarMatricula(material);
+            suggestionsBox.style.display = 'none';
+            suggestionsBox.innerHTML = '';
+            indiceActivo = -1;
+            qtyInput.focus();
+        }
+
+        function renderSugerencias(lista) {
+            resultadosActuales = lista;
+            indiceActivo = -1;
+            if (!lista.length) {
+                suggestionsBox.innerHTML = '<div class="sug-vacio">Sin coincidencias. Probá con otra palabra o con la matrícula.</div>';
+                suggestionsBox.style.display = 'block';
+                return;
+            }
+            suggestionsBox.innerHTML = lista.map(function (m, i) {
+                return '<div class="sug-item" data-i="' + i + '" title="' + escaparHTML(m.descripcion) + '">' +
+                    '<span class="sug-matricula">' + escaparHTML(m.matricula) + '</span>' +
+                    '<span class="sug-desc">' + escaparHTML(m.descripcion) + '</span>' +
+                    '<span class="sug-um">' + escaparHTML(m.um) + '</span>' +
+                '</div>';
+            }).join('');
+            suggestionsBox.style.display = 'block';
+            suggestionsBox.querySelectorAll('.sug-item').forEach(function (div) {
+                div.addEventListener('mousedown', function (ev) {
+                    ev.preventDefault();
+                    elegir(resultadosActuales[Number(div.dataset.i)]);
+                });
+            });
+        }
+
+        materialInput.addEventListener('input', function () {
+            const query = materialInput.value;
+            limpiarSeleccion();
+            matriculaLinea.innerHTML = '';
+            if (query.trim().length < 2) {
+                suggestionsBox.style.display = 'none';
+                suggestionsBox.innerHTML = '';
+                return;
+            }
+            renderSugerencias(N.buscarEnIndice(MATERIALES, query, 10));
+        });
+
+        materialInput.addEventListener('focus', function () {
+            if (materialInput.value.trim().length >= 2) {
+                renderSugerencias(N.buscarEnIndice(MATERIALES, materialInput.value, 10));
+            }
+        });
+
+        materialInput.addEventListener('keydown', function (e) {
+            if (suggestionsBox.style.display === 'none' || !resultadosActuales.length) return;
+            if (e.key === 'ArrowDown') { e.preventDefault(); marcarActivo(Math.min(indiceActivo + 1, resultadosActuales.length - 1)); }
+            else if (e.key === 'ArrowUp') { e.preventDefault(); marcarActivo(Math.max(indiceActivo - 1, 0)); }
+            else if (e.key === 'Enter') { e.preventDefault(); if (indiceActivo >= 0) elegir(resultadosActuales[indiceActivo]); }
+            else if (e.key === 'Escape') { suggestionsBox.style.display = 'none'; }
+        });
+
+        materialInput.addEventListener('blur', function () {
+            setTimeout(function () {
+                suggestionsBox.style.display = 'none';
+                // Si escribió la descripción completa o la matrícula exacta, se completa sola.
+                if (!matriculaInput.value) {
+                    const texto = materialInput.value.trim();
+                    if (!texto) return;
+                    let exacto = N.buscarExacto(MATERIALES, texto);
+                    if (!exacto) {
+                        const porMatricula = N.buscarPorMatricula(MATERIALES, texto);
+                        if (porMatricula) exacto = porMatricula;
+                    }
+                    if (exacto) elegir(exacto);
+                }
+            }, 160);
+        });
+
+        qtyInput.addEventListener('input', function () {
+            qtyInput.value = qtyInput.value.replace(/[^0-9.,]/g, '');
+        });
+
+        rowDiv.querySelector('.remove-item').addEventListener('click', function () {
+            if (itemsContainer.children.length <= MIN_ITEMS) { showToast('Debe haber al menos un material.', true); return; }
+            rowDiv.remove();
+            updateRemoveButtons();
+        });
+
+        updateRemoveButtons();
+        if (!sesion) rowDiv.querySelectorAll('input').forEach(function (i) { i.disabled = true; });
+    }
+
+    // =========================================================================
+    // 7. IDENTIFICACIÓN: LEGAJO + PIN (mismo criterio que Materiales No Matriculados)
+    // =========================================================================
+    let sesion = null;
+    let intentosFallidos = 0;
+    let bloqueadoHasta = 0;
+    let pasoActual = 'legajo';
+    let empleadoActual = null;
+    let cargaEmpleados = null;
+
+    function esAdmin(legajo) {
+        return Object.prototype.hasOwnProperty.call(ADMIN_PINES, normalizarLegajo(legajo));
+    }
+
+    function esEncargado(legajo) {
+        return Object.prototype.hasOwnProperty.call(ENCARGADO_SUMINISTRO, normalizarLegajo(legajo));
+    }
+
+    /** Quién puede despachar/entregar pedidos: el encargado de suministro y los administradores. */
+    function puedeDespachar(legajo) {
+        return esEncargado(legajo) || esAdmin(legajo);
+    }
+
+    function puedeResetearPin(adminLegajo, legajoObjetivo) {
+        const admin = ADMIN_PINES[normalizarLegajo(adminLegajo)];
+        if (!admin) return false;
+        if (admin.alcance === 'todos') return true;
+        return admin.protegidos.indexOf(normalizarLegajo(legajoObjetivo)) === -1;
+    }
+
+    function motivoNoReset(adminLegajo, legajoObjetivo) {
+        if (!ADMIN_PINES[normalizarLegajo(adminLegajo)]) return 'Tu legajo no está autorizado para restablecer PIN.';
+        return 'Solo ' + ADMIN_PINES['12684'].nombre + ' o ' + ADMIN_PINES['16088'].nombre +
+            ' pueden restablecer el PIN del legajo ' + normalizarLegajo(legajoObjetivo) + '.';
+    }
+
+    function buscarEmpleado(legajo) {
+        const l = normalizarLegajo(legajo);
+        return empleados.find(function (e) { return normalizarLegajo(e.legajo) === l; }) || null;
+    }
+
+    // No bloquea el ingreso: la lista interna está embebida y la hoja Empleados
+    // del registro se suma en segundo plano (con un tope de 4 segundos).
+    function listaEmpleados() {
+        if (!cargaEmpleados) cargaEmpleados = cargarEmpleadosDesdeRegistro();
+        return Promise.race([
+            cargaEmpleados,
+            new Promise(function (resolver) { setTimeout(resolver, 4000); })
+        ]);
+    }
+
+    function crearSal() { return hexAleatorio(4); }
+
+    function hashPin(sal, legajo, pin) {
+        return sha256(sal + '|' + normalizarLegajo(legajo) + '|' + String(pin).trim());
+    }
+
+    function leerPinPendiente(legajo) {
+        try {
+            const raw = leerAlmacen(CONFIG.CLAVE_PIN_PENDIENTE);
+            if (!raw) return null;
+            const p = JSON.parse(raw);
+            if (!p || normalizarLegajo(p.legajo) !== normalizarLegajo(legajo)) return null;
+            if (Date.now() - (p.ts || 0) > 7 * 24 * 3600 * 1000) return null;
+            return p;
+        } catch (e) { return null; }
+    }
+
+    function guardarPinPendiente(legajo, sal, hash) {
+        guardarAlmacen(CONFIG.CLAVE_PIN_PENDIENTE, JSON.stringify({ legajo: normalizarLegajo(legajo), sal: sal, hash: hash, ts: Date.now() }));
+    }
+
+    function borrarPinPendiente() {
+        try { localStorage.removeItem(CONFIG.CLAVE_PIN_PENDIENTE); } catch (e) {}
+    }
+
+    // La celda PIN admite: "SAL$HASH" (actual) · hash de 64 hex · texto plano
+    function estadoPin(emp) {
+        const valor = emp && emp.pin !== undefined && emp.pin !== null ? String(emp.pin).trim() : '';
+        if (valor.indexOf('$') > 0) {
+            const partes = valor.split('$');
+            if (partes.length === 2 && partes[1]) return { tipo: 'sal', sal: partes[0], hash: partes[1].toLowerCase(), origen: 'registro' };
+        }
+        if (/^[a-f0-9]{64}$/i.test(valor)) return { tipo: 'hash', hash: valor.toLowerCase(), origen: 'registro' };
+        if (valor) return { tipo: 'plano', valor: valor, origen: 'registro' };
+        const pend = leerPinPendiente(emp.legajo);
+        if (pend) return { tipo: 'sal', sal: pend.sal, hash: pend.hash, origen: 'local' };
+        return { tipo: 'sin' };
+    }
+
+    function pinCoincide(pin, emp) {
+        const p = String(pin || '').trim();
+        if (!p) return false;
+        const estado = estadoPin(emp);
+        if (estado.tipo === 'sin') return false;
+        if (estado.tipo === 'sal') return hashPin(estado.sal, emp.legajo, p) === estado.hash;
+        if (estado.tipo === 'hash') return sha256(p) === estado.hash;
+        if (estado.tipo === 'plano') {
+            if (estado.valor === p) return true;
+            if (/^[0-9]+$/.test(estado.valor) && /^[0-9]+$/.test(p)) return Number(estado.valor) === Number(p);
+            return false;
+        }
+        return false;
+    }
+
+    // ---- Envío al backend ----
+    async function enviarAlBackend(payload) {
+        if (!CONFIG.URL_APPS_SCRIPT) {
+            throw new Error('Falta configurar la URL del backend (Apps Script) en index.html → CONFIG.URL_APPS_SCRIPT.');
+        }
+        const res = await fetch(CONFIG.URL_APPS_SCRIPT, {
+            method: 'POST',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error('No se pudo conectar con el servidor (HTTP ' + res.status + ').');
+        return leerRespuestaBackend(res);
+    }
+
+    async function leerRespuestaBackend(res) {
+        try {
+            const texto = await res.text();
+            if (!texto) return { ok: true };
+            const data = JSON.parse(texto);
+            if (data && typeof data === 'object') {
+                if (data.ok === false) return { ok: false, motivo: data.motivo || data.detalle || 'rechazado' };
+                return { ok: true, data: data };
+            }
+            return { ok: true };
+        } catch (e) {
+            return { ok: true };
+        }
+    }
+
+    async function enviarAccionPin(payload) {
+        const cuerpo = Object.assign({ fecha: fechaHoraLocal() }, payload, { dispositivo: datosDispositivo() });
+        return enviarAlBackend(cuerpo);
+    }
+
+    // Comprueba en segundo plano que el PIN llegó al Excel del registro
+    async function confirmarPinEnRegistro(legajo, hashEsperado, mensajeOk, mensajeAviso) {
+        const esperado = String(hashEsperado || '').toLowerCase();
+        for (let i = 0; i < 8; i++) {
+            await new Promise(function (r) { setTimeout(r, 20000); });
+            try {
+                const { workbook } = await leerRegistro();
+                if (!workbook.SheetNames.includes('Empleados')) continue;
+                const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Empleados'], { header: 1 });
+                for (let f = 1; f < filas.length; f++) {
+                    const row = filas[f] || [];
+                    if (normalizarLegajo(row[0]) !== normalizarLegajo(legajo)) continue;
+                    const celda = String(row[2] === undefined || row[2] === null ? '' : row[2]).trim().toLowerCase();
+                    if (esperado === '' ? celda === '' : celda.endsWith(esperado)) {
+                        cargaEmpleados = cargarEmpleadosDesdeRegistro();
+                        showToast(mensajeOk);
+                        return true;
+                    }
+                    break;
+                }
+            } catch (e) { /* reintenta */ }
+        }
+        showToast(mensajeAviso, true);
+        return false;
+    }
+
+    // ---- Pantalla ----
+    function mostrarPaso(paso) {
+        pasoActual = paso;
+        $('pasoLegajo').style.display = paso === 'legajo' ? 'block' : 'none';
+        $('pasoPin').style.display = paso === 'pin' ? 'block' : 'none';
+        $('pasoCrearPin').style.display = paso === 'crear' ? 'block' : 'none';
+        $('loginError').textContent = '';
+        if (paso === 'legajo') setTimeout(function () { $('legajoInput').focus(); }, 80);
+        if (paso === 'pin') setTimeout(function () { $('pinInput').focus(); }, 80);
+        if (paso === 'crear') setTimeout(function () { $('pinNuevo').focus(); }, 80);
+    }
+
+    function abrirLogin(mensaje) {
+        $('loginError').textContent = mensaje || '';
+        $('legajoInput').value = '';
+        $('pinInput').value = '';
+        $('pinNuevo').value = '';
+        $('pinNuevo2').value = '';
+        empleadoActual = null;
+        $('loginModal').style.display = 'flex';
+        mostrarPaso('legajo');
+        if (mensaje) $('loginError').textContent = mensaje;
+    }
+
+    function mostrarEmpleadoEnPaso(emp) {
+        $('pinNombre').textContent = emp.nombre;
+        $('pinLegajoMostrar').textContent = normalizarLegajo(emp.legajo);
+        $('crearNombre').textContent = emp.nombre;
+        $('crearLegajoMostrar').textContent = normalizarLegajo(emp.legajo);
+    }
+
+    async function continuarConLegajo() {
+        const legajo = normalizarLegajo($('legajoInput').value);
+        if (!legajo) { $('loginError').textContent = 'Ingresá tu número de legajo.'; $('legajoInput').focus(); return; }
+
+        $('btnLegajo').disabled = true;
+        $('btnLegajoText').textContent = 'Verificando...';
+        const emp = buscarEmpleado(legajo) || (await listaEmpleados(), buscarEmpleado(legajo));
+        $('btnLegajo').disabled = false;
+        $('btnLegajoText').textContent = 'Continuar';
+
+        if (!emp) {
+            $('loginError').textContent = 'No encontramos ese legajo. Verificalo o consultá con el responsable del almacén.';
+            return;
+        }
+        if (emp.activo === false) {
+            $('loginError').textContent = 'El legajo está inactivo. Consultá con el responsable del almacén.';
+            return;
+        }
+        empleadoActual = emp;
+        mostrarEmpleadoEnPaso(emp);
+        const estado = estadoPin(emp);
+        if (estado.tipo === 'sin') mostrarPaso('crear');
+        else { $('pinInput').value = ''; mostrarPaso('pin'); }
+    }
+
+    async function ingresarConPin() {
+        if (!empleadoActual) { mostrarPaso('legajo'); return; }
+        if (Date.now() < bloqueadoHasta) {
+            $('loginError').textContent = 'Demasiados intentos. Esperá ' + Math.ceil((bloqueadoHasta - Date.now()) / 1000) + ' s.';
+            return;
+        }
+        const pin = $('pinInput').value.trim();
+        if (!pin) { $('loginError').textContent = 'Ingresá tu PIN.'; $('pinInput').focus(); return; }
+
+        if (!pinCoincide(pin, empleadoActual)) {
+            intentosFallidos++;
+            if (intentosFallidos >= CONFIG.MAX_INTENTOS) {
+                bloqueadoHasta = Date.now() + 60000;
+                intentosFallidos = 0;
+                $('loginError').textContent = 'Demasiados intentos fallidos. Esperá 1 minuto.';
+            } else {
+                $('loginError').textContent = 'PIN incorrecto.' + (intentosFallidos >= 3 ? ' (' + (CONFIG.MAX_INTENTOS - intentosFallidos) + ' intentos restantes)' : '');
+            }
+            $('pinInput').value = '';
+            $('pinInput').focus();
+            return;
+        }
+
+        if (CONFIG.USAR_VALIDACION_SERVIDOR) {
+            const srv = await validarEnServidor(empleadoActual.legajo, pin);
+            if (srv.soportado && !srv.ok) {
+                $('loginError').textContent = 'El servidor rechazó las credenciales.';
+                return;
+            }
+        }
+        intentosFallidos = 0;
+        finalizarIngreso(empleadoActual);
+    }
+
+    async function crearPin() {
+        if (!empleadoActual) { mostrarPaso('legajo'); return; }
+        const pin1 = $('pinNuevo').value.trim();
+        const pin2 = $('pinNuevo2').value.trim();
+        if (!/^[0-9]{4,8}$/.test(pin1)) {
+            $('loginError').textContent = 'El PIN debe tener entre 4 y 8 dígitos.';
+            $('pinNuevo').focus();
+            return;
+        }
+        if (pin1 !== pin2) {
+            $('loginError').textContent = 'Los PIN no coinciden.';
+            $('pinNuevo2').focus();
+            return;
+        }
+
+        const sal = crearSal();
+        const hash = hashPin(sal, empleadoActual.legajo, pin1);
+        const btn = $('btnCrearPinText');
+        btn.textContent = 'Guardando...';
+        $('btnCrearPin').disabled = true;
+
+        try {
+            const resp = await enviarAccionPin({
+                accion: 'pin_establecer',
+                legajo: normalizarLegajo(empleadoActual.legajo),
+                sal: sal,
+                pin_hash: hash,
+                usuario: empleadoActual.nombre,
+                operacion: 'PIN_ESTABLECIDO'
+            });
+            if (resp.ok === false) throw new Error(resp.motivo || 'El servidor rechazó el alta del PIN.');
+
+            guardarPinPendiente(empleadoActual.legajo, sal, hash);
+            empleadoActual.pin = sal + '$' + hash;
+            finalizarIngreso(empleadoActual);
+            showToast('✅ PIN creado. Guardándolo en el servidor...');
+            confirmarPinEnRegistro(
+                empleadoActual.legajo, hash,
+                '✅ Tu PIN quedó guardado. La próxima vez ingresá con legajo + PIN.',
+                '⚠ El PIN funciona en este equipo, pero todavía no se sincronizó. Si no podés entrar desde otro equipo, avisá a un administrador.'
+            );
+        } catch (e) {
+            const motivo = String(e.message || '');
+            if (/Falta configurar la URL/i.test(motivo)) {
+                // Todavía no se configuró el backend: el PIN queda solo en este equipo.
+                guardarPinPendiente(empleadoActual.legajo, sal, hash);
+                empleadoActual.pin = sal + '$' + hash;
+                finalizarIngreso(empleadoActual);
+                showToast('⚠ PIN guardado solo en este equipo: falta configurar el backend (Apps Script) para usarlo en otros.', true);
+                return;
+            }
+            $('loginError').textContent = /rechaz|payload|inválid|invalid/i.test(motivo)
+                ? 'No se pudo guardar el PIN: el servidor no lo aceptó. Avisá al administrador del almacén (revisar Code.gs en Apps Script).'
+                : 'No se pudo guardar el PIN (' + (motivo || 'sin conexión') + '). Revisá la conexión e intentá de nuevo.';
+        } finally {
+            btn.textContent = 'Guardar PIN e ingresar';
+            $('btnCrearPin').disabled = false;
+        }
+    }
+
+    function finalizarIngreso(emp) {
+        guardarSesion({ legajo: normalizarLegajo(emp.legajo), nombre: emp.nombre });
+        $('loginModal').style.display = 'none';
+        aplicarSesionUI();
+        showToast('✅ Bienvenido/a ' + emp.nombre + ' (Leg. ' + normalizarLegajo(emp.legajo) + ')');
+    }
+
+    async function validarEnServidor(legajo, pin) {
+        try {
+            const ctrl = new AbortController();
+            const timer = setTimeout(function () { ctrl.abort(); }, 8000);
+            const res = await fetch(CONFIG.URL_APPS_SCRIPT, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                body: JSON.stringify({ accion: 'login', legajo: legajo, pin: pin }),
+                signal: ctrl.signal
+            });
+            clearTimeout(timer);
+            const data = await res.json();
+            if (data && data.ok === true) return { soportado: true, ok: true, nombre: data.nombre || '' };
+            if (data && data.ok === false) return { soportado: true, ok: false, motivo: data.motivo || 'credenciales' };
+            return { soportado: false };
+        } catch (e) {
+            return { soportado: false };
+        }
+    }
+
+    // ---- Sesión ----
+    function guardarSesion(datos) {
+        sesion = {
+            legajo: datos.legajo,
+            nombre: datos.nombre,
+            admin: esAdmin(datos.legajo),
+            inicio: Date.now(),
+            vence: Date.now() + CONFIG.HORAS_SESION * 3600 * 1000,
+            dispositivo_id: DISPOSITIVO.id,
+            dispositivo_huella: DISPOSITIVO.huella
+        };
+        try { sessionStorage.setItem(CONFIG.CLAVE_SESION, JSON.stringify(sesion)); } catch (e) {}
+    }
+
+    function recuperarSesion() {
+        try {
+            const raw = sessionStorage.getItem(CONFIG.CLAVE_SESION);
+            if (!raw) return null;
+            const s = JSON.parse(raw);
+            if (!s || !s.legajo || !s.vence || Date.now() > s.vence) return null;
+            return s;
+        } catch (e) { return null; }
+    }
+
+    function cerrarSesion(mensaje) {
+        sesion = null;
+        try { sessionStorage.removeItem(CONFIG.CLAVE_SESION); } catch (e) {}
+        $('sessionBar').style.display = 'none';
+        $('usuarioDisplay').value = '';
+        $('adminPinBtn').style.display = 'none';
+        $('verMisPedidosBtn').style.display = 'none';
+        $('verDespachoBtn').style.display = 'none';
+        $('verPedidosBtn').style.display = 'none';
+        $('misPedidosModal').style.display = 'none';
+        $('despachoModal').style.display = 'none';
+        $('pedidosModal').style.display = 'none';
+        modeBadge.textContent = 'Identifíquese con su legajo';
+        modeBadge.style.color = 'var(--text-muted)';
+        aplicarBloqueoUI();
+        abrirLogin(mensaje);
+    }
+
+    function aplicarSesionUI() {
+        if (!sesion) return;
+        $('sessionBar').style.display = 'flex';
+        $('sessionNombre').textContent = sesion.nombre;
+        $('sessionLegajo').textContent = sesion.legajo;
+        const restante = Math.max(0, Math.round((sesion.vence - Date.now()) / 3600000));
+        $('sessionValidez').textContent = restante > 0 ? 'sesión válida ~' + restante + ' h' : 'sesión por vencer';
+        $('usuarioDisplay').value = sesion.nombre + ' — Leg. ' + sesion.legajo;
+        $('deviceChipText').textContent = DISPOSITIVO.id + ' · ' + DISPOSITIVO.huellaCorta;
+        $('adminPinBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
+        $('verMisPedidosBtn').style.display = 'inline-flex';
+        $('verDespachoBtn').style.display = puedeDespachar(sesion.legajo) ? 'inline-flex' : 'none';
+        $('verPedidosBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
+        if (!esAdmin(sesion.legajo)) $('pedidosModal').style.display = 'none';
+        if (!puedeDespachar(sesion.legajo)) $('despachoModal').style.display = 'none';
+        $('despachoTitulo').textContent = esEncargado(sesion.legajo) ? 'Despacho · Encargado de suministro' : 'Despacho de pedidos';
+        modeBadge.textContent = 'Listo para cargar el pedido';
+        modeBadge.style.color = 'var(--text-muted)';
+        aplicarBloqueoUI();
+    }
+
+    function aplicarBloqueoUI() {
+        const tiene = !!sesion;
+        $('enviarPedidoBtn').disabled = !tiene;
+        $('observacionesPedido').disabled = !tiene;
+        ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion', 'cuentaValor', 'centroCostoValor',
+            'usoCodigoValor', 'ubicacionValor'].forEach(function (id) {
+            const el = $(id);
+            if (el) el.disabled = !tiene;
+        });
+        $('fecha').disabled = !tiene;
+        $('codigoObra').disabled = !tiene;
+        $('addItemBtn').disabled = !tiene;
+        itemsContainer.querySelectorAll('input').forEach(function (i) { i.disabled = !tiene; });
+    }
+
+    // =========================================================================
+    // 8. CÓDIGO DE OBRA (8 caracteres alfanuméricos)
+    // =========================================================================
+    const codigoObra = $('codigoObra');
+    const obraHint = $('obraHint');
+
+    function evaluarObra() {
+        const valorOriginal = codigoObra.value;
+        const limpio = N.normalizarObra(valorOriginal);
+        if (codigoObra.value !== limpio) codigoObra.value = limpio;
+        const v = N.validarObra(limpio);
+        codigoObra.classList.toggle('valido', v.ok);
+        codigoObra.classList.toggle('invalido', !!limpio && !v.ok);
+        obraHint.className = 'obra-hint' + (v.ok ? ' ok' : (limpio ? ' error' : ''));
+        if (!limpio) {
+            obraHint.innerHTML = '<i class="fas fa-circle-info"></i> 8 caracteres alfanuméricos (letras y números).';
+        } else if (v.ok) {
+            obraHint.innerHTML = '<i class="fas fa-circle-check"></i> ' + escaparHTML(v.mensaje);
+        } else {
+            obraHint.innerHTML = '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(v.mensaje);
+        }
+        codigoObra.setAttribute('aria-invalid', v.ok ? 'false' : 'true');
+        return v;
+    }
+
+    // =========================================================================
+    // 9. VALIDACIÓN Y ENVÍO DEL PEDIDO
+    // =========================================================================
+    function generarNroPedido() {
+        const d = new Date();
+        const p = function (n) { return String(n).padStart(2, '0'); };
+        return 'P-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '-' + Math.floor(1000 + Math.random() * 9000);
+    }
+
+    function marcarError(input) {
+        input.classList.add('error-shake');
+        setTimeout(function () { input.classList.remove('error-shake'); }, 450);
+    }
+
+    function validateAndCollect() {
+        if (!sesion) { abrirLogin('Tenés que identificarte con tu legajo para hacer un pedido.'); return null; }
+        if (!$('fecha').value) { showToast('La fecha es obligatoria.', true); $('fecha').focus(); return null; }
+
+        const obra = evaluarObra();
+        if (!obra.ok) { showToast(obra.mensaje, true); codigoObra.focus(); return null; }
+
+        const cuenta = valorCombo('cuenta');
+        const vCuenta = N.validarCuenta(cuenta, CUENTAS);
+        if (!vCuenta.ok) { showToast(vCuenta.mensaje, true); $('cuenta').focus(); return null; }
+        const cc = N.validarCentroCosto(valorCombo('centroCosto') || $('centroCosto').value, CENTROS);
+        if (!cc.ok) { showToast(cc.mensaje, true); $('centroCosto').focus(); return null; }
+        const uso = valorCombo('usoCodigo');
+        const vUso = N.validarUso(uso, USOS);
+        if (!vUso.ok) { showToast(vUso.mensaje, true); $('usoCodigo').focus(); return null; }
+        const ubicacion = valorCombo('ubicacion');
+        const observaciones = $('observacionesPedido').value.replace(/\s+/g, ' ').trim();
+        if (observaciones.length < 3) {
+            showToast('El código y las observaciones son obligatorios (mínimo 3 caracteres).', true);
+            $('observacionesPedido').focus();
+            return null;
+        }
+
+        const filas = itemsContainer.querySelectorAll('.item-row');
+        const items = [];
+        let primerError = '';
+        let inputError = null;
+
+        filas.forEach(function (row) {
+            const materialInput = row.querySelector('.material-input');
+            const matriculaInput = row.querySelector('.material-matricula');
+            const descInput = row.querySelector('.material-desc');
+            const qtyInput = row.querySelector('.qty-input');
+            const unitInput = row.querySelector('.unit-input');
+            let material = null;
+
+            if (matriculaInput.value) {
+                material = N.buscarPorMatricula(MATERIALES, matriculaInput.value);
+            } else {
+                material = N.buscarExacto(MATERIALES, materialInput.value);
+            }
+
+            if (!material) {
+                if (!primerError) {
+                    primerError = materialInput.value.trim()
+                        ? 'Elegí el material desde la lista de sugerencias (así queda con su matrícula).'
+                        : 'Cargá al menos un material del maestro.';
+                    inputError = materialInput;
+                }
+                marcarError(materialInput);
+                return;
+            }
+
+            matriculaInput.value = material.matricula;
+            materialInput.value = material.descripcion;
+            descInput.value = material.descripcion;
+            unitInput.value = material.um;
+
+            const problema = N.validarCantidad(qtyInput.value);
+            if (problema) {
+                if (!primerError) { primerError = material.descripcion + ': ' + problema; inputError = qtyInput; }
+                marcarError(qtyInput);
+                return;
+            }
+
+            items.push({
+                matricula: material.matricula,
+                descripcion: material.descripcion,
+                um: material.um,
+                cantidad: Number(String(qtyInput.value).replace(',', '.'))
+            });
+        });
+
+        if (primerError) {
+            showToast(primerError, true);
+            if (inputError) inputError.focus();
+            return null;
+        }
+        if (items.length === 0) { showToast('Agregá al menos un material al pedido.', true); return null; }
+
+        // Materiales repetidos (misma matrícula): se suman en una sola línea.
+        const unicos = [];
+        items.forEach(function (it) {
+            const previo = unicos.find(function (u) { return u.matricula === it.matricula; });
+            if (previo) previo.cantidad += it.cantidad;
+            else unicos.push(it);
+        });
+
+        const total = unicos.reduce(function (a, it) { return a + it.cantidad; }, 0);
+        if (total >= 1000000) { showToast('La cantidad total del pedido es demasiado grande.', true); return null; }
+
+        const imputacion = N.armarImputacion(cuenta, cc.valor, uso, obra.valor);
+        return {
+            fecha: $('fecha').value + ' ' + horaLocal(),
+            obra: obra.valor,
+            cuenta: cuenta,
+            cuentaNombre: nombreDeCuenta(cuenta),
+            centroCosto: cc.valor,
+            centroCostoNombre: nombreDeCentro(cc.valor),
+            usoCodigo: uso,
+            usoNombre: nombreDeUso(uso),
+            ubicacion: ubicacion,
+            ubicacionNombre: nombreDeUbicacion(ubicacion),
+            observaciones: observaciones,
+            imputacion: imputacion,
+            items: unicos
+        };
+    }
+
+    function buscarEnPlan(plan, codigo) {
+        const c = String(codigo || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        return plan.find(function (x) { return x.codigo === c; }) || null;
+    }
+
+    function nombreDeCuenta(codigo) {
+        const c = buscarEnPlan(CUENTAS, codigo);
+        return c ? c.nombre : '';
+    }
+
+    function nombreDeCentro(codigo) {
+        const c = buscarEnPlan(CENTROS, codigo);
+        return c ? c.nombre : '';
+    }
+
+    function nombreDeUso(codigo) {
+        const u = buscarEnPlan(USOS, codigo);
+        return u ? u.nombre : '';
+    }
+
+    function nombreDeUbicacion(codigo) {
+        const u = buscarEnPlan(UBICACIONES, codigo);
+        return u ? u.nombre : '';
+    }
+
+    // =====================================================================
+    // SELECTOR CON BÚSQUEDA (cuenta · centro de costo · uso · ubicación)
+    // =====================================================================
+    // Con 815 cuentas y 402 usos no alcanza un <select>: se escribe el código o
+    // parte del nombre y se elige de la lista. El valor elegido queda en el
+    // input oculto #<campo>Valor.
+    const combos = {};
+
+    // id de la caja contenedora: cuenta → comboCuenta, centroCosto → comboCentro
+    const CAJAS_COMBO = {
+        cuenta: 'comboCuenta',
+        centroCosto: 'comboCentro',
+        usoCodigo: 'comboUso',
+        ubicacion: 'comboUbicacion'
+    };
+
+    function prepararCombo(campo, obtenerPlan, opciones) {
+        const opts = opciones || {};
+        const caja = $(CAJAS_COMBO[campo] || ('combo' + campo));
+        if (!caja) return null;
+        const entrada = $(campo);
+        const oculto = $(campo + 'Valor');
+        const lista = $(campo + 'Lista');
+        const estado = { campo: campo, plan: [], filtrados: [], indice: -1, abierto: false, limite: opts.limite || 60 };
+
+        function items(plan) {
+            return plan.map(function (x) {
+                return {
+                    valor: x.codigo,
+                    texto: x.codigo + ' — ' + x.nombre,
+                    codigo: x.codigo,
+                    nombre: x.nombre,
+                    clave: N.palabrasClave(x.codigo + ' ' + x.nombre)
+                };
+            });
+        }
+
+        /**
+         * Prioriza: código exacto (1000) · código que empieza igual (900) · nombre
+         * que empieza igual (800) · nombre con la frase completa (700) · nombre
+         * que empieza con la primera palabra (600) · todas las palabras (500).
+         */
+        function puntaje(it, q, crudo) {
+            const cod = N.palabrasClave(it.codigo);
+            const nom = N.palabrasClave(it.nombre);
+            const frase = N.palabrasClave(crudo);
+            const terminos = q.split(' ').filter(Boolean);
+            if (terminos.some(function (t) { return it.clave.indexOf(t) < 0; })) return 0;
+            if (cod === frase) return 1000;
+            if (cod.indexOf(frase) === 0) return 900;
+            if (nom.indexOf(frase) === 0) return 800;
+            if (terminos.length > 1 && nom.indexOf(frase) >= 0) return 700;
+            if (nom.indexOf(terminos[0]) === 0) return 600;
+            return 500;
+        }
+
+        function pintar() {
+            const crudo = String(entrada.value || '').trim();
+            const q = N.palabrasClave(crudo);
+            const terminos = q ? q.split(' ') : [];
+            let filtrados = estado.plan;
+            if (terminos.length) {
+                filtrados = estado.plan
+                    .map(function (it) { return { it: it, puntos: puntaje(it, q, crudo) }; })
+                    .filter(function (x) { return x.puntos > 0; })
+                    .sort(function (a, b) { return b.puntos - a.puntos; })
+                    .map(function (x) { return x.it; });
+            }
+            estado.filtrados = filtrados.slice(0, estado.limite);
+            estado.indice = estado.filtrados.length ? 0 : -1;
+            if (!estado.filtrados.length) {
+                lista.innerHTML = '<li class="vacia">Sin coincidencias en el plan oficial.</li>';
+            } else {
+                lista.innerHTML = estado.filtrados.map(function (it, i) {
+                    return '<li role="option" data-i="' + i + '"' + (i === 0 ? ' class="activa"' : '') + '>' +
+                        '<span class="cod">' + escaparHTML(it.codigo) + '</span>' +
+                        '<span class="nom">' + escaparHTML(it.nombre) + '</span></li>';
+                }).join('') +
+                (filtrados.length > estado.filtrados.length
+                    ? '<li class="mas">Mostrando ' + estado.filtrados.length + ' de ' + filtrados.length + ' · seguí escribiendo para afinar</li>'
+                    : '');
+            }
+            lista.querySelectorAll('li[data-i]').forEach(function (li) {
+                li.addEventListener('mousedown', function (ev) {
+                    ev.preventDefault();
+                    elegir(Number(li.dataset.i));
+                });
+            });
+        }
+
+        function abrir() {
+            estado.abierto = true;
+            caja.setAttribute('aria-expanded', 'true');
+            lista.classList.add('abierta');
+            entrada.setAttribute('aria-expanded', 'true');
+            // siempre se repinta: el usuario puede seguir escribiendo con la lista abierta
+            pintar();
+        }
+
+        function cerrar() {
+            estado.abierto = false;
+            lista.classList.remove('abierta');
+            entrada.setAttribute('aria-expanded', 'false');
+        }
+
+        function marcarValidez() {
+            const texto = String(entrada.value || '').trim();
+            const codigo = String(oculto.value || '');
+            caja.classList.remove('existente', 'invalido');
+            if (!texto && !codigo) return;
+            if (codigo && buscarEnPlan(estado.plan, codigo)) { caja.classList.add('existente'); return; }
+            // aceptar un código escrito a mano (sin elegir de la lista)
+            const directo = buscarEnPlan(estado.plan, texto);
+            if (directo) {
+                oculto.value = directo.codigo;
+                entrada.value = directo.codigo + ' — ' + directo.nombre;
+                caja.classList.add('existente');
+            }
+        }
+
+        function elegir(i) {
+            const it = estado.filtrados[i];
+            if (!it) return;
+            oculto.value = it.codigo;
+            entrada.value = it.texto;
+            caja.classList.add('existente');
+            caja.classList.remove('invalido');
+            cerrar();
+            if (opts.alElegir) opts.alElegir(it.codigo, it.nombre);
+        }
+
+        entrada.addEventListener('focus', function () { abrir(); });
+        entrada.addEventListener('input', function () {
+            oculto.value = '';
+            caja.classList.remove('existente', 'invalido');
+            abrir();
+            if (opts.alEscribir) opts.alEscribir();
+        });
+        entrada.addEventListener('keydown', function (ev) {
+            if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                if (!estado.abierto) { abrir(); return; }
+                ev.preventDefault();
+                const total = estado.filtrados.length;
+                if (!total) return;
+                estado.indice = (estado.indice + (ev.key === 'ArrowDown' ? 1 : -1) + total) % total;
+                lista.querySelectorAll('li[data-i]').forEach(function (li) {
+                    const activo = Number(li.dataset.i) === estado.indice;
+                    li.classList.toggle('activa', activo);
+                    if (activo) li.scrollIntoView({ block: 'nearest' });
+                });
+            } else if (ev.key === 'Enter') {
+                if (estado.abierto && estado.indice >= 0) {
+                    ev.preventDefault();
+                    elegir(estado.indice);
+                }
+            } else if (ev.key === 'Escape') {
+                cerrar();
+            } else if (ev.key === 'Tab') {
+                cerrar();
+                marcarValidez();
+            }
+        });
+        entrada.addEventListener('blur', function () {
+            setTimeout(function () { cerrar(); marcarValidez(); }, 120);
+        });
+        caja.querySelector('.combo-flecha').addEventListener('click', function () {
+            if (estado.abierto) { cerrar(); return; }
+            entrada.value = '';
+            oculto.value = '';
+            entrada.focus();
+            abrir();
+        });
+
+        estado.cargar = function (plan, mensajeVacio) {
+            estado.plan = items(plan || []);
+            if (!estado.plan.length) {
+                lista.innerHTML = '<li class="vacia">' + escaparHTML(mensajeVacio || 'El plan no está cargado.') + '</li>';
+            }
+            return estado;
+        };
+        estado.limpiar = function () {
+            entrada.value = '';
+            oculto.value = '';
+            caja.classList.remove('existente', 'invalido');
+            cerrar();
+        };
+        estado.valor = function () { return String(oculto.value || ''); };
+        estado.pintar = pintar;
+        return estado;
+    }
+
+    /** Deja vacíos obra, cuenta, centro de costo, uso, ubicación y observaciones. */
+    function limpiarFormulario() {
+        $('observacionesPedido').value = '';
+        $('codigoObra').value = '';
+        ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion'].forEach(function (campo) {
+            if (combos[campo]) combos[campo].limpiar();
+            if ($(campo)) $(campo).value = '';
+            if ($(campo + 'Valor')) $(campo + 'Valor').value = '';
+        });
+        evaluarObra();
+        actualizarImputacion();
+    }
+
+    function iniciarCombos() {
+        combos.cuenta = prepararCombo('cuenta', null, {
+            alElegir: actualizarImputacion, alEscribir: actualizarImputacion
+        });
+        combos.centroCosto = prepararCombo('centroCosto', null, {
+            alElegir: actualizarImputacion, alEscribir: actualizarImputacion
+        });
+        combos.usoCodigo = prepararCombo('usoCodigo', null, {
+            alElegir: actualizarImputacion, alEscribir: actualizarImputacion
+        });
+        combos.ubicacion = prepararCombo('ubicacion', null, {});
+        cargarCatalogoCuentasUsos();
+    }
+
+    function etiquetaCuenta(codigo) {
+        const n = nombreDeCuenta(codigo);
+        return codigo + (n ? ' - ' + n : '');
+    }
+
+    function etiquetaUso(codigo) {
+        const n = nombreDeUso(codigo);
+        return codigo + (n ? ' - ' + n : '');
+    }
+
+    // ---- Catálogos: selectores + imputación en vivo ----
+    function cargarCatalogoCuentasUsos() {
+        if (combos.cuenta) combos.cuenta.cargar(CUENTAS, 'No se pudo cargar el plan de cuentas.');
+        if (combos.centroCosto) combos.centroCosto.cargar(CENTROS, 'No se pudo cargar el plan de centros de costo.');
+        if (combos.usoCodigo) combos.usoCodigo.cargar(USOS, 'No se pudo cargar el plan de usos.');
+        if (combos.ubicacion) combos.ubicacion.cargar(UBICACIONES, 'No se pudo cargar el plan de ubicaciones.');
+        actualizarImputacion();
+    }
+
+    function valorCombo(campo) {
+        const c = combos[campo];
+        if (c && c.valor()) return c.valor();
+        // compatibilidad: si el campo se completó a mano y coincide con el plan
+        const directo = buscarEnPlan(campo === 'cuenta' ? CUENTAS : campo === 'centroCosto' ? CENTROS : campo === 'usoCodigo' ? USOS : UBICACIONES, $(campo) ? $(campo).value : '');
+        return directo ? directo.codigo : '';
+    }
+
+    /** Muestra la imputación en vivo y el estado de cada campo. */
+    function actualizarImputacion() {
+        const cuenta = valorCombo('cuenta');
+        const centro = valorCombo('centroCosto');
+        const uso = valorCombo('usoCodigo');
+        const obra = N.validarObra($('codigoObra').value);
+
+        const imputacion = N.armarImputacion(cuenta, centro, uso, obra.valor);
+        const valor = $('imputacionValor');
+        valor.textContent = imputacion || '1-E-' + (cuenta || '…') + '-' + (centro || '…') + '-' + (uso || '…') + '-' + (obra.valor || '…');
+        valor.classList.toggle('incompleta', !imputacion);
+
+        const vCuenta = N.validarCuenta(cuenta, CUENTAS);
+        const hintCuenta = $('cuentaHint');
+        hintCuenta.className = 'obra-hint' + (cuenta ? (vCuenta.ok ? ' ok' : ' error') : '');
+        hintCuenta.innerHTML = cuenta
+            ? (vCuenta.ok ? '<i class="fas fa-circle-check"></i> ' + escaparHTML(vCuenta.mensaje) : '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(vCuenta.mensaje))
+            : '<i class="fas fa-circle-info"></i> Cuenta contable del gasto (plan de cuentas).';
+
+        const cc = N.validarCentroCosto(centro || $('centroCosto').value, CENTROS);
+        const hintCc = $('centroCostoHint');
+        hintCc.className = 'obra-hint' + (cc.valor ? (cc.ok ? ' ok' : ' error') : '');
+        hintCc.innerHTML = cc.valor
+            ? (cc.ok ? '<i class="fas fa-circle-check"></i> ' + escaparHTML(cc.mensaje) : '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(cc.mensaje))
+            : '<i class="fas fa-circle-info"></i> Lo indica el sector solicitante (obligatorio).';
+
+        const vUso = N.validarUso(uso, USOS);
+        const hintUso = $('usoHint');
+        hintUso.className = 'obra-hint' + (uso ? (vUso.ok ? ' ok' : ' error') : '');
+        hintUso.innerHTML = uso
+            ? (vUso.ok ? '<i class="fas fa-circle-check"></i> ' + escaparHTML(vUso.mensaje) : '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(vUso.mensaje))
+            : '<i class="fas fa-circle-info"></i> Uso según el plan de usos.';
+        return imputacion;
+    }
+
+    let comprobanteActual = null;
+
+    function mostrarComprobante(datos, nroPedido) {
+        comprobanteActual = { datos: datos, nro: nroPedido, fechaHora: new Date().toLocaleString('es-AR') };
+        const filas = datos.items.map(function (i) {
+            return '<tr><td>' + escaparHTML(i.descripcion) + '<br><span class="chip">' + escaparHTML(i.matricula) + '</span></td>' +
+                '<td class="cant">' + escaparHTML(N.formatearCantidad(i.cantidad)) + '</td>' +
+                '<td>' + escaparHTML(i.um) + '</td></tr>';
+        }).join('');
+
+        $('receiptContent').innerHTML =
+            '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
+            '<div class="receipt-nro">Pedido N° ' + escaparHTML(nroPedido) + '</div>' +
+            '<p><span>Fecha:</span> <strong>' + escaparHTML(datos.fecha) + '</strong></p>' +
+            '<p><span>Empleado:</span> <strong>' + escaparHTML(sesion ? sesion.nombre : '') + '</strong></p>' +
+            '<p><span>Legajo:</span> <strong>' + escaparHTML(sesion ? sesion.legajo : '') + '</strong></p>' +
+            '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.obra) + '</strong></p>' +
+            '<p><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
+            '<p><span>Observaciones:</span> <strong>' + escaparHTML(datos.observaciones || '') + '</strong></p>' +
+            '<table class="receipt-table"><thead><tr><th>Material / Matrícula</th><th style="text-align:center;">Cant.</th><th>UM</th></tr></thead>' +
+            '<tbody>' + filas + '</tbody></table>' +
+            '<div class="receipt-footer">' +
+                '<p>Estado: <strong>PENDIENTE DE ENTREGA</strong></p>' +
+                '<p style="display:block; margin-top:0.5rem;">Firma del responsable: ____________________</p>' +
+                '<span class="receipt-dev">Dispositivo: ' + escaparHTML(DISPOSITIVO.id) + ' · Huella ' + escaparHTML(DISPOSITIVO.huellaCorta) + '<br>' + escaparHTML(DISPOSITIVO.resumen) + '</span>' +
+                '<p style="display:block; margin-top:0.5rem;">Comprobante generado automáticamente</p>' +
+            '</div>';
+        $('receiptModal').style.display = 'flex';
+    }
+
+    async function procesarPedido() {
+        const datos = validateAndCollect();
+        if (!datos) return;
+
+        const nroPedido = generarNroPedido();
+        const loader = $('loader');
+        const enviarBtn = $('enviarPedidoBtn');
+        loader.style.display = 'block';
+        enviarBtn.disabled = true;
+        modeBadge.textContent = 'Enviando pedido...';
+        modeBadge.style.color = 'var(--accent-color)';
+
+        try {
+            const payload = {
+                accion: 'pedido',
+                nro_pedido: nroPedido,
+                fecha: datos.fecha,
+                legajo: sesion.legajo,
+                usuario: sesion.nombre,
+                obra: datos.obra,
+                cuenta: datos.cuenta,
+                centro_costo: datos.centroCosto,
+                uso: datos.usoCodigo,
+                ubicacion: datos.ubicacion || '',
+                imputacion: datos.imputacion,
+                observaciones: datos.observaciones,
+                items: datos.items,
+                dispositivo: datosDispositivo(),
+                origen: location.origin + location.pathname
+            };
+
+            const respuesta = await enviarAlBackend(payload);
+            if (respuesta.ok === false) {
+                throw new Error('El servidor no registró el pedido: ' + (respuesta.motivo || 'error desconocido'));
+            }
+
+            showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.');
+            datos.nro = nroPedido;
+            mostrarComprobante(datos, nroPedido);
+            confirmarPedidoEnRegistro(datos, nroPedido);
+
+            // Limpia el formulario (la obra y el centro de costo cambian por pedido)
+            limpiarFormulario();
+            actualizarImputacion();
+            itemsContainer.innerHTML = '';
+            itemCount = 0;
+            crearFilaItem();
+            updateRemoveButtons();
+            $('fecha').value = fechaHoyLocal();
+        } catch (error) {
+            showToast(error.message, true);
+        } finally {
+            loader.style.display = 'none';
+            enviarBtn.disabled = !sesion;
+            modeBadge.textContent = sesion ? 'Esperando acción' : 'Identifíquese con su legajo';
+            modeBadge.style.color = 'var(--text-muted)';
+        }
+    }
+
+    // El Excel del registro tarda 1-2 minutos en reflejarse (GitHub Actions + CDN)
+    async function confirmarPedidoEnRegistro(datos, nroPedido) {
+        for (let i = 0; i < 8; i++) {
+            await new Promise(function (r) { setTimeout(r, 20000); });
+            try {
+                const { workbook } = await leerRegistro();
+                if (!workbook.SheetNames.includes('Pedidos')) continue;
+                const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Pedidos'], { header: 1 });
+                const encontrado = filas.some(function (row) {
+                    return row && String(row[0] || '').trim() === nroPedido;
+                });
+                if (encontrado) {
+                    showToast('✅ Pedido ' + nroPedido + ' confirmado en el registro del almacén.');
+                    return true;
+                }
+            } catch (e) { /* reintenta */ }
+        }
+        showToast('⚠ El servidor aceptó el pedido, pero todavía no aparece en el registro. Revisá "Mis pedidos" en 1-2 minutos.', true);
+        return false;
+    }
+
+    // =========================================================================
+    // 10. REGISTRO DE PEDIDOS (lectura del Excel del repositorio)
+    // =========================================================================
+    let registroCache = null;       // { ts, workbook }
+    let pedidosAgrupados = [];
+
+    async function leerRegistro(forzar) {
+        if (!forzar && registroCache && Date.now() - registroCache.ts < 45000) return registroCache;
+        const buffer = await descargarArchivoRepo(CONFIG.REGISTRO_ARCHIVO);
+        const workbook = XLSX.read(buffer, { type: 'array' });
+        registroCache = { ts: Date.now(), workbook: workbook };
+        return registroCache;
+    }
+
+    async function cargarEmpleadosDesdeRegistro() {
+        try {
+            const { workbook } = await leerRegistro();
+            if (!workbook.SheetNames.includes('Empleados')) return;
+            const ws = workbook.Sheets['Empleados'];
+            const json = XLSX.utils.sheet_to_json(ws, { header: 1 });
+            let sumados = 0;
+            for (let i = 1; i < json.length; i++) {
+                const row = json[i];
+                if (!row || row[0] === undefined || row[0] === null || row[0] === '') continue;
+                const legajo = normalizarLegajo(row[0]);
+                if (!legajo) continue;
+                const nombre = String(row[1] || '').trim() || legajo;
+                const pinRaw = row[2] === undefined || row[2] === null ? '' : String(row[2]).trim();
+                const activoRaw = row[3] === undefined || row[3] === null ? 'SI' : String(row[3]).trim().toUpperCase();
+                const registro = {
+                    legajo: legajo,
+                    nombre: nombre.toUpperCase(),
+                    activo: !(activoRaw === 'NO' || activoRaw === 'FALSE' || activoRaw === '0'),
+                    alta: 'registro'
+                };
+                if (pinRaw) registro.pin = pinRaw;
+                const idx = empleados.findIndex(function (e) { return normalizarLegajo(e.legajo) === legajo; });
+                if (idx >= 0) empleados[idx] = Object.assign({}, empleados[idx], registro);
+                else { empleados.push(registro); sumados++; }
+            }
+            if (sumados > 0) console.info('[Pedidos MG] ' + sumados + ' legajo(s) agregados desde la hoja Empleados.');
+        } catch (e) {
+            console.warn('[Pedidos MG] No se pudo leer la hoja Empleados; se usa la lista interna.', e.message);
+        }
+    }
+
+    // Columnas de la hoja Pedidos (orden exacto del Excel)
+    function normalizarFilaPedido(row) {
+        return {
+            nro: String(row[0] || '').trim(),
+            fecha: String(row[1] || '').trim(),
+            legajo: normalizarLegajo(row[2]),
+            empleado: String(row[3] || '').trim(),
+            obra: String(row[4] || '').trim().toUpperCase(),
+            cuenta: String(row[5] || '').trim(),
+            centroCosto: String(row[6] || '').trim().toUpperCase(),
+            usoCodigo: String(row[7] || '').trim(),
+            imputacion: String(row[8] || '').trim(),
+            observaciones: String(row[9] || '').trim(),
+            estado: String(row[10] || 'PENDIENTE').trim().toUpperCase(),
+            items: Number(row[11]) || 0,
+            cantidadTotal: Number(row[12]) || 0,
+            cantidadEntregada: Number(row[13]) || 0,
+            fechaEntrega: String(row[14] || '').trim(),
+            entregadoPor: String(row[15] || '').trim(),
+            dispositivo: String(row[16] || '').trim()
+        };
+    }
+
+    // Columnas de la hoja Detalle
+    function normalizarFilaDetalle(row) {
+        return {
+            nro: String(row[0] || '').trim(),
+            fecha: String(row[1] || '').trim(),
+            legajo: normalizarLegajo(row[2]),
+            obra: String(row[3] || '').trim().toUpperCase(),
+            matricula: String(row[4] || '').trim(),
+            descripcion: String(row[5] || '').trim(),
+            um: String(row[6] || '').trim(),
+            cantidad: Number(row[7]) || 0,
+            cantidadEntregada: Number(row[8]) || 0,
+            saldo: row[9] === undefined || row[9] === '' ? Math.max(0, (Number(row[7]) || 0) - (Number(row[8]) || 0)) : Number(row[9]) || 0,
+            causa: String(row[10] || '').trim(),
+            estado: String(row[11] || 'PENDIENTE').trim().toUpperCase()
+        };
+    }
+
+    async function obtenerPedidos(forzar) {
+        const { workbook } = await leerRegistro(forzar);
+        const pedidos = [];
+        const detalles = {};
+        if (workbook.SheetNames.includes('Pedidos')) {
+            const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Pedidos'], { header: 1 });
+            for (let i = 1; i < filas.length; i++) {
+                if (!filas[i] || !filas[i][0]) continue;
+                const p = normalizarFilaPedido(filas[i]);
+                if (p.nro) pedidos.push(p);
+            }
+        }
+        if (workbook.SheetNames.includes('Detalle')) {
+            const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Detalle'], { header: 1 });
+            for (let i = 1; i < filas.length; i++) {
+                if (!filas[i] || !filas[i][0]) continue;
+                const d = normalizarFilaDetalle(filas[i]);
+                if (!detalles[d.nro]) detalles[d.nro] = [];
+                detalles[d.nro].push(d);
+            }
+        }
+        pedidos.forEach(function (p) { p.detalle = detalles[p.nro] || []; });
+        pedidos.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
+        pedidosAgrupados = pedidos;
+        return pedidos;
+    }
+
+    function fechaDe(valor) { return String(valor || '').slice(0, 10); }
+
+    function textoBuscablePedido(p) {
+        const partes = [p.nro, p.legajo, p.empleado, p.obra, p.cuenta, p.centroCosto, p.usoCodigo,
+                        nombreDeCuenta(p.cuenta), nombreDeUso(p.usoCodigo), p.imputacion,
+                        p.entregadoPor, p.observaciones, p.estado];
+        (p.detalle || []).forEach(function (d) { partes.push(d.matricula, d.descripcion); });
+        return normalizarTexto(partes.join(' '));
+    }
+
+    function chipEstado(estado) {
+        const e = String(estado || '').toUpperCase();
+        const clase = e === 'ENTREGADO' ? 'entregado' : (e === 'ANULADO' ? 'anulado' : 'pendiente');
+        return '<span class="estado ' + clase + '">' + escaparHTML(e || 'PENDIENTE') + '</span>';
+    }
+
+    function totalesPedido(p) {
+        const det = p.detalle || [];
+        const pedidoTotal = det.reduce(function (a, d) { return a + (d.cantidad || 0); }, 0);
+        const entregado = det.reduce(function (a, d) { return a + (d.cantidadEntregada || 0); }, 0);
+        return { pedido: pedidoTotal, entregado: entregado, saldo: Math.max(0, pedidoTotal - entregado) };
+    }
+
+    function estadoLinea(d) {
+        const entregada = d.cantidadEntregada || 0;
+        if (entregada <= 0) return { texto: 'Sin entregar', clase: 'cero' };
+        if (entregada >= d.cantidad) return { texto: 'Completo', clase: 'completo' };
+        return { texto: 'Parcial', clase: 'parcial' };
+    }
+
+    function renderPedidoCard(p, opciones) {
+        const opts = opciones || {};
+        const tot = totalesPedido(p);
+        const detalle = (p.detalle || []).map(function (d) {
+            const est = estadoLinea(d);
+            return '<tr>' +
+                '<td><span class="chip">' + escaparHTML(d.matricula) + '</span></td>' +
+                '<td>' + escaparHTML(d.descripcion) + '</td>' +
+                '<td>' + escaparHTML(d.um) + '</td>' +
+                '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</td>' +
+                '<td style="text-align:right;">' + escaparHTML(N.formatearCantidad(d.cantidadEntregada || 0)) + '</td>' +
+                '<td style="text-align:right; ' + ((d.saldo || 0) > 0 ? 'color:#b45309; font-weight:600;' : '') + '">' + escaparHTML(N.formatearCantidad(d.saldo || 0)) + '</td>' +
+                '<td><span class="estado-linea ' + est.clase + '">' + est.texto + '</span></td>' +
+                '<td style="font-size:0.8rem; color:var(--text-muted);">' + escaparHTML(d.causa || '—') + '</td>' +
+            '</tr>';
+        }).join('');
+
+        return '<details class="pedido-card">' +
+            '<summary>' +
+                '<div class="pedido-cabecera">' +
+                    '<span class="id">' + escaparHTML(p.nro) + '</span>' +
+                    chipEstado(p.estado) +
+                    '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
+                    (opts.mostrarEmpleado !== false ? '<span class="quien">' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</span>' : '') +
+                    '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                '</div>' +
+                '<div style="text-align:right; font-size:0.8rem; color:var(--text-muted);">' +
+                    (p.detalle || []).length + ' ítem(s) · pedido ' + escaparHTML(N.formatearCantidad(tot.pedido)) +
+                    ' · entregado ' + escaparHTML(N.formatearCantidad(tot.entregado)) +
+                    ' · pendiente ' + escaparHTML(N.formatearCantidad(tot.saldo)) +
+                '</div>' +
+            '</summary>' +
+            '<div class="pedido-meta">' +
+                '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta) || '—') + '</span>' +
+                '<span><strong>Uso:</strong> ' + escaparHTML(etiquetaUso(p.usoCodigo) || '—') + '</span>' +
+                '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto || '—') + '</span>' +
+                '<span><strong>Imputación:</strong> <span class="mono">' + escaparHTML(p.imputacion || '—') + '</span></span>' +
+                '<span><strong>Observaciones:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
+                (p.fechaEntrega ? '<span><strong>Despachado:</strong> ' + escaparHTML(formatearFecha(p.fechaEntrega)) + (p.entregadoPor ? ' · ' + escaparHTML(p.entregadoPor) : '') + '</span>' : '') +
+                (p.dispositivo ? '<span><strong>Equipo:</strong> ' + escaparHTML(p.dispositivo) + '</span>' : '') +
+            '</div>' +
+            '<div class="pedido-detalle table-responsive">' +
+                '<table class="table-stock"><thead><tr>' +
+                    '<th>Matrícula</th><th>Material</th><th>UM</th>' +
+                    '<th style="text-align:right;">Pedido</th><th style="text-align:right;">Entregado</th>' +
+                    '<th style="text-align:right;">Pendiente</th><th>Estado</th><th>Causa</th>' +
+                '</tr></thead>' +
+                '<tbody>' + (detalle || '<tr><td colspan="8" class="tabla-vacia">Sin detalle registrado.</td></tr>') + '</tbody></table>' +
+            '</div>' +
+            (opts.acciones && p.estado !== 'ANULADO' && p.estado !== 'ENTREGADO'
+                ? '<div class="pedido-acciones">' +
+                    (opts.acciones === 'despacho'
+                        ? '<button type="button" class="btn btn-success btn-sm" data-despachar="' + escaparHTML(p.nro) + '"><i class="fas fa-dolly"></i> Preparar entrega</button>'
+                        : '<button type="button" class="btn btn-success btn-sm" data-entregar="' + escaparHTML(p.nro) + '"><i class="fas fa-check"></i> Marcar entregado</button>') +
+                    '<button type="button" class="btn btn-danger btn-sm" data-anular="' + escaparHTML(p.nro) + '"><i class="fas fa-ban"></i> Anular pedido</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" data-remito="' + escaparHTML(p.nro) + '"><i class="fas fa-print"></i> Remito</button>' +
+                  '</div>'
+                : (opts.acciones
+                    ? '<div class="pedido-acciones"><button type="button" class="btn btn-secondary btn-sm" data-remito="' + escaparHTML(p.nro) + '"><i class="fas fa-print"></i> Remito</button></div>'
+                    : '')) +
+        '</details>';
+    }
+
+    // ---- Mis pedidos ----
+    let misPedidosFiltro = '';
+
+    async function mostrarMisPedidos() {
+        if (!sesion) { abrirLogin('Identifícate para ver tus pedidos.'); return; }
+        $('misPedidosModal').style.display = 'flex';
+        $('misPedidosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
+        try {
+            const pedidos = await obtenerPedidos(true);
+            const mios = pedidos.filter(function (p) { return p.legajo === sesion.legajo; });
+            renderMisPedidos(mios);
+            $('misPedidosUpdatedAt').textContent = 'Datos al ' + new Date().toLocaleTimeString('es-AR');
+        } catch (e) {
+            $('misPedidosBody').innerHTML = '<p class="tabla-vacia">No se pudo leer el registro de pedidos.<br><small>' + escaparHTML(e.message) + '</small><br><br>Si es el primer pedido del almacén, el archivo todavía no existe: enviá un pedido y esperá 1-2 minutos.</p>';
+        }
+    }
+
+    function renderMisPedidos(lista) {
+        const q = normalizarTexto(misPedidosFiltro);
+        const filtrados = !q ? lista : lista.filter(function (p) { return textoBuscablePedido(p).indexOf(q) >= 0; });
+        if (!filtrados.length) {
+            $('misPedidosBody').innerHTML = '<p class="tabla-vacia">' +
+                (lista.length ? 'Ningún pedido coincide con la búsqueda.' : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>') +
+            '</p>';
+            return;
+        }
+        $('misPedidosBody').innerHTML = filtrados.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: false }); }).join('');
+    }
+
+    // ---- Pedidos del almacén (administradores) ----
+    async function mostrarPedidosAlmacen() {
+        if (!sesion || !puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro y los administradores pueden ver todos los pedidos.', true); return; }
+        $('pedidosModal').style.display = 'flex';
+        $('pedidosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
+        try {
+            await obtenerPedidos(true);
+            renderPedidosAlmacen();
+            $('pedidosUpdatedAt').textContent = 'Datos al ' + new Date().toLocaleTimeString('es-AR');
+        } catch (e) {
+            $('pedidosBody').innerHTML = '<p class="tabla-vacia">No se pudo leer el registro de pedidos.<br><small>' + escaparHTML(e.message) + '</small></p>';
+        }
+    }
+
+    function pedidosFiltradosAlmacen() {
+        const q = normalizarTexto($('pedidosBuscar').value || '');
+        const estado = String($('pedidosEstado').value || '').toUpperCase();
+        const rango = String($('pedidosFecha').value || '');
+        const limite = haceDias(CONFIG.DIAS_REGISTRO);
+        const hoy = fechaHoyLocal();
+        const desde = rango === 'HOY' ? hoy : (rango === '7D' ? haceDias(7) : (rango === '30D' ? haceDias(30) : limite));
+        return pedidosAgrupados.filter(function (p) {
+            const f = fechaDe(p.fecha);
+            if (f && f < desde) return false;
+            if (estado && p.estado !== estado) return false;
+            if (q && textoBuscablePedido(p).indexOf(q) < 0) return false;
+            return true;
+        });
+    }
+
+    function renderPedidosAlmacen() {
+        const lista = pedidosFiltradosAlmacen();
+        const pendientes = lista.filter(function (p) { return p.estado === 'PENDIENTE'; }).length;
+        const entregados = lista.filter(function (p) { return p.estado === 'ENTREGADO'; }).length;
+        $('pedidosResumen').innerHTML =
+            '<span style="font-size:0.82rem; color:#7c2d12; display:flex; gap:1.1rem; flex-wrap:wrap; align-items:center;">' +
+            '<strong><i class="fas fa-hourglass-half"></i> ' + pendientes + ' pendiente(s)</strong>' +
+            '<strong><i class="fas fa-check"></i> ' + entregados + ' entregado(s)</strong>' +
+            '<span style="color:var(--text-muted);">' + lista.length + ' pedido(s) en los últimos ' + CONFIG.DIAS_REGISTRO + ' días</span>' +
+            '</span>';
+        if (!lista.length) {
+            $('pedidosBody').innerHTML = '<p class="tabla-vacia">No hay pedidos que coincidan con los filtros.</p>';
+            return;
+        }
+        $('pedidosBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: 'administracion' }); }).join('');
+        $('pedidosBody').querySelectorAll('[data-entregar]').forEach(function (b) {
+            b.addEventListener('click', function () { cambiarEstadoPedido(b.dataset.entregar, 'ENTREGADO'); });
+        });
+        $('pedidosBody').querySelectorAll('[data-anular]').forEach(function (b) {
+            b.addEventListener('click', function () { cambiarEstadoPedido(b.dataset.anular, 'ANULADO'); });
+        });
+        $('pedidosBody').querySelectorAll('[data-remito]').forEach(function (b) {
+            b.addEventListener('click', function () { imprimirRemito(b.dataset.remito); });
+        });
+    }
+
+    // Entregar / anular un pedido (solo administradores). El Excel se actualiza en
+    // la GitHub Action: el estado cambia en 1-2 minutos.
+    async function cambiarEstadoPedido(nro, nuevoEstado) {
+        if (!sesion || !puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro y los administradores pueden cambiar el estado de un pedido.', true); return; }
+        const esEntrega = nuevoEstado === 'ENTREGADO';
+        const pregunta = esEntrega
+            ? '¿Marcar el pedido ' + nro + ' como ENTREGADO?\nConfirmá que el material ya se entregó físicamente.'
+            : '¿Anular el pedido ' + nro + '?';
+        if (!confirm(pregunta)) return;
+
+        let observaciones = '';
+        if (!esEntrega) {
+            observaciones = prompt('Motivo de la anulación (opcional):') || '';
+        }
+
+        showToast('Enviando ' + (esEntrega ? 'entrega' : 'anulación') + ' de ' + nro + '...');
+        try {
+            const resp = await enviarAlBackend({
+                accion: esEntrega ? 'pedido_entregar' : 'pedido_anular',
+                nro_pedido: nro,
+                legajo: sesion.legajo,
+                admin_legajo: sesion.legajo,
+                observaciones: observaciones,
+                fecha: fechaHoraLocal(),
+                dispositivo: datosDispositivo()
+            });
+            if (resp.ok === false) throw new Error(resp.motivo || 'el servidor rechazó la operación');
+            registroCache = null;
+            showToast('✅ Pedido ' + nro + ' → ' + nuevoEstado + '. El registro se actualiza en 1-2 minutos.', false);
+            setTimeout(function () {
+                if ($('despachoModal').style.display === 'flex') mostrarDespacho();
+                if ($('pedidosModal').style.display === 'flex') mostrarPedidosAlmacen();
+            }, 45000);
+        } catch (e) {
+            showToast('No se pudo cambiar el estado: ' + e.message, true);
+        }
+    }
+
+    // =========================================================================
+    // 10B. DESPACHO (encargado de suministro y administradores)
+    //      Enzo escribe por línea cuánto entrega de cada material, deja la causa
+    //      de lo que no puede suplir, y recién ahí se puede cerrar el pedido.
+    // =========================================================================
+    let despachoActual = null;      // pedido abierto en el formulario de despacho
+
+    async function mostrarDespacho() {
+        if (!sesion || !puedeDespachar(sesion.legajo)) {
+            showToast('Solo el encargado de suministro y los administradores pueden despachar pedidos.', true);
+            return;
+        }
+        $('despachoModal').style.display = 'flex';
+        $('despachoBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
+        try {
+            await obtenerPedidos(true);
+            renderDespacho();
+            $('despachoUpdatedAt').textContent = 'Datos al ' + new Date().toLocaleTimeString('es-AR');
+        } catch (e) {
+            $('despachoBody').innerHTML = '<p class="tabla-vacia">No se pudo leer el registro de pedidos.<br><small>' + escaparHTML(e.message) + '</small></p>';
+        }
+    }
+
+    function pedidosParaDespacho() {
+        const q = normalizarTexto($('despachoBuscar').value || '');
+        const filtro = String($('despachoFiltro').value || 'PENDIENTE').toUpperCase();
+        return pedidosAgrupados.filter(function (p) {
+            if (filtro === 'PENDIENTE' && p.estado !== 'PENDIENTE') return false;
+            if (filtro === 'PARCIAL' && !(p.estado === 'PENDIENTE' && tot(p, 'entregado') > 0)) return false;
+            if (filtro !== 'TODOS' && filtro !== 'PENDIENTE' && filtro !== 'PARCIAL' && p.estado !== filtro) return false;
+            if (q && textoBuscablePedido(p).indexOf(q) < 0) return false;
+            return true;
+        });
+    }
+
+    function tot(p, campo) {
+        return (p.detalle || []).reduce(function (a, d) {
+            return a + (campo === 'entregado' ? (d.cantidadEntregada || 0) : (d.cantidad || 0));
+        }, 0);
+    }
+
+    function renderDespacho() {
+        const lista = pedidosParaDespacho();
+        const pendientes = pedidosAgrupados.filter(function (p) { return p.estado === 'PENDIENTE'; });
+        const parciales = pendientes.filter(function (p) { return tot(p, 'entregado') > 0; });
+        $('despachoResumen').innerHTML =
+            '<span style="font-size:0.82rem; color:#065f46; display:flex; gap:1.1rem; flex-wrap:wrap; align-items:center;">' +
+            '<strong><i class="fas fa-hourglass-half"></i> ' + pendientes.length + ' pendiente(s)</strong>' +
+            '<strong><i class="fas fa-dolly"></i> ' + parciales.length + ' con entrega parcial</strong>' +
+            '<span style="color:var(--text-muted);">' + lista.length + ' pedido(s) en la lista</span>' +
+            '</span>';
+        if (!lista.length) {
+            $('despachoBody').innerHTML = '<p class="tabla-vacia">No hay pedidos para despachar con este filtro.</p>';
+            return;
+        }
+        $('despachoBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: 'despacho' }); }).join('');
+        $('despachoBody').querySelectorAll('[data-despachar]').forEach(function (b) {
+            b.addEventListener('click', function () { abrirDespacho(b.dataset.despachar); });
+        });
+        $('despachoBody').querySelectorAll('[data-anular]').forEach(function (b) {
+            b.addEventListener('click', function () { cambiarEstadoPedido(b.dataset.anular, 'ANULADO'); });
+        });
+        $('despachoBody').querySelectorAll('[data-remito]').forEach(function (b) {
+            b.addEventListener('click', function () { imprimirRemito(b.dataset.remito); });
+        });
+    }
+
+    function abrirDespacho(nro) {
+        const pedido = pedidosAgrupados.find(function (p) { return p.nro === nro; });
+        if (!pedido) { showToast('No se encontró el pedido ' + nro + '.', true); return; }
+        if (!puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro puede despachar.', true); return; }
+        despachoActual = JSON.parse(JSON.stringify(pedido));
+        renderFormularioDespacho();
+    }
+
+    function renderFormularioDespacho() {
+        const p = despachoActual;
+        if (!p) return;
+        const filas = (p.detalle || []).map(function (d, i) {
+            const entregada = (d.cantidadEntregada || 0);
+            const resto = Math.max(0, (d.cantidad || 0) - entregada);
+            return '<tr data-linea="' + i + '">' +
+                '<td><span class="chip">' + escaparHTML(d.matricula) + '</span></td>' +
+                '<td>' + escaparHTML(d.descripcion) + '<div class="restaante">UM: ' + escaparHTML(d.um) + ' · pedido ' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</div></td>' +
+                '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</td>' +
+                '<td class="cant-input"><input type="text" inputmode="decimal" class="entrada-cantidad" data-linea="' + i + '" value="' + (entregada ? escaparHTML(N.formatearCantidad(entregada)) : '') + '" placeholder="0"></td>' +
+                '<td style="text-align:right;" class="saldo-linea">' + escaparHTML(N.formatearCantidad(resto)) + '</td>' +
+                '<td class="causa-input"><input type="text" class="entrada-causa" data-linea="' + i + '" maxlength="120" value="' + escaparHTML(d.causa || '') + '" placeholder="Causa si no se entrega todo"></td>' +
+            '</tr>';
+        }).join('');
+
+        $('despachoBody').innerHTML =
+            '<div class="despacho-card" id="despachoForm">' +
+                '<div class="despacho-cabecera">' +
+                    '<span class="id">' + escaparHTML(p.nro) + '</span>' + chipEstado(p.estado) +
+                    '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
+                    '<span><strong>' + escaparHTML(p.empleado) + '</strong> · Leg. ' + escaparHTML(p.legajo) + '</span>' +
+                    '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                '</div>' +
+                '<div class="despacho-meta">' +
+                    '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta)) + '</span>' +
+                    '<span><strong>Uso:</strong> ' + escaparHTML(etiquetaUso(p.usoCodigo)) + '</span>' +
+                    '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto) + '</span>' +
+                    '<span><strong>Imputación:</strong> <span class="imp">' + escaparHTML(p.imputacion) + '</span></span>' +
+                    '<span><strong>Observaciones del solicitante:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
+                '</div>' +
+                '<div class="table-responsive"><table class="despacho-tabla"><thead><tr>' +
+                    '<th>Matrícula</th><th>Material</th><th style="text-align:right;">Pedido</th>' +
+                    '<th>Entrega</th><th style="text-align:right;">Pendiente</th><th>Causa</th>' +
+                '</tr></thead><tbody>' + filas + '</tbody></table></div>' +
+                '<div class="despacho-campos">' +
+                    '<div><label for="despachoObservaciones">Observaciones del despacho <span class="required"></span></label>' +
+                        '<input type="text" id="despachoObservaciones" maxlength="300" placeholder="Obligatorio: qué se entrega, qué falta, aclaraciones..." value="' + escaparHTML(p.observacionesDespacho || '') + '"></div>' +
+                    '<div><label>Entrega</label>' +
+                        '<input type="text" readonly value="' + escaparHTML((sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '') + ' · ' + fechaHoraLocal()) + '"></div>' +
+                '</div>' +
+                '<div class="despacho-pie">' +
+                    '<div class="totales" id="despachoTotales"></div>' +
+                    '<div class="despacho-acciones">' +
+                        '<button type="button" class="btn btn-secondary btn-sm" id="despachoCancelarBtn">Volver</button>' +
+                        '<button type="button" class="btn btn-secondary btn-sm" id="despachoRemitoPrevBtn"><i class="fas fa-print"></i> Remito</button>' +
+                        '<button type="button" class="btn btn-primary btn-sm" id="despachoGuardarBtn"><i class="fas fa-save"></i> Registrar entrega</button>' +
+                    '</div>' +
+                '</div>' +
+            '</div>';
+
+        $('despachoBody').querySelectorAll('.entrada-cantidad').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+                inp.value = inp.value.replace(/[^0-9.,]/g, '');
+                recalcularDespacho();
+            });
+        });
+        $('despachoBody').querySelectorAll('.entrada-causa').forEach(function (inp) {
+            inp.addEventListener('input', recalcularDespacho);
+        });
+        $('despachoObservaciones').addEventListener('input', recalcularDespacho);
+        $('despachoCancelarBtn').addEventListener('click', function () { despachoActual = null; renderDespacho(); });
+        $('despachoRemitoPrevBtn').addEventListener('click', function () { registrarDespacho(true); });
+        $('despachoGuardarBtn').addEventListener('click', function () { registrarDespacho(false); });
+        recalcularDespacho();
+    }
+
+    // Recalcula pendientes y totales mientras Enzo escribe.
+    function recalcularDespacho() {
+        if (!despachoActual) return;
+        let totalPedido = 0, totalEntrega = 0;
+        const errores = [], avisos = [];
+        $('despachoBody').querySelectorAll('tr[data-linea]').forEach(function (tr) {
+            const i = Number(tr.dataset.linea);
+            const d = despachoActual.detalle[i];
+            const inp = tr.querySelector('.entrada-cantidad');
+            const causa = tr.querySelector('.entrada-causa');
+            const crudo = inp.value.trim();
+            let valor = 0;
+            if (crudo) {
+                const problema = N.validarCantidad(crudo);
+                if (problema) errores.push(d.descripcion + ': ' + problema);
+                else {
+                    valor = Number(crudo.replace(',', '.'));
+                    if (valor > d.cantidad) { errores.push(d.descripcion + ': la entrega no puede superar lo pedido (' + N.formatearCantidad(d.cantidad) + ').'); valor = 0; }
+                }
+            }
+            const resto = Math.max(0, d.cantidad - valor);
+            tr.querySelector('.saldo-linea').textContent = N.formatearCantidad(resto);
+            totalPedido += d.cantidad;
+            totalEntrega += valor;
+            if (resto > 0 && String(causa.value || '').trim().length < 3) avisos.push(d.descripcion);
+        });
+        const obs = String($('despachoObservaciones').value || '').trim();
+        if (totalEntrega <= 0) errores.push('Cargá al menos una cantidad entregada.');
+        if (!errores.length && obs.length < 3) errores.push('Completá las observaciones del despacho.');
+        $('despachoTotales').innerHTML =
+            '<span>Pedido: <strong>' + escaparHTML(N.formatearCantidad(totalPedido)) + '</strong></span>' +
+            '<span>Entrega: <strong>' + escaparHTML(N.formatearCantidad(totalEntrega)) + '</strong></span>' +
+            '<span>Pendiente: <strong style="color:' + (totalPedido - totalEntrega > 0 ? '#b45309' : '#047857') + ';">' + escaparHTML(N.formatearCantidad(Math.max(0, totalPedido - totalEntrega))) + '</strong></span>' +
+            (errores.length ? '<span style="color:var(--danger-color);"><i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(errores[0]) + '</span>' : '') +
+            (!errores.length && avisos.length ? '<span style="color:#b45309;"><i class="fas fa-triangle-exclamation"></i> Faltan causas: ' + escaparHTML(avisos[0]) + (avisos.length > 1 ? ' (+' + (avisos.length - 1) + ')' : '') + '</span>' : '');
+        const boton = $('despachoGuardarBtn');
+        if (boton) boton.disabled = errores.length > 0 || avisos.length > 0;
+    }
+
+    async function registrarDespacho(soloRemito) {
+        if (!despachoActual) return;
+        if (!puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro puede registrar entregas.', true); return; }
+        const obs = String($('despachoObservaciones').value || '').replace(/\s+/g, ' ').trim();
+        const items = [];
+        const problemas = [];
+        let total = 0;
+
+        $('despachoBody').querySelectorAll('tr[data-linea]').forEach(function (tr) {
+            const i = Number(tr.dataset.linea);
+            const d = despachoActual.detalle[i];
+            const crudo = tr.querySelector('.entrada-cantidad').value.trim();
+            const causa = String(tr.querySelector('.entrada-causa').value || '').replace(/\s+/g, ' ').trim();
+            if (!crudo) return;
+            const problema = N.validarCantidad(crudo);
+            if (problema) { problemas.push(d.descripcion + ': ' + problema); return; }
+            const valor = Number(crudo.replace(',', '.'));
+            if (valor > d.cantidad) { problemas.push(d.descripcion + ': entrega mayor a lo pedido.'); return; }
+            if (valor < d.cantidad && causa.length < 3) { problemas.push(d.descripcion + ': falta la causa de la entrega parcial.'); return; }
+            items.push({ matricula: d.matricula, cantidad: valor, causa: valor < d.cantidad ? causa : '' });
+            total += valor;
+        });
+
+        if (problemas.length) { showToast(problemas[0], true); return; }
+        if (!items.length || total <= 0) { showToast('Cargá al menos una cantidad entregada.', true); return; }
+        if (obs.length < 3) { showToast('Las observaciones del despacho son obligatorias.', true); $('despachoObservaciones').focus(); return; }
+
+        if (soloRemito) {
+            mostrarRemito(Object.assign({}, despachoActual, {
+                entrega: items, observacionesDespacho: obs,
+                entregadoPor: sesion.nombre + ' · Leg. ' + sesion.legajo,
+                fechaEntrega: fechaHoraLocal(), numeroRemito: '(vista previa sin registrar)'
+            }));
+            return;
+        }
+
+        const boton = $('despachoGuardarBtn');
+        boton.disabled = true;
+        boton.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Registrando...';
+        try {
+            const resp = await enviarAlBackend({
+                accion: 'pedido_entregar',
+                nro_pedido: despachoActual.nro,
+                legajo: sesion.legajo,
+                admin_legajo: sesion.legajo,
+                encargado: sesion.nombre,
+                observaciones: obs,
+                items: items,
+                fecha: fechaHoraLocal(),
+                dispositivo: datosDispositivo()
+            });
+            if (resp.ok === false) throw new Error(resp.motivo || 'el servidor rechazó la entrega');
+            const numeroRemito = (resp && resp.remito) || ('R-' + String(despachoActual.nro || '').replace('P-', ''));
+            const remito = Object.assign({}, despachoActual, {
+                entrega: items,
+                observacionesDespacho: obs,
+                entregadoPor: sesion.nombre + ' · Leg. ' + sesion.legajo,
+                fechaEntrega: fechaHoraLocal(),
+                numeroRemito: numeroRemito
+            });
+            showToast('✅ Entrega registrada · Remito ' + numeroRemito + '. Los mails salen al confirmar el Excel (1-2 min).');
+            registroCache = null;
+            despachoActual = null;
+            mostrarRemito(remito);
+            setTimeout(function () { mostrarDespacho(); }, 45000);
+            renderDespacho();
+        } catch (e) {
+            showToast('No se pudo registrar la entrega: ' + e.message, true);
+            boton.disabled = false;
+            boton.innerHTML = '<i class="fas fa-save"></i> Registrar entrega';
+        }
+    }
+
+    // ---- Remito imprimible (entregado + pendiente con causa) ----
+    function mostrarRemito(p) {
+        const ent = {};
+        (p.entrega || []).forEach(function (it) { ent[it.matricula] = it; });
+        const filas = (p.detalle || []).map(function (d) {
+            const e = ent[d.matricula];
+            const entregado = e
+                ? Math.min(d.cantidad, (d.cantidadEntregada || 0) + e.cantidad)
+                : (d.cantidadEntregada || 0);
+            const pendiente = Math.max(0, d.cantidad - entregado);
+            const causa = e && e.causa ? e.causa : (d.causa || '');
+            return '<tr><td class="c-mat">' + escaparHTML(d.matricula) + '</td><td>' + escaparHTML(d.descripcion) + '</td><td>' + escaparHTML(d.um) + '</td>' +
+                '<td class="cant">' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</td>' +
+                '<td class="cant">' + escaparHTML(N.formatearCantidad(entregado)) + '</td>' +
+                '<td class="cant">' + escaparHTML(N.formatearCantidad(pendiente)) + '</td>' +
+                '<td>' + escaparHTML(pendiente > 0 ? (causa || 'Sin causa indicada') : '—') + '</td></tr>';
+        }).join('');
+        const nro = p.numeroRemito || ('R-' + String(p.nro || '').replace('P-', ''));
+        $('remitoContent').innerHTML =
+            '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
+            '<div class="receipt-nro">REMITO N° ' + escaparHTML(nro) + '</div>' +
+            '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
+            '<p><span>Fecha de entrega:</span> <strong>' + escaparHTML(p.fechaEntrega || fechaHoraLocal()) + '</strong></p>' +
+            '<p><span>Solicitante:</span> <strong>' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</strong></p>' +
+            '<p><span>Entrega:</span> <strong>' + escaparHTML(p.entregadoPor || (sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '')) + '</strong></p>' +
+            '<p><span>Código de Obra:</span> <strong>' + escaparHTML(p.obra) + '</strong></p>' +
+            '<p><span>Imputación:</span> <strong class="mono">' + escaparHTML(p.imputacion) + '</strong></p>' +
+            '<p><span>Observaciones:</span> <strong>' + escaparHTML(p.observacionesDespacho || p.observaciones || '') + '</strong></p>' +
+            '<table class="receipt-table"><colgroup><col class="c-mat"><col class="c-desc"><col class="c-um">' +
+                '<col class="c-num"><col class="c-num"><col class="c-num"><col class="c-causa"></colgroup>' +
+                '<thead><tr><th>Matrícula</th><th>Material</th><th>UM</th>' +
+                '<th class="c-num" title="Cantidad pedida">Ped.</th>' +
+                '<th class="c-num" title="Cantidad entregada">Entr.</th>' +
+                '<th class="c-num" title="Cantidad pendiente">Pend.</th>' +
+                '<th>Causa</th></tr></thead><tbody>' + filas + '</tbody></table>' +
+            '<div class="receipt-footer">' +
+                '<div style="display:flex; justify-content:space-between; gap:1rem; margin-top:1.5rem; text-align:center;">' +
+                    '<span>Firma quien entrega<br><small>' + escaparHTML(p.entregadoPor || '') + '</small></span>' +
+                    '<span>Firma quien recibe<br><small>' + escaparHTML(p.empleado || '') + '</small></span></div>' +
+                '<span class="receipt-dev">Dispositivo: ' + escaparHTML(DISPOSITIVO.id) + ' · Huella ' + escaparHTML(DISPOSITIVO.huellaCorta) + '<br>' + escaparHTML(DISPOSITIVO.resumen) + '</span>' +
+                '<p style="display:block; margin-top:0.5rem;">Documento generado automáticamente</p>' +
+            '</div>';
+        $('remitoModal').style.display = 'flex';
+    }
+
+    function imprimirRemito(nro) {
+        const pedido = pedidosAgrupados.find(function (p) { return p.nro === nro; });
+        if (!pedido) { showToast('No se encontró el pedido.', true); return; }
+        mostrarRemito(pedido);
+    }
+
+    window.imprimirRemitoModal = function () {
+        const printArea = document.createElement('div');
+        printArea.id = 'printArea';
+        printArea.innerHTML = $('remitoContent').outerHTML;
+        document.body.appendChild(printArea);
+        window.print();
+        setTimeout(function () { printArea.remove(); }, 1200);
+    };
+
+    // =========================================================================
+    // 11. IMPRESIÓN Y EXPORTACIÓN
+    // =========================================================================
+    function encabezadoImpresion(titulo, cantidadRegistros, extra) {
+        const quien = sesion ? (sesion.nombre + ' · Leg. ' + sesion.legajo) : 'Sin sesión iniciada';
+        const cont = document.createElement('div');
+        cont.className = 'print-header';
+        cont.innerHTML =
+            '<div class="print-encabezado">' +
+                '<div class="print-marca">ENERSA · Almacén María Grande</div>' +
+                '<div class="print-titulo">' + escaparHTML(titulo) + '</div>' +
+                '<div class="print-datos">' +
+                    '<span><strong>Emitido:</strong> ' + new Date().toLocaleString('es-AR') + '</span>' +
+                    '<span><strong>Registros:</strong> ' + cantidadRegistros + '</span>' +
+                    (extra ? '<span>' + extra + '</span>' : '') +
+                    '<span><strong>Operador:</strong> ' + escaparHTML(quien) + '</span>' +
+                '</div>' +
+            '</div>';
+        return cont;
+    }
+
+    window.imprimirPedidos = function (contenedorId, titulo) {
+        const contenedor = $(contenedorId);
+        const cards = contenedor ? contenedor.querySelectorAll('.pedido-card') : [];
+        if (!cards.length) { alert('No hay pedidos para imprimir.'); return; }
+
+        const printArea = document.createElement('div');
+        printArea.id = 'printArea';
+        let html = '<table class="table-stock"><thead><tr>' +
+            '<th>Pedido</th><th>Fecha</th><th>Legajo</th><th>Empleado</th><th>Obra</th><th>Imputación</th>' +
+            '<th>Matrícula</th><th>Material</th><th>UM</th><th style="text-align:right;">Pedido</th>' +
+            '<th style="text-align:right;">Entregado</th><th style="text-align:right;">Pendiente</th><th>Causa</th><th>Estado</th>' +
+            '</tr></thead><tbody>';
+        cards.forEach(function (card) {
+            const nro = card.querySelector('.id') ? card.querySelector('.id').textContent : '';
+            const fechaEl = card.querySelector('.fecha') ? card.querySelector('.fecha').textContent : '';
+            const estadoEl = card.querySelector('.estado') ? card.querySelector('.estado').textContent : '';
+            const obraEl = card.querySelector('.chip.obra') ? card.querySelector('.chip.obra').textContent : '';
+            const quienEl = card.querySelector('.quien') ? card.querySelector('.quien').textContent : (sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '');
+            const impEl = card.querySelector('.pedido-meta .mono');
+            const impresion = impEl ? impEl.textContent : '';
+            card.querySelectorAll('.pedido-detalle tbody tr').forEach(function (tr) {
+                const tds = tr.querySelectorAll('td');
+                if (tds.length < 8) return;
+                html += '<tr>' +
+                    '<td>' + escaparHTML(nro) + '</td>' +
+                    '<td>' + escaparHTML(fechaEl) + '</td>' +
+                    '<td>' + escaparHTML(quienEl.replace(/.*Leg\.\s*/, '')) + '</td>' +
+                    '<td>' + escaparHTML(quienEl.replace(/\s*·\s*Leg\..*/, '')) + '</td>' +
+                    '<td>' + escaparHTML(obraEl.replace('OBRA ', '')) + '</td>' +
+                    '<td>' + escaparHTML(impresion) + '</td>' +
+                    '<td>' + escaparHTML(tds[0].textContent) + '</td>' +
+                    '<td>' + escaparHTML(tds[1].textContent) + '</td>' +
+                    '<td>' + escaparHTML(tds[2].textContent) + '</td>' +
+                    '<td style="text-align:right;">' + escaparHTML(tds[3].textContent) + '</td>' +
+                    '<td style="text-align:right;">' + escaparHTML(tds[4].textContent) + '</td>' +
+                    '<td style="text-align:right;">' + escaparHTML(tds[5].textContent) + '</td>' +
+                    '<td>' + escaparHTML(tds[7].textContent) + '</td>' +
+                    '<td>' + escaparHTML(estadoEl) + '</td>' +
+                '</tr>';
+            });
+        });
+        html += '</tbody></table>';
+        printArea.innerHTML = html;
+        printArea.prepend(encabezadoImpresion(titulo || 'Pedidos', cards.length));
+        document.body.appendChild(printArea);
+        window.print();
+        setTimeout(function () { printArea.remove(); }, 1200);
+    };
+
+    window.exportarPedidosExcel = function () {
+        if (!sesion || !puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro y los administradores pueden exportar los pedidos.', true); return; }
+        const lista = pedidosFiltradosAlmacen();
+        if (!lista.length) { alert('No hay pedidos para exportar.'); return; }
+        const pedidosAoa = [['N° Pedido','Fecha','Legajo','Empleado','Código de Obra','Cuenta','Centro de costo','Uso','Imputación','Observaciones','Estado','Ítems','Cantidad pedida','Cantidad entregada','Fecha entrega','Entregado por']];
+        const detalleAoa = [['N° Pedido','Fecha','Legajo','Código de Obra','Matrícula','Descripción','UM','Cantidad pedida','Cantidad entregada','Pendiente','Causa','Estado']];
+        lista.forEach(function (p) {
+            pedidosAoa.push([p.nro, p.fecha, p.legajo, p.empleado, p.obra, p.cuenta, p.centroCosto, p.usoCodigo, p.imputacion,
+                             p.observaciones, p.estado, p.items, p.cantidadTotal, p.cantidadEntregada, p.fechaEntrega, p.entregadoPor]);
+            (p.detalle || []).forEach(function (d) {
+                detalleAoa.push([d.nro, d.fecha, d.legajo, d.obra, d.matricula, d.descripcion, d.um,
+                                 d.cantidad, d.cantidadEntregada || 0, d.saldo || 0, d.causa || '', d.estado]);
+            });
+        });
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pedidosAoa), 'Pedidos');
+        XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detalleAoa), 'Detalle');
+        XLSX.writeFile(wb, 'Pedidos_MariaGrande_' + fechaHoyLocal() + '.xlsx');
+    };
+
+    window.imprimirComprobante = function () {
+        const printArea = document.createElement('div');
+        printArea.id = 'printArea';
+        printArea.innerHTML = $('receiptContent').outerHTML;
+        document.body.appendChild(printArea);
+        window.print();
+        setTimeout(function () { printArea.remove(); }, 1200);
+    };
+
+    // =========================================================================
+    // 12. ADMINISTRACIÓN DE PIN
+    // =========================================================================
+    function mostrarMensajeAdmin(texto, esError) {
+        const el = $('adminMensaje');
+        el.textContent = texto || '';
+        el.style.color = esError ? 'var(--danger-color)' : '#047857';
+    }
+
+    function renderAdminTabla(filtro) {
+        const q = normalizarTexto(filtro);
+        const filas = empleados
+            .filter(function (e) { return !q || normalizarTexto(e.legajo + ' ' + e.nombre).indexOf(q) >= 0; })
+            .sort(function (a, b) { return a.nombre.localeCompare(b.nombre, 'es'); });
+        $('adminTableBody').innerHTML = filas.map(function (e) {
+            const estado = estadoPin(e);
+            let etiqueta = 'Sin PIN';
+            let clase = 'pendiente';
+            if (estado.tipo !== 'sin') {
+                etiqueta = estado.origen === 'local' ? 'PIN local (sin sincronizar)' : 'PIN definido';
+                clase = estado.origen === 'local' ? 'pendiente' : 'entregado';
+            }
+            if (e.activo === false) { etiqueta = 'Inactivo'; clase = 'anulado'; }
+            const boton = puedeResetearPin(sesion ? sesion.legajo : '', e.legajo)
+                ? '<button type="button" class="btn btn-secondary btn-sm" data-reset="' + escaparHTML(e.legajo) + '"><i class="fas fa-key"></i> Restablecer</button>'
+                : '';
+            return '<tr>' +
+                '<td class="mono">' + escaparHTML(e.legajo) + '</td>' +
+                '<td>' + escaparHTML(e.nombre) + '</td>' +
+                '<td><span class="estado ' + clase + '">' + escaparHTML(etiqueta) + '</span></td>' +
+                '<td style="text-align:right;">' + boton + '</td>' +
+            '</tr>';
+        }).join('');
+        $('adminTableBody').querySelectorAll('[data-reset]').forEach(function (b) {
+            b.addEventListener('click', function () { restablecerPin(b.dataset.reset); });
+        });
+    }
+
+    async function abrirAdmin() {
+        if (!sesion || !esAdmin(sesion.legajo)) { showToast('Solo los administradores pueden gestionar PIN.', true); return; }
+        $('adminModal').style.display = 'flex';
+        $('adminBuscar').value = '';
+        mostrarMensajeAdmin('', false);
+        const admin = ADMIN_PINES[normalizarLegajo(sesion.legajo)];
+        $('adminAlcance').textContent = admin.alcance === 'todos'
+            ? 'Podés restablecer el PIN de cualquier empleado.'
+            : 'Podés restablecer PIN, excepto los de ' + admin.protegidos.map(function (l) { return ADMIN_PINES[l] ? ADMIN_PINES[l].nombre : l; }).join(' y ') + '.';
+        await listaEmpleados();
+        renderAdminTabla('');
+    }
+
+    async function restablecerPin(legajo) {
+        const objetivo = normalizarLegajo(legajo);
+        if (!puedeResetearPin(sesion ? sesion.legajo : '', objetivo)) { mostrarMensajeAdmin(motivoNoReset(sesion ? sesion.legajo : '', objetivo), true); return; }
+        const emp = buscarEmpleado(objetivo);
+        if (!emp) { mostrarMensajeAdmin('No se encontró el legajo ' + objetivo + '.', true); return; }
+        if (!confirm('¿Restablecer el PIN de ' + emp.nombre + ' (Leg. ' + objetivo + ')?\nAl ingresar, la persona va a crear un PIN nuevo.')) return;
+
+        $('resetPinBtn').disabled = true;
+        mostrarMensajeAdmin('Enviando restablecimiento...', false);
+        try {
+            const resp = await enviarAccionPin({
+                accion: 'pin_resetear',
+                legajo: objetivo,
+                admin_legajo: normalizarLegajo(sesion.legajo),
+                usuario: emp.nombre,
+                operacion: 'PIN_RESTABLECIDO'
+            });
+            if (resp.ok === false) throw new Error(resp.motivo || 'El servidor rechazó el restablecimiento.');
+
+            emp.pin = '';
+            borrarPinPendiente();
+            renderAdminTabla($('adminBuscar').value);
+            mostrarMensajeAdmin('Restablecimiento enviado. El PIN queda vacío en 1-2 minutos: la persona crea uno nuevo al ingresar.', false);
+            confirmarPinEnRegistro(objetivo, '',
+                '✅ PIN restablecido en el registro del almacén.',
+                '⚠ El servidor aceptó el cambio, pero todavía no aparece en el registro. Revisá en 1-2 minutos.');
+        } catch (e) {
+            mostrarMensajeAdmin('No se pudo restablecer: ' + e.message, true);
+        } finally {
+            $('resetPinBtn').disabled = false;
+        }
+    }
+
+    // =========================================================================
+    // 13. INICIALIZACIÓN Y EVENTOS
+    // =========================================================================
+    const modeBadge = $('modeBadge');
+
+    // Login
+    $('loginForm').addEventListener('submit', async function (e) {
+        e.preventDefault();
+        if (pasoActual === 'legajo') await continuarConLegajo();
+        else if (pasoActual === 'pin') await ingresarConPin();
+        else if (pasoActual === 'crear') await crearPin();
+    });
+    $('volverLegajo').addEventListener('click', function () { empleadoActual = null; mostrarPaso('legajo'); });
+    $('volverLegajo2').addEventListener('click', function () { empleadoActual = null; mostrarPaso('legajo'); });
+    $('pinInput').addEventListener('input', function () { $('loginError').textContent = ''; });
+    $('legajoInput').addEventListener('input', function () {
+        $('loginError').textContent = '';
+        $('legajoInput').value = $('legajoInput').value.replace(/[^0-9A-Za-z]/g, '');
+    });
+    ['pinNuevo', 'pinNuevo2'].forEach(function (id) {
+        const el = $(id);
+        el.addEventListener('input', function () {
+            $('loginError').textContent = '';
+            el.value = el.value.replace(/[^0-9]/g, '');
+        });
+    });
+
+    function alternarVisibilidad(input, boton) {
+        const visible = input.type === 'text';
+        input.type = visible ? 'password' : 'text';
+        boton.innerHTML = visible ? '<i class="fas fa-eye"></i>' : '<i class="fas fa-eye-slash"></i>';
+        boton.setAttribute('aria-label', visible ? 'Mostrar PIN' : 'Ocultar PIN');
+        input.focus();
+    }
+    $('pinToggle').addEventListener('click', function () { alternarVisibilidad($('pinInput'), this); });
+    $('pinNuevoToggle').addEventListener('click', function () { alternarVisibilidad($('pinNuevo'), this); });
+
+    $('cambiarUsuarioBtn').addEventListener('click', function () {
+        if (confirm('¿Cerrar la sesión actual y identificarse con otro legajo?')) cerrarSesion('');
+    });
+    $('deviceChip').addEventListener('click', function () {
+        renderDetalleDispositivo();
+        $('deviceModal').style.display = 'flex';
+    });
+    $('closeDeviceBtn').addEventListener('click', function () { $('deviceModal').style.display = 'none'; });
+    $('closeDeviceBtn2').addEventListener('click', function () { $('deviceModal').style.display = 'none'; });
+
+    // Administración de PIN
+    $('adminPinBtn').addEventListener('click', abrirAdmin);
+    $('closeAdminBtn').addEventListener('click', function () { $('adminModal').style.display = 'none'; });
+    $('closeAdminBtn2').addEventListener('click', function () { $('adminModal').style.display = 'none'; });
+    $('adminBuscar').addEventListener('input', function (e) { renderAdminTabla(e.target.value); });
+    $('adminRefreshBtn').addEventListener('click', async function () { cargaEmpleados = cargarEmpleadosDesdeRegistro(); await cargaEmpleados; renderAdminTabla($('adminBuscar').value); });
+    $('resetPinBtn').addEventListener('click', function () { restablecerPin($('adminLegajoInput').value); });
+    $('adminLegajoInput').addEventListener('input', function (e) {
+        e.target.value = e.target.value.replace(/[^0-9A-Za-z]/g, '');
+    });
+
+    // Formulario
+    $('addItemBtn').addEventListener('click', function () {
+        if (!sesion) { abrirLogin('Identifícate con tu legajo para operar.'); return; }
+        if (CONFIG.MAX_ITEMS > 0 && itemsContainer.children.length >= CONFIG.MAX_ITEMS) { showToast('Máximo ' + CONFIG.MAX_ITEMS + ' materiales por pedido.', true); return; }
+        crearFilaItem();
+        updateRemoveButtons();
+        const filas = itemsContainer.querySelectorAll('.material-input');
+        if (filas.length) filas[filas.length - 1].focus();
+    });
+    $('enviarPedidoBtn').addEventListener('click', procesarPedido);
+    $('resetBtn').addEventListener('click', function () {
+        if (!confirm('¿Seguro que desea limpiar el formulario?')) return;
+        limpiarFormulario();
+        $('fecha').value = fechaHoyLocal();
+        itemsContainer.innerHTML = '';
+        itemCount = 0;
+        crearFilaItem();
+        updateRemoveButtons();
+    });
+
+    codigoObra.addEventListener('input', function () { evaluarObra(); actualizarImputacion(); });
+    codigoObra.addEventListener('blur', function () { evaluarObra(); actualizarImputacion(); });
+    $('centroCosto').addEventListener('input', function (e) {
+        e.target.value = e.target.value.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        actualizarImputacion();
+    });
+    $('cuenta').addEventListener('change', actualizarImputacion);
+    $('usoCodigo').addEventListener('change', actualizarImputacion);
+    $('centroCosto').addEventListener('input', actualizarImputacion);
+    $('observacionesPedido').addEventListener('input', function () {
+        const t = $('observacionesPedido').value.trim();
+        const hint = $('observacionesHint');
+        hint.className = 'obra-hint' + (t.length >= 3 ? ' ok' : (t ? ' error' : ''));
+        hint.innerHTML = t.length >= 3
+            ? '<i class="fas fa-circle-check"></i> Observaciones cargadas.'
+            : '<i class="fas fa-circle-info"></i> Campo obligatorio (mínimo 3 caracteres).';
+    });
+
+    $('buscadorRecargar').addEventListener('click', function () {
+        this.style.display = 'none';
+        recargarMaestroDesdeRed().then(function () { renderEstadoBuscador(); });
+    });
+
+    // Mis pedidos
+    $('verMisPedidosBtn').addEventListener('click', mostrarMisPedidos);
+    $('closeMisPedidosBtn').addEventListener('click', function () { $('misPedidosModal').style.display = 'none'; });
+    $('closeMisPedidosBtn2').addEventListener('click', function () { $('misPedidosModal').style.display = 'none'; });
+    $('refreshMisPedidosBtn').addEventListener('click', mostrarMisPedidos);
+    $('misPedidosBuscar').addEventListener('input', function (e) {
+        misPedidosFiltro = e.target.value;
+        if (!sesion) return;
+        const mios = pedidosAgrupados.filter(function (p) { return p.legajo === sesion.legajo; });
+        renderMisPedidos(mios);
+    });
+
+    // Despacho (encargado de suministro + administradores)
+    $('verDespachoBtn').addEventListener('click', mostrarDespacho);
+    $('closeDespachoBtn').addEventListener('click', function () { $('despachoModal').style.display = 'none'; despachoActual = null; });
+    $('closeDespachoBtn2').addEventListener('click', function () { $('despachoModal').style.display = 'none'; despachoActual = null; });
+    $('refreshDespachoBtn').addEventListener('click', mostrarDespacho);
+    $('despachoBuscar').addEventListener('input', function () { if (despachoActual) return; renderDespacho(); });
+    $('despachoFiltro').addEventListener('change', function () { despachoActual = null; renderDespacho(); });
+
+    // Remito
+    $('closeRemitoBtn').addEventListener('click', function () { $('remitoModal').style.display = 'none'; });
+    $('closeRemitoBtn2').addEventListener('click', function () { $('remitoModal').style.display = 'none'; });
+
+    // Pedidos del almacén
+    $('verPedidosBtn').addEventListener('click', mostrarPedidosAlmacen);
+    $('closePedidosBtn').addEventListener('click', function () { $('pedidosModal').style.display = 'none'; });
+    $('closePedidosBtn2').addEventListener('click', function () { $('pedidosModal').style.display = 'none'; });
+    $('refreshPedidosBtn').addEventListener('click', mostrarPedidosAlmacen);
+    $('pedidosBuscar').addEventListener('input', renderPedidosAlmacen);
+    $('pedidosEstado').addEventListener('change', renderPedidosAlmacen);
+    $('pedidosFecha').addEventListener('change', renderPedidosAlmacen);
+
+    // Ayuda
+    $('ayudaBtn').addEventListener('click', function () { $('ayudaModal').style.display = 'flex'; });
+
+    // Cierre de modales con Escape
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape') return;
+        ['deviceModal', 'adminModal', 'misPedidosModal', 'pedidosModal', 'receiptModal', 'ayudaModal', 'remitoModal', 'despachoModal'].forEach(function (id) {
+            const el = $(id);
+            if (el && el.style.display === 'flex') el.style.display = 'none';
+        });
+    });
+
+    // =========================================================================
+    // ARRANQUE
+    // =========================================================================
+    $('fecha').value = fechaHoyLocal();
+    $('loginDeviceId').textContent = DISPOSITIVO.id;
+    $('loginDeviceFp').textContent = DISPOSITIVO.huellaCorta;
+    $('deviceChipText').textContent = DISPOSITIVO.id + ' · ' + DISPOSITIVO.huellaCorta;
+    crearFilaItem();
+    updateRemoveButtons();
+    evaluarObra();
+    iniciarCombos();
+
+    sesion = recuperarSesion();
+    if (sesion) {
+        aplicarSesionUI();
+        $('loginModal').style.display = 'none';
+    } else {
+        aplicarBloqueoUI();
+        abrirLogin('');
+    }
+
+    // Catálogos de cuentas y usos: se pueden ampliar desde cuentas_usos.xlsx del repo
+    // (hojas "Cuentas" y "Usos"); si el archivo no existe, quedan los del código.
+    cargarCatalogosDesdeRepo();
+
+    // Maestro de materiales: índice instantáneo + actualización en segundo plano.
+    inicializarIndice().then(function () { renderEstadoBuscador(); });
+
+    // Legajos y PIN administrados desde la hoja "Empleados" del registro
+    cargaEmpleados = cargarEmpleadosDesdeRegistro();
+    cargaEmpleados.then(function () { if (sesion) aplicarSesionUI(); });
+});
