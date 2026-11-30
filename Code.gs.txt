@@ -241,6 +241,10 @@ function doGet(e) {
       mail_del_legajo: mailDeLegajo_(legajoPrueba) || '(sin casilla configurada)',
       destinatarios: paraPrueba,
       error: resultado.error,
+      ejecuta_como: (function () {
+        try { return Session.getEffectiveUser().getEmail() || '(anonimo)'; }
+        catch (x) { return 'no se pudo leer'; }
+      })(),
       cuota_restante: (function () {
         try { return MailApp.getRemainingDailyQuota(); } catch (x) { return 'no disponible'; }
       })()
