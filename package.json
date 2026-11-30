@@ -7,6 +7,8 @@
     "build": "python3 scripts/build.py",
     "test": "node pruebas/nucleo.test.js",
     "test:dom": "node pruebas/app.dom.test.js",
+    "test:mails": "node pruebas/mails.test.js && node pruebas/mailtabla.test.js && node pruebas/payload.test.js && node pruebas/diagnostico.test.js",
+    "test:todo": "node pruebas/nucleo.test.js && node pruebas/mails.test.js && node pruebas/mailtabla.test.js && node pruebas/payload.test.js && node pruebas/diagnostico.test.js && python3 pruebas/backend.test.py && node pruebas/app.dom.test.js",
     "test:backend": "python3 pruebas/backend.test.py",
     "demo": "python3 scripts/generar_demo.py"
   },

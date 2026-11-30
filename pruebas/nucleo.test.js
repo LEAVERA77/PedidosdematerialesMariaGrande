@@ -127,6 +127,37 @@ grupo('Búsqueda por matrícula');
     const r = N.buscarEnIndice(INDICE, '0000000');
     igual(r.length, 0, 'un número inexistente no devuelve resultados');
 }
+// ---- Prefijo parcial: el almacenista escribe solo los primeros dígitos ----
+{
+    const r = N.buscarEnIndice(INDICE, '0329', 500);
+    ok(r.length >= 50, 'la matrícula parcial "0329" devuelve todo el grupo (' + r.length + ')');
+    igual(r[0].matricula, '03290501023', 'el primero del grupo va arriba');
+    // Los que empiezan con 0329 van primero; después pueden aparecer los que
+    // mencionan ese número en la descripción ("lo reemplaza la 03292504026").
+    const prefijo = r.filter(m => m.matricula.startsWith('0329'));
+    const otros = r.filter(m => !m.matricula.startsWith('0329'));
+    ok(prefijo.length >= 50, 'al menos 50 materiales arrancan con 0329 (' + prefijo.length + ')');
+    ok(otros.length === 0 || r.indexOf(otros[0]) > r.indexOf(prefijo[prefijo.length - 1]),
+        'los que solo mencionan el número en la descripción van después');
+}
+{
+    // "329" sin el cero del comienzo también encuentra "0329…"
+    const r = N.buscarEnIndice(INDICE, '329', 500);
+    ok(r.some(m => m.matricula.startsWith('0329')), '"329" encuentra las matrículas que arrancan con 0329');
+}
+{
+    // Dos dígitos ya buscan: es lo que se tipea antes de que aparezca la lista
+    const r = N.buscarEnIndice(INDICE, '03', 500);
+    ok(r.length > 0, 'dos dígitos ya devuelven resultados');
+    ok(r.every(m => m.matricula.indexOf('03') >= 0), 'todos contienen lo tipeado');
+}
+{
+    // buscarPorMatricula completa sola solo cuando el prefijo es único
+    igual((N.buscarPorMatricula(INDICE, '0151130647') || {}).matricula, '01511306473',
+        'un prefijo único completa la matrícula sola');
+    igual(N.buscarPorMatricula(INDICE, '0329'), null,
+        'un prefijo ambiguo NO elige solo: obliga a seleccionar de la lista');
+}
 
 // ---------------------------------------------------------------------------
 grupo('Tolerancia a errores de tipeo');
