@@ -382,6 +382,32 @@ function legajosDelPedido_(datos) {
 }
 
 /**
+ * EJECUTAR UNA VEZ A MANO desde el editor de Apps Script.
+ *
+ *   1. Arriba, en el desplegable de funciones, elegir "autorizarMails"
+ *   2. Tocar el triangulito ▶ Ejecutar
+ *   3. Google muestra "Se necesita autorización" -> Revisar permisos
+ *      -> elegir la cuenta -> "Configuracion avanzada" -> "Ir a (no seguro)"
+ *      -> Permitir
+ *
+ * Eso da de alta el permiso script.send_mail, que es el que falta cuando
+ * aparece: "No tienes permiso para llamar a MailApp.sendEmail".
+ *
+ * DESPUES hay que publicar una NUEVA VERSION para que la web /exec tambien
+ * quede con el permiso.
+ */
+function autorizarMails() {
+  var destino = CASILLAS_FIJAS[0];
+  MailApp.sendEmail(destino, 'Almacen Maria Grande - permiso de envio habilitado',
+      'Si recibis este mail, el script ya tiene permiso para enviar correos.' +
+      '\n\nCuota diaria disponible: ' + MailApp.getRemainingDailyQuota() + ' mails.');
+  var quedan = MailApp.getRemainingDailyQuota();
+  Logger.log('Permiso de envio OK. Cuota restante: ' + quedan);
+  return 'Permiso de envio habilitado. Mail de prueba a ' + destino +
+         '. Cuota restante: ' + quedan;
+}
+
+/**
  * Manda el mail y DEVUELVE el resultado (nunca lo esconde):
  *   { enviado: true|false, para: [...], error: '...' }
  * If falla, el error queda también en el registro de ejecución de Apps Script.
