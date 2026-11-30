@@ -40,6 +40,10 @@ document.addEventListener('DOMContentLoaded', function () {
         MAX_INTENTOS: 5,
         // Cantidad de ítems por pedido: sin límite (0 = ilimitado)
         MAX_ITEMS: 0,
+        // Buscador de materiales: se buscan hasta N coincidencias y se muestran
+        // las primeras. Con "0329" entran los 58 del grupo en la cuenta del aviso.
+        MAX_SUGERENCIAS_TOTAL: 400,
+        MAX_SUGERENCIAS_VISIBLES: 40,
         // Archivo opcional del repositorio con cuentas y usos (se puede editar sin tocar el código)
         CATALOGOS_ARCHIVO: 'cuentas_usos.xlsx',
         // La API de api.github.com suele estar bloqueada por el proxy de la empresa.
@@ -629,7 +633,7 @@ document.addEventListener('DOMContentLoaded', function () {
             qtyInput.focus();
         }
 
-        function renderSugerencias(lista) {
+        function renderSugerencias(lista, total) {
             resultadosActuales = lista;
             indiceActivo = -1;
             if (!lista.length) {
@@ -637,13 +641,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 suggestionsBox.style.display = 'block';
                 return;
             }
+            const cuantos = (total && total > lista.length)
+                ? '<div class="sug-pie">' + lista.length + ' de ' + total +
+                  ' materiales que coinciden · seguí escribiendo para afinar</div>'
+                : '';
             suggestionsBox.innerHTML = lista.map(function (m, i) {
                 return '<div class="sug-item" data-i="' + i + '" title="' + escaparHTML(m.descripcion) + '">' +
                     '<span class="sug-matricula">' + escaparHTML(m.matricula) + '</span>' +
                     '<span class="sug-desc">' + escaparHTML(m.descripcion) + '</span>' +
                     '<span class="sug-um">' + escaparHTML(m.um) + '</span>' +
                 '</div>';
-            }).join('');
+            }).join('') + cuantos;
             suggestionsBox.style.display = 'block';
             suggestionsBox.querySelectorAll('.sug-item').forEach(function (div) {
                 div.addEventListener('mousedown', function (ev) {
@@ -662,12 +670,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 suggestionsBox.innerHTML = '';
                 return;
             }
-            renderSugerencias(N.buscarEnIndice(MATERIALES, query, 10));
+            buscarYMostrar(query);
         });
+
+        function buscarYMostrar(consulta) {
+            // Se piden muchos resultados y se muestran los primeros: así el aviso
+            // "N de M" es real y la matrícula parcial ("0329") lista todo el grupo.
+            const todos = N.buscarEnIndice(MATERIALES, consulta, CONFIG.MAX_SUGERENCIAS_TOTAL);
+            renderSugerencias(todos.slice(0, CONFIG.MAX_SUGERENCIAS_VISIBLES), todos.length);
+        }
 
         materialInput.addEventListener('focus', function () {
             if (materialInput.value.trim().length >= 2) {
-                renderSugerencias(N.buscarEnIndice(MATERIALES, materialInput.value, 10));
+                buscarYMostrar(materialInput.value);
             }
         });
 
@@ -1445,7 +1460,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 lista.innerHTML = estado.filtrados.map(function (it, i) {
                     return '<li role="option" data-i="' + i + '"' + (i === 0 ? ' class="activa"' : '') + '>' +
                         '<span class="cod">' + escaparHTML(it.codigo) + '</span>' +
-                        '<span class="nom">' + escaparHTML(it.nombre) + '</span></li>';
+                        '<span class="nom">' + escaparHTML(it.nombre) + '</span>' +
+                        '<i class="fas fa-check ticket-check" aria-hidden="true"></i></li>';
                 }).join('') +
                 (filtrados.length > estado.filtrados.length
                     ? '<li class="mas">Mostrando ' + estado.filtrados.length + ' de ' + filtrados.length + ' · seguí escribiendo para afinar</li>'
@@ -1475,8 +1491,20 @@ document.addEventListener('DOMContentLoaded', function () {
             caja.setAttribute('aria-expanded', 'true');
             lista.classList.add('abierta');
             entrada.setAttribute('aria-expanded', 'true');
+            // Si ya hay algo elegido, se arranca con ese ítem resaltado en la lista.
+            const elegido = valorCombo(campo);
+            if (elegido && !String(entrada.value || '').trim()) entrada.value = '';
             // siempre se repinta: el usuario puede seguir escribiendo con la lista abierta
             pintar();
+            if (elegido) {
+                const pos = estado.filtrados.findIndex(function (it) { return it.codigo === elegido; });
+                if (pos >= 0) {
+                    estado.indice = pos;
+                    lista.querySelectorAll('li[data-i]').forEach(function (li) {
+                        li.classList.toggle('activa', Number(li.dataset.i) === pos);
+                    });
+                }
+            }
         }
 
         function cerrar() {
@@ -1490,13 +1518,15 @@ document.addEventListener('DOMContentLoaded', function () {
             const codigo = String(oculto.value || '');
             caja.classList.remove('existente', 'invalido');
             if (!texto && !codigo) return;
+            // Ya hay algo elegido: se respeta tal cual y se pinta la caja en verde.
             if (codigo && buscarEnPlan(estado.plan, codigo)) { caja.classList.add('existente'); return; }
-            // aceptar un código escrito a mano (sin elegir de la lista)
+            // Se acepta un código escrito a mano (sin elegir de la lista), pero sin
+            // cambiarle el texto al usuario: solo se completa el valor y el nombre.
             const directo = buscarEnPlan(estado.plan, texto);
             if (directo) {
                 oculto.value = directo.codigo;
-                entrada.value = directo.codigo + ' — ' + directo.nombre;
                 caja.classList.add('existente');
+                if (!entrada.value) entrada.value = directo.codigo + ' — ' + directo.nombre;
             }
         }
 
@@ -1504,7 +1534,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const it = estado.filtrados[i];
             if (!it) return;
             oculto.value = it.codigo;
-            entrada.value = it.texto;
+            // Queda a la vista el nombre completo: "1555111 — Energía Eléctrica…"
+            entrada.value = it.codigo + ' — ' + it.nombre;
+            entrada.title = it.codigo + ' — ' + it.nombre;
             caja.classList.add('existente');
             caja.classList.remove('invalido');
             cerrar();
@@ -1562,6 +1594,7 @@ document.addEventListener('DOMContentLoaded', function () {
         };
         estado.limpiar = function () {
             entrada.value = '';
+            entrada.title = '';
             oculto.value = '';
             caja.classList.remove('existente', 'invalido');
             cerrar();
@@ -1627,6 +1660,27 @@ document.addEventListener('DOMContentLoaded', function () {
         return directo ? directo.codigo : '';
     }
 
+    /** Nombre de un código en cualquiera de los cuatro planes. */
+    function nombreDePlan(plan, codigo) {
+        const hallado = buscarEnPlan(plan || [], codigo);
+        return hallado ? hallado.nombre : '';
+    }
+
+    /** Pinta la etiqueta que muestra el nombre de lo elegido ("Cuenta: …"). */
+    function pintarEtiquetaElegida(idEtiqueta, rotulo, codigo, obtenerNombre) {
+        const nodo = $(idEtiqueta);
+        if (!nodo) return;
+        if (!codigo) {
+            nodo.textContent = '';
+            nodo.style.display = 'none';
+            return;
+        }
+        const nombre = obtenerNombre(codigo);
+        nodo.innerHTML = '<i class="fas fa-check-circle"></i> <strong>' + escaparHTML(rotulo) + ':</strong> ' +
+            '<span class="etq-nombre">' + escaparHTML(nombre || '(sin nombre en el plan)') + '</span>';
+        nodo.style.display = 'block';
+    }
+
     /** Muestra la imputación en vivo y el estado de cada campo. */
     function actualizarImputacion() {
         const cuenta = valorCombo('cuenta');
@@ -1639,6 +1693,33 @@ document.addEventListener('DOMContentLoaded', function () {
         const valor = $('imputacionValor');
         valor.textContent = imputacion || '1-E-' + (cuenta || '…') + '-' + (centro || '…') + '-' + (ubicacion || '…') + '-' + (uso || '…') + '-' + (obra.valor || '…');
         valor.classList.toggle('incompleta', !imputacion);
+
+        // Desglose legible: cada bloque de la imputación con su nombre.
+        const desglose = $('imputacionDesglose');
+        if (desglose) {
+            const bloques = [
+                ['Cuenta', cuenta, nombreDeCuenta(cuenta)],
+                ['Centro de costo', centro, nombreDePlan(CENTROS, centro)],
+                ['Localización', ubicacion, nombreDePlan(UBICACIONES, ubicacion)],
+                ['Uso', uso, nombreDeUso(uso)],
+                ['Obra', obra.valor, '']
+            ];
+            desglose.innerHTML = bloques.map(function (b) {
+                const cargado = !!b[1];
+                return '<div class="desglose-item' + (cargado ? ' cargado' : '') + '">' +
+                    '<span class="desglose-rotulo">' + escaparHTML(b[0]) + '</span>' +
+                    '<span class="desglose-codigo">' + escaparHTML(b[1] || '—') + '</span>' +
+                    '<span class="desglose-nombre">' + escaparHTML(b[2] || (b[0] === 'Obra' ? 'código de obra' : 'sin elegir')) + '</span>' +
+                '</div>';
+            }).join('');
+        }
+
+        // Nombre de cada componente ya elegido: así el listbox no queda solo con
+        // el número y se lee qué se está imputando.
+        pintarEtiquetaElegida('cuentaEtiqueta', 'Cuenta', cuenta, nombreDeCuenta);
+        pintarEtiquetaElegida('centroEtiqueta', 'Centro', centro, function (c) { return nombreDePlan(CENTROS, c); });
+        pintarEtiquetaElegida('usoEtiqueta', 'Uso', uso, nombreDeUso);
+        pintarEtiquetaElegida('ubicacionEtiqueta', 'Localización', ubicacion, function (c) { return nombreDePlan(UBICACIONES, c); });
 
         const vCuenta = N.validarCuenta(cuenta, CUENTAS);
         const hintCuenta = $('cuentaHint');
@@ -2443,10 +2524,16 @@ document.addEventListener('DOMContentLoaded', function () {
     window.imprimirRemitoModal = function () {
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        printArea.innerHTML = $('remitoContent').outerHTML;
+        const remito = $('remitoContent').cloneNode(true);
+        remito.classList.add('remito');
+        remito.style.width = '100%';
+        remito.style.maxWidth = '100%';
+        printArea.innerHTML = '';
+        printArea.appendChild(remito);
         document.body.appendChild(printArea);
+        prepararHoja('vertical');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     // =========================================================================
@@ -2470,6 +2557,32 @@ document.addEventListener('DOMContentLoaded', function () {
         return cont;
     }
 
+    /**
+     * Para imprimir sin salirse de la hoja.
+     * Se usa una hoja A4 APAIXADA para los listados (14 columnas) y VERTICAL
+     * para el ticket y el remito. En el navegador se inyecta una regla @page
+     * temporal; al terminar se retira.
+     */
+    const PAGINA_IMPRESION = { vertical: 'A4 portrait', apaisada: 'A4 landscape' };
+    let reglaPagina = null;
+
+    function prepararHoja(orientacion) {
+        retirarHoja();
+        reglaPagina = document.createElement('style');
+        reglaPagina.id = 'reglaPaginaImpresion';
+        const tamano = PAGINA_IMPRESION[orientacion] || PAGINA_IMPRESION.vertical;
+        const margen = orientacion === 'apaisada' ? '8mm 8mm' : '12mm 10mm';
+        reglaPagina.textContent = '@page { size: ' + tamano + '; margin: ' + margen + '; }';
+        document.head.appendChild(reglaPagina);
+        document.documentElement.classList.toggle('hoja-apaisada', orientacion === 'apaisada');
+    }
+
+    function retirarHoja() {
+        if (reglaPagina && reglaPagina.parentNode) reglaPagina.parentNode.removeChild(reglaPagina);
+        reglaPagina = null;
+        document.documentElement.classList.remove('hoja-apaisada');
+    }
+
     window.imprimirPedidos = function (contenedorId, titulo) {
         const contenedor = $(contenedorId);
         const cards = contenedor ? contenedor.querySelectorAll('.pedido-card') : [];
@@ -2477,10 +2590,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        let html = '<table class="table-stock"><thead><tr>' +
-            '<th>Pedido</th><th>Fecha</th><th>Legajo</th><th>Empleado</th><th>Obra</th><th>Imputación</th>' +
-            '<th>Matrícula</th><th>Material</th><th>UM</th><th style="text-align:right;">Pedido</th>' +
-            '<th style="text-align:right;">Entregado</th><th style="text-align:right;">Pendiente</th><th>Causa</th><th>Estado</th>' +
+        // 14 columnas con table-layout:fixed y anchos declarados en el CSS de
+        // impresión: la hoja entra siempre en A4 vertical, sin cortarse.
+        let html = '<table class="table-stock cols-14"><thead><tr>' +
+            '<th>Pedido</th><th>Fecha</th><th class="mono">Leg.</th><th>Empleado</th><th>Obra</th>' +
+            '<th class="mono">Imputación</th><th class="mono">Matrícula</th><th>Material</th><th>UM</th>' +
+            '<th class="num">Pedido</th><th class="num">Entreg.</th><th class="num">Pend.</th><th>Causa</th><th>Estado</th>' +
             '</tr></thead><tbody>';
         cards.forEach(function (card) {
             const nro = card.querySelector('.id') ? card.querySelector('.id').textContent : '';
@@ -2494,18 +2609,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 const tds = tr.querySelectorAll('td');
                 if (tds.length < 8) return;
                 html += '<tr>' +
-                    '<td>' + escaparHTML(nro) + '</td>' +
+                    '<td class="mono">' + escaparHTML(nro) + '</td>' +
                     '<td>' + escaparHTML(fechaEl) + '</td>' +
-                    '<td>' + escaparHTML(quienEl.replace(/.*Leg\.\s*/, '')) + '</td>' +
+                    '<td class="mono">' + escaparHTML(quienEl.replace(/.*Leg\.\s*/, '')) + '</td>' +
                     '<td>' + escaparHTML(quienEl.replace(/\s*·\s*Leg\..*/, '')) + '</td>' +
-                    '<td>' + escaparHTML(obraEl.replace('OBRA ', '')) + '</td>' +
-                    '<td>' + escaparHTML(impresion) + '</td>' +
-                    '<td>' + escaparHTML(tds[0].textContent) + '</td>' +
+                    '<td class="mono">' + escaparHTML(obraEl.replace('OBRA ', '')) + '</td>' +
+                    '<td class="mono">' + escaparHTML(impresion) + '</td>' +
+                    '<td class="mono">' + escaparHTML(tds[0].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[1].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[2].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[3].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[4].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[5].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[3].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[4].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[5].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[7].textContent) + '</td>' +
                     '<td>' + escaparHTML(estadoEl) + '</td>' +
                 '</tr>';
@@ -2515,8 +2630,9 @@ document.addEventListener('DOMContentLoaded', function () {
         printArea.innerHTML = html;
         printArea.prepend(encabezadoImpresion(titulo || 'Pedidos', cards.length));
         document.body.appendChild(printArea);
+        prepararHoja('apaisada');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     window.exportarPedidosExcel = function () {
@@ -2542,10 +2658,15 @@ document.addEventListener('DOMContentLoaded', function () {
     window.imprimirComprobante = function () {
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        printArea.innerHTML = $('receiptContent').outerHTML;
+        const ticket = $('receiptContent').cloneNode(true);
+        ticket.style.width = '100%';
+        ticket.style.maxWidth = '100%';
+        printArea.innerHTML = '';
+        printArea.appendChild(ticket);
         document.body.appendChild(printArea);
+        prepararHoja('vertical');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     // =========================================================================

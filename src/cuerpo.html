@@ -187,6 +187,7 @@
                 <ul class="combo-lista" id="cuentaLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="cuentaHint"></span>
+            <span class="etiqueta-elegida" id="cuentaEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group">
             <label for="centroCosto">Centro de costo <span class="required"></span></label>
@@ -199,6 +200,7 @@
                 <ul class="combo-lista" id="centroCostoLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="centroCostoHint"><i class="fas fa-circle-info"></i> Lo indica el sector solicitante.</span>
+            <span class="etiqueta-elegida" id="centroEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group ancho-completo">
             <label for="usoCodigo">Uso <span class="required"></span></label>
@@ -211,6 +213,7 @@
                 <ul class="combo-lista" id="usoCodigoLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="usoHint"></span>
+            <span class="etiqueta-elegida" id="usoEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group ancho-completo">
             <label for="ubicacion">Localización <span class="requerido">*</span></label>
@@ -223,12 +226,14 @@
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Localización geográfica: forma parte de la imputación.</span>
+            <span class="etiqueta-elegida" id="ubicacionEtiqueta" style="display:none;"></span>
         </div>
     </div>
 
     <div class="imputacion-box" id="imputacionBox">
         <div class="imputacion-titulo"><i class="fas fa-link"></i> Imputación</div>
         <div class="imputacion-valor" id="imputacionValor">1-E-…</div>
+        <div class="imputacion-desglose" id="imputacionDesglose"></div>
         <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)</strong></div>
     </div>
 

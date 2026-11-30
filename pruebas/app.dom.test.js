@@ -93,6 +93,32 @@ setTimeout(() => {
     ok(fila.querySelector('.unit-input').value === 'Litro', 'al elegir se completa la unidad de medida');
     ok(fila.querySelector('.material-input').value === 'Aceite para transformador', 'el nombre queda canónico');
 
+    grupo('Búsqueda por matrícula parcial (0329...)');
+    const inputMat = $('itemsContainer').querySelector('.material-input');
+    escribir(inputMat, '0329');
+    const boxMat = $('itemsContainer').querySelector('.suggestions-box');
+    const sugsMat = boxMat.querySelectorAll('.sug-item');
+    ok(sugsMat.length >= 20, 'con "0329" aparece todo el grupo de materiales (' + sugsMat.length + ')');
+    ok(Array.prototype.every.call(sugsMat, function (n) {
+        return n.querySelector('.sug-matricula').textContent.indexOf('0329') >= 0;
+    }), 'todas las sugerencias contienen 0329');
+    ok(/de \d+ materiales/.test(boxMat.querySelector('.sug-pie') ? boxMat.querySelector('.sug-pie').textContent : ''),
+       'la lista avisa cuántos materiales coinciden en total');
+    // "329" sin el cero del comienzo también encuentra el grupo
+    escribir(inputMat, '329');
+    const conCeros = Array.prototype.filter.call(
+        $('itemsContainer').querySelectorAll('.sug-item'),
+        function (n) { return n.querySelector('.sug-matricula').textContent.indexOf('0329') === 0; });
+    ok(conCeros.length >= 20, 'escribiendo "329" también aparecen los que arrancan con 0329 (' + conCeros.length + ')');
+
+    // Escribir en el buscador descarta la selección anterior: se vuelve a elegir
+    // el material para que el resto de las pruebas siga con la fila cargada.
+    escribir(inputMat, 'aceite para trans');
+    $('itemsContainer').querySelector('.suggestions-box .sug-item')
+        .dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+    ok($('itemsContainer').querySelector('.material-matricula').value === '01511306473',
+       'después de buscar por prefijo se puede volver a elegir un material');
+
     grupo('Código de Obra');
     escribir($('codigoObra'), 'ab-12cd34x');
     ok($('codigoObra').value === 'AB12CD34', 'el código se normaliza a 8 alfanuméricos en mayúscula');
@@ -128,6 +154,13 @@ setTimeout(() => {
             setTimeout(() => {
                 ok(/Cuenta/i.test($('toast').textContent), 'sin cuenta no deja enviar: "' + $('toast').textContent + '"');
 
+                grupo('Imputación con nombre en el listbox');
+                // La etiqueta debajo de cada combo muestra el nombre de lo elegido
+                ok($('cuentaEtiqueta') && $('centroEtiqueta') && $('usoEtiqueta') && $('ubicacionEtiqueta'),
+                   'cada imputación tiene su etiqueta de nombre');
+                ok($('imputacionDesglose'), 'el recuadro de imputación tiene desglose por bloque');
+
+
                 grupo('Imputación (cuenta + centro de costo + uso desde los planes)');
                 // se escribe en los buscadores y se elige de la lista
                 escribir($('cuenta'), '5120100');
@@ -153,6 +186,17 @@ setTimeout(() => {
                 ok(!!liUbic, 'el buscador de localizaciones encuentra 3320');
                 liUbic.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
                 ok($('ubicacionValor').value === '3320', 'la localización elegida queda en el valor oculto');
+                ok(/—/.test($('cuenta').value) && $('cuenta').value.length > 12,
+                   'el campo de cuenta queda con "código — nombre": ' + $('cuenta').value.slice(0, 45));
+                ok(/MATERIALES/i.test($('cuentaEtiqueta').textContent.toUpperCase()),
+                   'la etiqueta de cuenta muestra el nombre del plan: ' + $('cuentaEtiqueta').textContent.trim());
+                ok(/ALMACEN/i.test($('centroEtiqueta').textContent.toUpperCase()),
+                   'la etiqueta del centro de costo muestra el nombre: ' + $('centroEtiqueta').textContent.trim());
+                ok($('ubicacionEtiqueta').textContent.length > 10,
+                   'la etiqueta de localización muestra a qué corresponde: ' + $('ubicacionEtiqueta').textContent.trim().slice(0,40));
+                ok(/Cuenta/.test($('imputacionDesglose').textContent) &&
+                   /Localización/.test($('imputacionDesglose').textContent),
+                   'el desglose de la imputación lista cada bloque con su nombre');
 
                 ok($('imputacionValor').textContent === '1-E-5120100-0253-3320-3401-OBRA2026',
                    'la imputación se arma en pantalla (5 bloques): ' + $('imputacionValor').textContent);

@@ -411,16 +411,119 @@ function autorizarMails() {
          '. Cuota restante: ' + quedan;
 }
 
+
+/* =========================================================================
+   TABLA HTML PARA LOS MAILS
+   -------------------------------------------------------------------------
+   La tabla va incrustada en el cuerpo del mail con estilos en línea (los
+   clientes de correo ignoran las hojas de estilo). En la primera columna va
+   la matrícula sola, así el almacenista puede seleccionar la columna entera
+   y copiarla a Excel.
+   ========================================================================= */
+
+/** Escapa los caracteres que romperían el HTML del mail. */
+function html_(v) {
+  return String(v === undefined || v === null ? '' : v)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Arma la tabla de materiales.
+ * columnas: [{titulo, clave, tipo: 'texto'|'mono'|'num', ancho}]
+ * filas:    lista de objetos con los datos de cada ítem
+ */
+function tablaHtml_(columnas, filas, totales) {
+  var borde = 'border:1px solid #b9cbc4;';
+  var celdaBase = 'padding:5px 7px;' + borde + 'font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#1b2b28;vertical-align:middle;';
+  var cab = columnas.map(function (c) {
+    return '<th style="' + celdaBase +
+      'background:#14453d;color:#ffffff;font-size:11px;font-weight:bold;text-align:left;' +
+      'text-transform:uppercase;letter-spacing:0.03em;' +
+      (c.ancho ? 'width:' + c.ancho + ';' : '') + '">' + html_(c.titulo) + '</th>';
+  }).join('');
+
+  var cuerpo = filas.map(function (fila, i) {
+    var celdas = columnas.map(function (c) {
+      var valor = fila[c.clave];
+      var estilo = celdaBase;
+      if (i % 2) estilo += 'background:#f4f8f6;';
+      if (c.tipo === 'mono') {
+        estilo += 'font-family:Consolas,\'Courier New\',monospace;font-weight:bold;color:#14453d;white-space:nowrap;';
+      } else if (c.tipo === 'num') {
+        estilo += 'text-align:right;white-space:nowrap;';
+      }
+      return '<td style="' + estilo + '">' + html_(valor === undefined ? '' : valor) + '</td>';
+    }).join('');
+    return '<tr>' + celdas + '</tr>';
+  }).join('');
+
+  var pie = '';
+  if (totales) {
+    pie = '<tr>' + columnas.map(function (c, j) {
+      var estilo = celdaBase + 'background:#e2eae6;font-weight:bold;';
+      if (c.tipo === 'num') estilo += 'text-align:right;';
+      return '<td style="' + estilo + '">' + html_(j === 0 ? totales[0] || '' : (totales[j] || '')) + '</td>';
+    }).join('') + '</tr>';
+  }
+
+  return '<table cellspacing="0" cellpadding="0" border="0" style="border-collapse:collapse;width:100%;' +
+         'max-width:880px;margin:6px 0 14px 0;">' +
+         '<thead><tr>' + cab + '</tr></thead><tbody>' + cuerpo + pie + '</tbody></table>';
+}
+
+/** Envoltorio del mail: encabezado petróleo + contenido + pie. */
+function mailHtml_(titulo, subtitulo, bloqueDatos, tabla, pieTexto) {
+  return '<div style="margin:0;padding:0;background:#eef2f0;">' +
+    '<div style="max-width:900px;margin:0 auto;padding:18px 16px;background:#ffffff;">' +
+      '<div style="border-bottom:3px solid #14453d;padding-bottom:10px;margin-bottom:14px;">' +
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:10px;letter-spacing:0.12em;' +
+          'text-transform:uppercase;color:#b8621b;font-weight:bold;">ENERSA · Almacén María Grande</div>' +
+        '<h1 style="font-family:Arial,Helvetica,sans-serif;font-size:19px;color:#14453d;margin:4px 0 2px 0;">' +
+          html_(titulo) + '</h1>' +
+        '<div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#5f7370;">' +
+          html_(subtitulo) + '</div>' +
+      '</div>' +
+      bloqueDatos +
+      tabla +
+      '<div style="font-family:Arial,Helvetica,sans-serif;font-size:11px;color:#5f7370;' +
+        'border-top:1px solid #d3ded9;padding-top:8px;margin-top:6px;">' + pieTexto + '</div>' +
+    '</div></div>';
+}
+
+/** Filas "Rótulo | Valor" para el encabezado del mail. */
+function datosHtml_(pares) {
+  var filas = pares.map(function (p) {
+    return '<tr>' +
+      '<td style="padding:2px 10px 2px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;' +
+        'color:#5f7370;white-space:nowrap;vertical-align:top;">' + html_(p[0]) + '</td>' +
+      '<td style="padding:2px 0;font-family:Arial,Helvetica,sans-serif;font-size:12px;' +
+        'color:#1b2b28;font-weight:bold;vertical-align:top;">' + html_(p[1]) + '</td>' +
+    '</tr>';
+  }).join('');
+  return '<table cellspacing="0" cellpadding="0" border="0" style="margin:0 0 12px 0;">' +
+         '<tbody>' + filas + '</tbody></table>';
+}
+
+/* =========================================================================
+   MATERIALES DEL PEDIDO
+   ========================================================================= */
+
 /**
  * Manda el mail y DEVUELVE el resultado (nunca lo esconde):
  *   { enviado: true|false, para: [...], error: '...' }
  * If falla, el error queda también en el registro de ejecución de Apps Script.
  */
-function enviarMail_(asunto, cuerpo, destinatarios, respuestaA) {
+function enviarMail_(asunto, cuerpo, destinatarios, respuestaA, htmlBody) {
   var para = destinatarios || CASILLAS_FIJAS.slice();
   if (!para.length) return { enviado: false, para: [], error: 'sin_destinatarios' };
   var opciones = { name: NOMBRE_ALMACEN };
   if (respuestaA) opciones.replyTo = respuestaA;
+  // Si viene HTML se manda multipart: el cliente de correo muestra la tabla y
+  // el texto plano queda como respaldo.
+  if (htmlBody) opciones.htmlBody = htmlBody;
   try {
     MailApp.sendEmail(para.join(','), asunto, cuerpo, opciones);
     return { enviado: true, para: para, error: '' };
@@ -433,14 +536,25 @@ function enviarMail_(asunto, cuerpo, destinatarios, respuestaA) {
 function enviarMailPedido_(datos) {
   var items = datos.items || [];
   var total = 0;
-  var lineas = items.map(function (it, i) {
+  var filas = items.map(function (it, i) {
     total += Number(it.cantidad) || 0;
-    return prefijo_(i + 1) + it.matricula + ' · ' + (it.descripcion || '') + ' · ' + (it.um || '') +
-           ' · pedido ' + cantidadTexto_(it.cantidad);
-  }).join('\n');
+    return {
+      n: i + 1,
+      matricula: it.matricula,
+      descripcion: it.descripcion || '',
+      um: it.um || '',
+      cantidad: cantidadTexto_(it.cantidad)
+    };
+  });
 
   var imputacion = datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
-  var cuerpo =
+
+  /* ---- Texto plano (respaldo para clientes que no muestran HTML) ---- */
+  var lineasTexto = items.map(function (it, i) {
+    return prefijo_(i + 1) + it.matricula + '\t' + (it.descripcion || '') + '\t' + (it.um || '') +
+           '\t' + cantidadTexto_(it.cantidad);
+  }).join('\n');
+  var cuerpoTexto =
     'PEDIDO DE MATERIALES ' + (datos.nro_pedido || '') + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
     'Solicitante  : ' + (datos.usuario || '') + ' (Leg. ' + norm_(datos.legajo) + ')\n' +
@@ -451,12 +565,40 @@ function enviarMailPedido_(datos) {
     'Uso          : ' + (datos.uso || '') + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : '') + '\n' +
     'Imputación   : ' + imputacion + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n' +
-    repetir_('-', 62) + '\n' + lineas + '\n' + repetir_('-', 62) + '\n' +
+    repetir_('-', 62) + '\n' +
+    'N°\tMATRÍCULA\tDESCRIPCIÓN\tUM\tCANTIDAD\n' + lineasTexto + '\n' + repetir_('-', 62) + '\n' +
     'Total: ' + items.length + ' ítem(s) · ' + cantidadTexto_(total) + '\n' +
     'Pendiente de despacho por el encargado de suministro.\n';
 
+  /* ---- Versión HTML: tabla tipo planilla, matrícula en columna propia ---- */
+  var columnas = [
+    { titulo: 'N°', clave: 'n', tipo: 'num', ancho: '34px' },
+    { titulo: 'Matrícula', clave: 'matricula', tipo: 'mono', ancho: '118px' },
+    { titulo: 'Descripción', clave: 'descripcion' },
+    { titulo: 'UM', clave: 'um', ancho: '76px' },
+    { titulo: 'Cantidad', clave: 'cantidad', tipo: 'num', ancho: '76px' }
+  ];
+  var datosCab = datosHtml_([
+    ['Pedido', datos.nro_pedido || ''],
+    ['Solicitante', (datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo)],
+    ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
+    ['Obra', norm_(datos.obra).slice(0, 8)],
+    ['Cuenta', (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : '')],
+    ['Centro de costo', datos.centro_costo || ''],
+    ['Localización', datos.ubicacion || ''],
+    ['Uso', (datos.uso || '') + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : '')],
+    ['Imputación', imputacion],
+    ['Observaciones', datos.observaciones || '—']
+  ]);
+  var tabla = tablaHtml_(columnas, filas,
+    ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(total)]);
+  var pie = 'Pedido pendiente de despacho por el encargado de suministro (Leg. 11123).<br>' +
+            'Las matrículas están en columna propia: se pueden seleccionar y copiar a Excel.';
+  var html = mailHtml_('Nuevo pedido de materiales',
+    (datos.usuario || '') + ' · ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
+
   return enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
-              norm_(datos.obra).slice(0, 8), cuerpo, destinatarios_(legajosDelPedido_(datos)));
+              norm_(datos.obra).slice(0, 8), cuerpoTexto, destinatarios_(legajosDelPedido_(datos)), '', html);
 }
 
 function enviarMailEntrega_(datos) {
@@ -464,21 +606,36 @@ function enviarMailEntrega_(datos) {
   var entregado = 0;
   var pedido = 0;
   var pendiente = 0;
-  var lineas = items.map(function (it, i) {
+  var filas = items.map(function (it, i) {
     var cant = Number(String(it.cantidad || 0).replace(',', '.')) || 0;
     var ped = Number(String(it.pedido || cant).replace(',', '.')) || cant;
     var pend = Math.max(0, ped - cant);
     entregado += cant;
     pedido += ped;
     pendiente += pend;
-    var fila = prefijo_(i + 1) + it.matricula + ' · ' + (it.descripcion || '') + ' · ' + (it.um || '') +
-               ' · pedido ' + cantidadTexto_(ped) + ' · entregado ' + cantidadTexto_(cant) +
-               ' · pendiente ' + cantidadTexto_(pend);
-    if (pend > 0 && it.causa) fila += ' · causa: ' + it.causa;
+    return {
+      n: i + 1,
+      matricula: it.matricula,
+      descripcion: it.descripcion || '',
+      um: it.um || '',
+      pedido: cantidadTexto_(ped),
+      entregado: cantidadTexto_(cant),
+      pendiente: cantidadTexto_(pend),
+      causa: (pend > 0 ? (it.causa || '') : '')
+    };
+  });
+
+  var lineasTexto = items.map(function (it, i) {
+    var cant = Number(String(it.cantidad || 0).replace(',', '.')) || 0;
+    var ped = Number(String(it.pedido || cant).replace(',', '.')) || cant;
+    var pend = Math.max(0, ped - cant);
+    var fila = prefijo_(i + 1) + it.matricula + '\t' + (it.descripcion || '') + '\t' + (it.um || '') +
+               '\t' + cantidadTexto_(ped) + '\t' + cantidadTexto_(cant) + '\t' + cantidadTexto_(pend);
+    if (pend > 0 && it.causa) fila += '\t' + it.causa;
     return fila;
   }).join('\n');
 
-  var cuerpo =
+  var cuerpoTexto =
     'ENTREGA DE MATERIALES · PEDIDO ' + (datos.nro_pedido || '') + ' · REMITO ' + numeroRemito_(datos.nro_pedido) + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
     'Solicitante  : ' + (datos.usuario_pedido || '') + '\n' +
@@ -487,22 +644,90 @@ function enviarMailEntrega_(datos) {
     'Despachó     : ' + (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones del despacho: ' + (datos.observaciones || '') + '\n' +
-    repetir_('-', 62) + '\n' + lineas + '\n' + repetir_('-', 62) + '\n' +
+    repetir_('-', 62) + '\n' +
+    'N°\tMATRÍCULA\tDESCRIPCIÓN\tUM\tPEDIDO\tENTREGADO\tPENDIENTE\tCAUSA\n' + lineasTexto + '\n' + repetir_('-', 62) + '\n' +
     'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
     ' · Pendiente ' + cantidadTexto_(pendiente) + '\n';
 
+  var columnas = [
+    { titulo: 'N°', clave: 'n', tipo: 'num', ancho: '32px' },
+    { titulo: 'Matrícula', clave: 'matricula', tipo: 'mono', ancho: '112px' },
+    { titulo: 'Descripción', clave: 'descripcion' },
+    { titulo: 'UM', clave: 'um', ancho: '66px' },
+    { titulo: 'Pedido', clave: 'pedido', tipo: 'num', ancho: '60px' },
+    { titulo: 'Entregado', clave: 'entregado', tipo: 'num', ancho: '68px' },
+    { titulo: 'Pendiente', clave: 'pendiente', tipo: 'num', ancho: '68px' },
+    { titulo: 'Causa', clave: 'causa' }
+  ];
+  var datosCab = datosHtml_([
+    ['Remito', numeroRemito_(datos.nro_pedido)],
+    ['Pedido', datos.nro_pedido || ''],
+    ['Solicitante', datos.usuario_pedido || ''],
+    ['Despachó', (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo)],
+    ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
+    ['Obra', norm_(datos.obra || '').slice(0, 8)],
+    ['Imputación', datos.imputacion || ''],
+    ['Observaciones', datos.observaciones || '—']
+  ]);
+  var tabla = tablaHtml_(columnas, filas,
+    ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(pedido), cantidadTexto_(entregado), cantidadTexto_(pendiente), '']);
+  var pie = 'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
+            ' · Pendiente ' + cantidadTexto_(pendiente) + '.<br>' +
+            'Las matrículas están en columna propia: se pueden seleccionar y copiar a Excel.';
+  var html = mailHtml_('Entrega de materiales', 'Remito ' + numeroRemito_(datos.nro_pedido) +
+    ' · Pedido ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
+
   return enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
-              cuerpo, destinatarios_(legajosDelPedido_(datos)));
+              cuerpoTexto, destinatarios_(legajosDelPedido_(datos)), '', html);
 }
 
 function enviarMailAnulacion_(datos) {
-  var cuerpo =
+  var items = datos.items || [];
+  var cuerpoTexto =
     'PEDIDO ANULADO ' + (datos.nro_pedido || '') + '\n' + NOMBRE_ALMACEN + '\n' +
     repetir_('-', 62) + '\n' +
     'Anulado por  : Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n';
-  return enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo, destinatarios_(legajosDelPedido_(datos)));
+  if (items.length) {
+    cuerpoTexto += repetir_('-', 62) + '\n' +
+      'N°\tMATRÍCULA\tDESCRIPCIÓN\tUM\tCANTIDAD\n' +
+      items.map(function (it, i) {
+        return prefijo_(i + 1) + it.matricula + '\t' + (it.descripcion || '') + '\t' +
+               (it.um || '') + '\t' + cantidadTexto_(it.cantidad);
+      }).join('\n') + '\n';
+  }
+
+  var html = '';
+  if (items.length) {
+    var filas = items.map(function (it, i) {
+      return {
+        n: i + 1,
+        matricula: it.matricula,
+        descripcion: it.descripcion || '',
+        um: it.um || '',
+        cantidad: cantidadTexto_(it.cantidad)
+      };
+    });
+    var columnas = [
+      { titulo: 'N°', clave: 'n', tipo: 'num', ancho: '34px' },
+      { titulo: 'Matrícula', clave: 'matricula', tipo: 'mono', ancho: '118px' },
+      { titulo: 'Descripción', clave: 'descripcion' },
+      { titulo: 'UM', clave: 'um', ancho: '76px' },
+      { titulo: 'Cantidad', clave: 'cantidad', tipo: 'num', ancho: '76px' }
+    ];
+    var datosCab = datosHtml_([
+      ['Pedido', datos.nro_pedido || ''],
+      ['Anulado por', 'Leg. ' + norm_(datos.legajo)],
+      ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
+      ['Observaciones', datos.observaciones || '—']
+    ]);
+    html = mailHtml_('Pedido anulado', datos.nro_pedido || '', datosCab,
+      tablaHtml_(columnas, filas), 'El pedido quedó sin efecto en el almacén.');
+  }
+
+  return enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpoTexto,
+              destinatarios_(legajosDelPedido_(datos)), '', html);
 }
 
 function numeroRemito_(nro) {
@@ -621,14 +846,15 @@ function guardarRespaldo_(datos) {
     if (hd.getLastRow() === 0) {
       hd.appendRow(['N° PEDIDO', 'FECHA', 'LEGAJO', 'CÓDIGO DE OBRA', 'MATRÍCULA',
                     'DESCRIPCIÓN', 'UM', 'CANTIDAD', 'CANTIDAD ENTREGADA', 'PENDIENTE',
-                    'CAUSA', 'ESTADO']);
+                    'CAUSA', 'ESTADO', 'IMPUTACIÓN']);
     }
     (datos.items || []).forEach(function (it) {
       var cant = Number(it.cantidad) || 0;
       hd.appendRow([
         datos.nro_pedido || '', datos.fecha || new Date().toString(), norm_(datos.legajo),
         norm_(datos.obra).slice(0, 8), it.matricula || '', it.descripcion || '',
-        it.um || '', cant, 0, cant, '', 'PENDIENTE'
+        it.um || '', cant, 0, cant, '', 'PENDIENTE',
+        datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra)
       ]);
     });
   } catch (err) {

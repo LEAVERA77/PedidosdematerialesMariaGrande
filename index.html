@@ -4,45 +4,62 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén ENERSA María Grande">
-    <meta name="theme-color" content="#0f172a">
+    <meta name="theme-color" content="#14453d">
     <title>ENERSA · Pedido de Materiales · Almacén María Grande</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230f172a'/%3E%3Cpath d='M30 26h40v10H30zm0 19h40v10H30zm0 19h28v10H30z' fill='%2393c5fd'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%2314453d'/%3E%3Cpath d='M30 26h40v10H30zm0 19h40v10H30zm0 19h28v10H30z' fill='%23eef2f0'/%3E%3C/svg%3E">
     <!-- Librerías por CDN (el HTML descargado las necesita; en la vista previa
          embebida de Arena no cargan, pero la app tiene respaldo local). -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
     <style>
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
         :root {
-            --bg-color: #f8fafc;
+            /* Paleta "petróleo y cobre": verde azulado profundo + ámbar tostado.
+               Deliberadamente lejos del azul/violeta de las plantillas anteriores. */
+            --bg-color: #eef2f0;
+            --bg-tinte: #e2eae6;
             --surface-color: #ffffff;
-            --text-main: #1e293b;
-            --text-muted: #64748b;
-            --border-color: #e2e8f0;
-            --primary-color: #0f172a;
-            --primary-hover: #1e293b;
-            --accent-color: #3b82f6;
-            --success-color: #10b981;
-            --warning-color: #f59e0b;
-            --danger-color: #ef4444;
-            --radius-sm: 8px;
-            --radius-md: 12px;
-            --radius-lg: 20px;
-            --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
-            --shadow-md: 0 4px 6px -1px rgba(0,0,0,0.05), 0 2px 4px -1px rgba(0,0,0,0.03);
-            --shadow-lg: 0 10px 15px -3px rgba(0,0,0,0.05), 0 4px 6px -2px rgba(0,0,0,0.025);
-            --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            --surface-alt: #f6f8f7;
+            --text-main: #1b2b28;
+            --text-muted: #5f7370;
+            --border-color: #d3ded9;
+            --border-fuerte: #b9cbc4;
+            --primary-color: #14453d;
+            --primary-hover: #0d322c;
+            --accent-color: #b8621b;
+            --accent-suave: #fdf1e4;
+            --acento-borde: #eecfa9;
+            --success-color: #2f7d5e;
+            --success-suave: #e8f4ee;
+            --success-borde: #bfe0d1;
+            --warning-color: #b8850b;
+            --warning-suave: #fdf6e3;
+            --warning-borde: #eddfb0;
+            --danger-color: #b3372c;
+            --danger-suave: #fbeeec;
+            --danger-borde: #f1c9c4;
+            --radius-sm: 6px;
+            --radius-md: 10px;
+            --radius-lg: 16px;
+            --shadow-sm: 0 1px 2px rgba(20, 69, 61, 0.06);
+            --shadow-md: 0 2px 8px rgba(20, 69, 61, 0.08);
+            --shadow-lg: 0 10px 28px -12px rgba(20, 69, 61, 0.22);
+            --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+            --fuente: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
         }
 
         * { box-sizing: border-box; margin: 0; padding: 0; }
 
         body {
-            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            font-family: var(--fuente);
             background-color: var(--bg-color);
+            background-image:
+                radial-gradient(circle at 0% 0%, rgba(20, 69, 61, 0.07), transparent 45%),
+                radial-gradient(circle at 100% 0%, rgba(184, 98, 27, 0.06), transparent 40%);
+            background-attachment: fixed;
             padding: 2rem 1.5rem;
             color: var(--text-main);
             line-height: 1.5;
+            min-height: 100vh;
         }
 
         .container {
@@ -53,6 +70,7 @@
             box-shadow: var(--shadow-lg);
             padding: 2.5rem;
             border: 1px solid var(--border-color);
+            border-top: 4px solid var(--primary-color);
         }
 
         h1 {
@@ -62,7 +80,7 @@
             align-items: center;
             gap: 0.75rem;
             color: var(--primary-color);
-            letter-spacing: -0.02em;
+            letter-spacing: -0.01em;
         }
         h1 i { color: var(--accent-color); font-size: 1.25rem; }
 
@@ -85,9 +103,9 @@
         input:focus, select:focus, textarea:focus {
             outline: none;
             border-color: var(--accent-color);
-            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+            box-shadow: 0 0 0 3px rgba(184, 98, 27, 0.14);
         }
-        input[readonly] { background-color: #f1f5f9; color: var(--text-muted); cursor: not-allowed; }
+        input[readonly] { background-color: var(--bg-tinte); color: var(--text-muted); cursor: not-allowed; }
 
         /* ---- Código de Obra ---- */
         #codigoObra {
@@ -102,7 +120,7 @@
         #codigoObra.valido { border-color: var(--success-color); }
         #codigoObra.invalido { border-color: var(--danger-color); }
         .obra-hint { font-size: 0.74rem; color: var(--text-muted); display: flex; align-items: center; gap: 0.4rem; min-height: 1.1em; }
-        .obra-hint.ok { color: #047857; }
+        .obra-hint.ok { color: var(--success-color); }
         .obra-hint.error { color: var(--danger-color); }
 
         .items-section {
@@ -142,7 +160,7 @@
         .action-col { display: flex; align-items: center; justify-content: center; }
 
         .btn-icon {
-            background: #fee2e2;
+            background: var(--danger-suave);
             border: none;
             border-radius: var(--radius-sm);
             width: 36px;
@@ -151,7 +169,7 @@
             cursor: pointer;
             transition: all 0.2s;
         }
-        .btn-icon:hover { background: #fecaca; }
+        .btn-icon:hover { background: var(--danger-borde); }
         .btn-icon:disabled { opacity: 0.5; cursor: not-allowed; }
 
         /* ---- Sugerencias del buscador ---- */
@@ -185,10 +203,10 @@
             font-family: var(--mono);
             font-size: 0.72rem;
             font-weight: 600;
-            color: #3730a3;
-            background: #eef2ff;
-            border: 1px solid #c7d2fe;
-            border-radius: 6px;
+            color: var(--primary-color);
+            background: var(--bg-tinte);
+            border: 1px solid var(--border-fuerte);
+            border-radius: var(--radius-sm);
             padding: 0.15rem 0.4rem;
             white-space: nowrap;
         }
@@ -196,42 +214,80 @@
         .sug-desc small { display: block; color: var(--text-muted); font-size: 0.72rem; }
         .sug-um {
             font-size: 0.72rem;
-            color: #047857;
-            background: #ecfdf5;
-            border: 1px solid #a7f3d0;
+            color: var(--accent-color);
+            background: var(--accent-suave);
+            border: 1px solid var(--acento-borde);
             border-radius: 999px;
             padding: 0.12rem 0.5rem;
             white-space: nowrap;
         }
         .sug-vacio { padding: 0.9rem 1rem; font-size: 0.85rem; color: var(--text-muted); }
+        .sug-pie {
+            position: sticky; bottom: 0; padding: 0.5rem 0.8rem; font-size: 0.74rem;
+            color: var(--text-muted); background: var(--surface-alt);
+            border-top: 1px solid var(--border-color); text-align: center;
+        }
+        .sug-item .sug-matricula { letter-spacing: 0.02em; }
 
-        .item-row.seleccionado { border-color: #a7f3d0; background: #f0fdf4; }
-        .item-row.seleccionado .unit-input { background: #ecfdf5; color: #047857; font-weight: 600; }
+        .item-row.seleccionado { border-color: var(--success-borde); background: var(--success-suave); }
+        .item-row.seleccionado .unit-input { background: #f2faf6; color: var(--success-color); font-weight: 600; }
         .matricula-linea { display: flex; align-items: center; gap: 0.35rem; flex-wrap: wrap; margin-top: 0.35rem; min-height: 0; }
         .matricula-linea:empty { display: none; }
-        .matricula-linea .chip.um { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+        .matricula-linea .chip.um { color: var(--accent-color); background: var(--accent-suave); border-color: var(--acento-borde); }
 
         /* ---- Imputación contable ---- */
         .imputacion-box {
-            border: 1px dashed #c7d2fe; background: #eef2ff; border-radius: var(--radius-md);
+            border: 1px dashed var(--border-fuerte); background: var(--bg-tinte); border-radius: var(--radius-md);
             padding: 0.7rem 0.9rem; margin: -0.25rem 0 0;
         }
-        .imputacion-titulo { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: #4338ca; font-weight: 700; display: flex; align-items: center; gap: 0.4rem; }
-        .imputacion-valor { font-family: var(--mono); font-size: 1rem; font-weight: 700; color: #3730a3; margin-top: 0.25rem; overflow-wrap: anywhere; }
-        .imputacion-valor.incompleta { color: #94a3b8; font-weight: 500; }
-        .imputacion-formato { font-size: 0.7rem; color: #6366f1; margin-top: 0.2rem; }
+        .imputacion-titulo { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--primary-color); font-weight: 700; display: flex; align-items: center; gap: 0.4rem; }
+        .imputacion-valor { font-family: var(--mono); font-size: 1rem; font-weight: 700; color: var(--primary-color); margin-top: 0.25rem; overflow-wrap: anywhere; }
+        .imputacion-valor.incompleta { color: var(--border-fuerte); font-weight: 500; }
+        .imputacion-formato { font-size: 0.7rem; color: var(--text-muted); margin-top: 0.35rem; }
+        .imputacion-desglose { display: grid; gap: 2px; margin-top: 0.5rem; }
+        .desglose-item {
+            display: grid; grid-template-columns: 7.5rem minmax(0, 5.5rem) minmax(0, 1fr);
+            gap: 0.5rem; align-items: baseline;
+            font-size: 0.74rem; padding: 0.2rem 0.35rem; border-radius: var(--radius-sm);
+            background: rgba(255, 255, 255, 0.65);
+        }
+        .desglose-item.cargado { background: rgba(255, 255, 255, 0.92); }
+        .desglose-rotulo { color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.64rem; font-weight: 700; }
+        .desglose-codigo { font-family: var(--mono); font-weight: 700; color: var(--accent-color); }
+        .desglose-nombre { color: var(--text-main); overflow-wrap: anywhere; }
+        .desglose-item:not(.cargado) .desglose-codigo { color: var(--text-muted); font-weight: 400; }
+        .desglose-item:not(.cargado) .desglose-nombre { color: var(--text-muted); font-style: italic; }
+
+        /* Etiqueta con el nombre de lo elegido en cada listbox */
+        .etiqueta-elegida {
+            display: block; font-size: 0.78rem; line-height: 1.35;
+            background: var(--success-suave); border: 1px solid var(--success-borde);
+            border-radius: var(--radius-sm); padding: 0.35rem 0.55rem; color: var(--text-main);
+        }
+        .etiqueta-elegida i { color: var(--success-color); margin-right: 0.3rem; }
+        .etiqueta-elegida strong { color: var(--text-muted); font-weight: 600; font-size: 0.72rem;
+            text-transform: uppercase; letter-spacing: 0.03em; margin-right: 0.2rem; }
+        .etiqueta-elegida .etq-nombre { font-weight: 600; }
+
+        /* Lista desplegable de los combos: código a la izquierda, nombre a la derecha */
+        .combo-lista li { display: grid; grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr) auto;
+            gap: 0.5rem; align-items: baseline; }
+        .combo-lista li .nom { overflow-wrap: anywhere; }
+        .combo-lista li .ticket-check { opacity: 0; color: var(--success-color); font-size: 0.8rem; }
+        .combo-lista li.activa .ticket-check, .combo-lista li.elegida .ticket-check { opacity: 1; }
+        .combo.existente input[type="text"] { border-color: var(--success-color); background: var(--success-suave); font-weight: 500; }
         .imputacion-formato strong { font-weight: 700; }
 
         /* ---- Despacho (entrega por línea) ---- */
         .despacho-card { border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-bottom: 1rem; background: var(--surface-color); overflow: hidden; }
-        .despacho-card.entregado { border-color: #a7f3d0; }
-        .despacho-card.anulado { border-color: #fecaca; opacity: 0.8; }
+        .despacho-card.entregado { border-color: var(--success-borde); }
+        .despacho-card.anulado { border-color: var(--danger-borde); opacity: 0.8; }
         .despacho-cabecera { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; align-items: center; padding: 0.85rem 1rem 0.4rem; font-size: 0.88rem; }
-        .despacho-cabecera .id { font-family: var(--mono); font-weight: 700; color: #3730a3; }
+        .despacho-cabecera .id { font-family: var(--mono); font-weight: 700; color: var(--primary-color); }
         .despacho-cabecera .fecha { color: var(--text-muted); font-size: 0.78rem; }
         .despacho-meta { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.3rem 1rem; padding: 0.25rem 1rem 0.7rem; font-size: 0.78rem; color: var(--text-muted); }
         .despacho-meta strong { color: var(--text-main); font-weight: 600; }
-        .despacho-meta .imp { font-family: var(--mono); color: #3730a3; font-weight: 600; overflow-wrap: anywhere; }
+        .despacho-meta .imp { font-family: var(--mono); color: var(--primary-color); font-weight: 600; overflow-wrap: anywhere; }
         .despacho-tabla { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
         .despacho-tabla th { background: var(--bg-color); color: var(--text-muted); font-weight: 500; text-transform: uppercase; font-size: 0.68rem; letter-spacing: 0.04em; padding: 0.5rem 0.6rem; text-align: left; }
         .despacho-tabla td { border-top: 1px solid var(--border-color); padding: 0.45rem 0.6rem; vertical-align: middle; }
@@ -240,9 +296,9 @@
         .despacho-tabla .cant-input input, .despacho-tabla .causa-input input { padding: 0.4rem 0.5rem; font-size: 0.84rem; }
         .despacho-tabla .restaante { font-size: 0.78rem; color: var(--text-muted); }
         .despacho-tabla .estado-linea { font-size: 0.68rem; font-weight: 700; border-radius: 999px; padding: 0.1rem 0.45rem; white-space: nowrap; }
-        .estado-linea.completo { color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; }
-        .estado-linea.parcial { color: #b45309; background: #fffbeb; border: 1px solid #fde68a; }
-        .estado-linea.cero { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; }
+        .estado-linea.completo { color: var(--success-color); background: var(--success-suave); border: 1px solid var(--success-borde); }
+        .estado-linea.parcial { color: var(--warning-color); background: var(--warning-suave); border: 1px solid var(--warning-borde); }
+        .estado-linea.cero { color: var(--danger-color); background: var(--danger-suave); border: 1px solid var(--danger-borde); }
         .despacho-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; padding: 0.75rem 1rem; border-top: 1px dashed var(--border-color); background: var(--bg-color); }
         .despacho-campos label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-muted); font-weight: 600; display: block; margin-bottom: 0.25rem; }
         .despacho-campos input { padding: 0.5rem 0.65rem; font-size: 0.88rem; }
@@ -294,16 +350,16 @@
         }
         .btn-primary { background: var(--primary-color); color: white; }
         .btn-primary:hover { background: var(--primary-hover); box-shadow: var(--shadow-md); }
-        .btn-warning { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
-        .btn-warning:hover { background: #fef3c7; }
+        .btn-warning { background: var(--warning-suave); color: var(--warning-color); border: 1px solid var(--warning-borde); }
+        .btn-warning:hover { background: var(--warning-suave); }
         .btn-secondary { background: var(--surface-color); color: var(--text-main); border: 1px solid var(--border-color); }
         .btn-secondary:hover { background: var(--bg-color); }
-        .btn-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
-        .btn-info:hover { background: #dbeafe; }
-        .btn-success { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
-        .btn-success:hover { background: #d1fae5; }
-        .btn-danger { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
-        .btn-danger:hover { background: #fee2e2; }
+        .btn-info { background: var(--surface-alt); color: var(--primary-color); border: 1px solid var(--border-fuerte); }
+        .btn-info:hover { background: var(--bg-tinte); }
+        .btn-success { background: var(--success-suave); color: var(--success-color); border: 1px solid var(--success-borde); }
+        .btn-success:hover { background: var(--success-borde); }
+        .btn-danger { background: var(--danger-suave); color: var(--danger-color); border: 1px solid var(--danger-borde); }
+        .btn-danger:hover { background: var(--danger-suave); }
         .btn:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
         .btn-sm { padding: 0.4rem 0.7rem; font-size: 0.78rem; border-radius: var(--radius-sm); }
 
@@ -374,14 +430,14 @@
         .mono { font-family: var(--mono); }
         .chip {
             display: inline-block; font-family: var(--mono); font-size: 0.7rem; font-weight: 600;
-            color: #3730a3; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 6px;
+            color: var(--primary-color); background: var(--bg-tinte); border: 1px solid var(--border-fuerte); border-radius: 6px;
             padding: 0.1rem 0.4rem; white-space: nowrap;
         }
-        .chip.obra { color: #7c2d12; background: #fff7ed; border-color: #fed7aa; }
+        .chip.obra { color: var(--primary-color); background: var(--accent-suave); border-color: var(--acento-borde); }
         .estado { display: inline-block; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; border-radius: 999px; padding: 0.15rem 0.55rem; white-space: nowrap; }
-        .estado.pendiente { color: #b45309; background: #fffbeb; border: 1px solid #fde68a; }
-        .estado.entregado { color: #047857; background: #ecfdf5; border: 1px solid #a7f3d0; }
-        .estado.anulado { color: #b91c1c; background: #fef2f2; border: 1px solid #fecaca; }
+        .estado.pendiente { color: var(--warning-color); background: var(--warning-suave); border: 1px solid var(--warning-borde); }
+        .estado.entregado { color: var(--success-color); background: var(--success-suave); border: 1px solid var(--success-borde); }
+        .estado.anulado { color: var(--danger-color); background: var(--danger-suave); border: 1px solid var(--danger-borde); }
         .tabla-vacia { text-align: center; color: var(--text-muted); font-size: 0.88rem; padding: 1.4rem !important; }
 
         .pedido-card { border: 1px solid var(--border-color); border-radius: var(--radius-md); margin-bottom: 0.85rem; background: var(--surface-color); overflow: hidden; }
@@ -389,7 +445,7 @@
         .pedido-card summary::-webkit-details-marker { display: none; }
         .pedido-card summary:hover { background: var(--bg-color); }
         .pedido-cabecera { display: flex; flex-wrap: wrap; gap: 0.4rem 0.9rem; align-items: center; font-size: 0.86rem; min-width: 0; }
-        .pedido-cabecera .id { font-family: var(--mono); font-weight: 600; color: #3730a3; }
+        .pedido-cabecera .id { font-family: var(--mono); font-weight: 600; color: var(--primary-color); }
         .pedido-cabecera .fecha { color: var(--text-muted); font-size: 0.78rem; }
         .pedido-cabecera .quien { font-weight: 500; }
         .pedido-meta { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; font-size: 0.78rem; color: var(--text-muted); padding: 0 1rem 0.8rem; }
@@ -405,15 +461,15 @@
             justify-content: space-between;
             gap: 1rem;
             flex-wrap: wrap;
-            background: #eff6ff;
-            border: 1px solid #bfdbfe;
+            background: var(--surface-alt);
+            border: 1px solid var(--border-fuerte);
             border-radius: var(--radius-md);
             padding: 0.8rem 1rem;
             margin-bottom: 1.5rem;
         }
-        .session-user { display: flex; align-items: center; gap: 0.65rem; font-size: 0.9rem; font-weight: 600; color: #1e3a8a; min-width: 0; }
+        .session-user { display: flex; align-items: center; gap: 0.65rem; font-size: 0.9rem; font-weight: 600; color: var(--primary-color); min-width: 0; }
         .session-user i { color: var(--accent-color); font-size: 1.1rem; }
-        .session-sub { display: block; font-weight: 400; font-size: 0.75rem; color: #3b5bab; letter-spacing: 0.01em; }
+        .session-sub { display: block; font-weight: 400; font-size: 0.75rem; color: var(--primary-color); letter-spacing: 0.01em; }
         .session-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
         .device-chip {
             display: inline-flex;
@@ -421,7 +477,7 @@
             gap: 0.45rem;
             background: var(--surface-color);
             border: 1px solid #c7d7f5;
-            color: #3730a3;
+            color: var(--primary-color);
             border-radius: 999px;
             padding: 0.35rem 0.75rem;
             font-size: 0.72rem;
@@ -429,7 +485,7 @@
             cursor: pointer;
             transition: background 0.2s;
         }
-        .device-chip:hover { background: #eef2ff; }
+        .device-chip:hover { background: var(--bg-tinte); }
         .device-chip i { font-size: 0.8rem; }
 
         #loginModal { display: flex; }
@@ -450,8 +506,8 @@
         #legajoInput { font-size: 1.35rem; font-weight: 600; letter-spacing: 0.18em; text-align: center; font-variant-numeric: tabular-nums; padding: 0.9rem 1rem; }
         #pinInput { letter-spacing: 0.4em; text-align: center; font-weight: 600; }
         .login-error { color: var(--danger-color); font-size: 0.82rem; min-height: 1.1em; font-weight: 500; }
-        .login-who { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; font-size: 0.85rem; font-weight: 600; color: #1e3a8a; }
-        .login-who small { font-weight: 400; font-size: 0.72rem; color: #3b5bab; }
+        .login-who { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; background: var(--surface-alt); border: 1px solid var(--border-fuerte); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; font-size: 0.85rem; font-weight: 600; color: var(--primary-color); }
+        .login-who small { font-weight: 400; font-size: 0.72rem; color: var(--primary-color); }
         .login-hint { font-size: 0.75rem; color: var(--text-muted); background: var(--bg-color); border: 1px dashed var(--border-color); border-radius: var(--radius-sm); padding: 0.6rem 0.75rem; line-height: 1.45; }
         .login-foot { display: flex; align-items: center; gap: 0.5rem; justify-content: center; padding: 0.75rem 1.5rem; background: var(--bg-color); border-top: 1px solid var(--border-color); font-size: 0.7rem; color: var(--text-muted); font-family: var(--mono); text-align: center; flex-wrap: wrap; }
         .login-foot i { color: var(--success-color); }
@@ -468,7 +524,7 @@
         .receipt { background: #fff; border: 1px solid var(--border-color); padding: 1.75rem; border-radius: var(--radius-md); max-width: 470px; margin: 0 auto; color: var(--text-main); box-shadow: var(--shadow-sm); }
         #remitoContent.receipt { max-width: 100%; }
         .receipt h3 { text-align: center; border-bottom: 1px dashed var(--border-color); padding-bottom: 0.9rem; margin-bottom: 1rem; font-weight: 600; font-size: 1.05rem; }
-        .receipt .receipt-nro { text-align: center; font-family: var(--mono); font-weight: 700; color: #3730a3; margin-bottom: 1rem; letter-spacing: 0.03em; }
+        .receipt .receipt-nro { text-align: center; font-family: var(--mono); font-weight: 700; color: var(--primary-color); margin-bottom: 1rem; letter-spacing: 0.03em; }
         .receipt p { margin-bottom: 0.45rem; font-size: 0.88rem; display: flex; justify-content: space-between; gap: 0.75rem; }
         .receipt p strong { text-align: right; overflow-wrap: anywhere; }
         .receipt-table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.82rem; table-layout: fixed; }
@@ -506,16 +562,16 @@
             display: flex; gap: 0.6rem; align-items: baseline; padding: 0.45rem 0.75rem;
             font-size: 0.86rem; cursor: pointer; line-height: 1.3;
         }
-        .combo-lista li .cod { font-family: var(--mono); font-weight: 700; color: #3730a3; white-space: nowrap; }
+        .combo-lista li .cod { font-family: var(--mono); font-weight: 700; color: var(--primary-color); white-space: nowrap; }
         .combo-lista li .nom { color: var(--text-main); }
-        .combo-lista li:hover, .combo-lista li.activa { background: #eef2ff; }
+        .combo-lista li:hover, .combo-lista li.activa { background: var(--bg-tinte); }
         .combo-lista li.vacia { cursor: default; color: var(--text-muted); font-style: italic; }
         .combo-lista li.vacia:hover { background: transparent; }
         .combo-lista .mas { font-size: 0.72rem; color: var(--text-muted); padding: 0.2rem 0.75rem 0.35rem; }
         .combo.existente input[type="text"] { border-color: var(--ok, #059669); }
         .combo.invalido input[type="text"] { border-color: var(--danger, #dc2626); }
         .opcional { font-weight: 400; color: var(--text-muted); font-size: 0.78rem; }
-        .requerido { color: #c62828; font-weight: 700; }
+        .requerido { color: var(--danger-color); font-weight: 700; }
 
         /* Conexión con el backend (configurable desde la app) */
         .config-backend { margin-top: 1.1rem; padding: 0.85rem; border: 1px dashed var(--border-color);
@@ -523,7 +579,7 @@
         .config-backend-titulo { font-weight: 700; margin-bottom: 0.35rem; font-size: 0.9rem; }
         .config-backend-estado { font-size: 0.82rem; margin-bottom: 0.6rem; color: var(--text-muted); }
         .config-backend-estado.ok { color: #166534; }
-        .config-backend-estado.error { color: #b91c1c; }
+        .config-backend-estado.error { color: var(--danger-color); }
         .config-backend label { display: block; font-size: 0.8rem; margin-bottom: 0.3rem; color: var(--text-muted); }
         .config-backend-fila { display: flex; gap: 0.5rem; }
         .config-backend-fila input { flex: 1; min-width: 0; padding: 0.5rem 0.6rem; border: 1px solid var(--border-color);
@@ -531,31 +587,111 @@
         .config-backend-borrar { margin-top: 0.45rem; background: none; border: none; cursor: pointer;
             color: var(--text-muted); font-size: 0.78rem; text-decoration: underline; padding: 0; }
 
-        /* ---- Impresión ---- */
+        /* ---- Impresión ----
+           Se oculta todo y se muestra solo #printArea. La tabla se fuerza a
+           ancho fijo con table-layout: fixed y las columnas de texto largo
+           reciben el corte, así ningún pedido se va del margen de la hoja. */
         @media print {
-            body * { visibility: hidden; }
-            #printArea, #printArea * { visibility: visible; }
-            #printArea { position: absolute; left: 0; top: 0; width: 100%; padding: 0; margin: 0; background: white; }
-            .table-stock { width: 100%; border: 1px solid #000; min-width: 0; }
-            .table-stock th, .table-stock td { border: 1px solid #000; padding: 0.45rem; font-size: 0.78rem; color: #000; }
-            .table-stock th { background: #eee !important; -webkit-print-color-adjust: exact; }
-            .modal-overlay { position: static; background: transparent; display: block; padding: 0; }
-            .modal-content { box-shadow: none; max-height: none; max-width: none; border-radius: 0; height: auto; border: none; }
-            .modal-header, .modal-search, .modal-footer { display: none !important; }
-            .modal-body { overflow: visible; padding: 0; }
-            .print-header { display: block; margin: 0 0 12px 0; }
-            .print-encabezado { border-bottom: 2px solid #000; padding-bottom: 6px; }
-            .print-marca { font-size: 0.75rem; letter-spacing: 0.09em; text-transform: uppercase; font-weight: 700; color: #000; }
-            .print-titulo { font-size: 1.3rem; margin: 3px 0 6px 0; color: #000; font-weight: 700; }
-            .print-datos { display: flex; flex-wrap: wrap; gap: 2px 20px; font-size: 0.72rem; color: #222; }
+            html, body {
+                margin: 0 !important; padding: 0 !important;
+                background: #fff !important; background-image: none !important;
+                font-size: 10pt; width: 100% !important; min-width: 0 !important;
+            }
+            body > *:not(#printArea) { display: none !important; }
+
+            #printArea {
+                display: block !important;
+                position: static !important;
+                width: 100% !important;
+                max-width: 100% !important;
+                margin: 0 !important; padding: 0 !important;
+                border: none !important; box-shadow: none !important;
+                background: #fff !important;
+                overflow: visible !important;
+            }
+
+            .print-header { display: block; margin: 0 0 10pt 0; }
+            .print-encabezado { border-bottom: 1.5pt solid #14453d; padding-bottom: 4pt; }
+            .print-marca { font-size: 7.5pt; letter-spacing: 0.09em; text-transform: uppercase; font-weight: 700; color: #14453d; }
+            .print-titulo { font-size: 13pt; margin: 2pt 0 4pt 0; color: #000; font-weight: 700; }
+            .print-datos { display: flex; flex-wrap: wrap; gap: 1pt 14pt; font-size: 7.5pt; color: #222; }
             .print-datos strong { font-weight: 700; }
-            #printArea table { font-size: 0.8rem; }
+
+            #printArea table {
+                width: 100% !important;
+                max-width: 100% !important;
+                min-width: 0 !important;
+                table-layout: fixed;
+                border-collapse: collapse;
+                font-size: 7.2pt;
+                margin: 0 !important;
+            }
+            #printArea table th,
+            #printArea table td {
+                border: 0.5pt solid #555 !important;
+                padding: 2.5pt 3pt !important;
+                color: #000 !important;
+                word-break: break-word;
+                overflow-wrap: anywhere;
+                hyphens: auto;
+                vertical-align: top;
+                white-space: normal !important;
+            }
+            #printArea table th {
+                background: #e2eae6 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                font-weight: 700;
+                text-transform: uppercase;
+                font-size: 6.6pt;
+                letter-spacing: 0.02em;
+            }
             #printArea table thead { display: table-header-group; }
+            #printArea table tfoot { display: table-footer-group; }
             #printArea table tr { break-inside: avoid; page-break-inside: avoid; }
-            .receipt { border: none; margin: 0; max-width: 100%; box-shadow: none; padding: 0; }
-            .pedido-card { border: 1px solid #000; break-inside: avoid; }
-            .pedido-card summary { list-style: none; }
-            @page { size: A4; margin: 1.5cm; }
+            #printArea table td.mono, #printArea table th.mono { font-family: ui-monospace, Consolas, monospace; font-size: 6.8pt; }
+            #printArea .num { text-align: right; white-space: nowrap !important; }
+
+            /* Anchos fijos por columna (suman 100%): nada queda fuera de la hoja.
+               Pensados para A4 apaisado, que es como se imprime este listado. */
+            #printArea table.cols-14 th:nth-child(1)  { width: 9%; }  /* Pedido      */
+            #printArea table.cols-14 th:nth-child(2)  { width: 6%;  }  /* Fecha       */
+            #printArea table.cols-14 th:nth-child(3)  { width: 4%;  }  /* Legajo      */
+            #printArea table.cols-14 th:nth-child(4)  { width: 12%; }  /* Empleado    */
+            #printArea table.cols-14 th:nth-child(5)  { width: 5%;  }  /* Obra        */
+            #printArea table.cols-14 th:nth-child(6)  { width: 10%; }  /* Imputación  */
+            #printArea table.cols-14 th:nth-child(7)  { width: 8%;  }  /* Matrícula   */
+            #printArea table.cols-14 th:nth-child(8)  { width: 18%; }  /* Material    */
+            #printArea table.cols-14 th:nth-child(9)  { width: 4%;  }  /* UM          */
+            #printArea table.cols-14 th:nth-child(10) { width: 4%;  }  /* Pedido      */
+            #printArea table.cols-14 th:nth-child(11) { width: 4%;  }  /* Entregado   */
+            #printArea table.cols-14 th:nth-child(12) { width: 4%;  }  /* Pendiente   */
+            #printArea table.cols-14 th:nth-child(13) { width: 6%;  }  /* Causa       */
+            #printArea table.cols-14 th:nth-child(14) { width: 6%;  }  /* Estado      */
+
+            /* Remito y ticket: mismos límites que la hoja */
+            #printArea .receipt,
+            #printArea .remito {
+                width: 100% !important; max-width: 100% !important;
+                border: none !important; box-shadow: none !important;
+                margin: 0 !important; padding: 0 !important;
+                break-inside: avoid;
+            }
+            #printArea .receipt p { display: flex; gap: 6pt; flex-wrap: wrap; }
+            #printArea .pedido-card { border: 0.5pt solid #555 !important; break-inside: avoid; }
+
+            /* La app y los modales no se imprimen */
+            .container, .modal-overlay:not(.imprimible), .toast, .loader { display: none !important; }
+
+            /* Hoja vertical por defecto (ticket y remito). Los listados anchos
+               cambian a apaisado desde la app: ver PAGINA_IMPRESION. */
+            @page { size: A4 portrait; margin: 12mm 10mm; }
+
+            /* Variante apaisada: la usa el listado de 14 columnas */
+            html.hoja-apaisada { }
+            html.hoja-apaisada #printArea table { font-size: 7.6pt; }
+            html.hoja-apaisada #printArea table th,
+            html.hoja-apaisada #printArea table td { padding: 2pt 3pt !important; }
         }
 
         /* ---- Animación de error ---- */
@@ -606,11 +742,56 @@
             .modal-header .lock-btn { font-size: 0.75rem; padding: 0.35rem 0.55rem; }
             .pedido-card summary { grid-template-columns: 1fr; }
             .receipt { padding: 1rem; }
-            .receipt p { flex-wrap: wrap; }
+
+            /* ---- Android / pantallas táctiles ---- */
+            * { -webkit-tap-highlight-color: rgba(184, 98, 27, 0.15); }
+            .container { border-top-width: 3px; border-radius: var(--radius-md); }
+            .items-section { border-radius: var(--radius-md); }
+            .imputacion-box { padding: 0.65rem 0.7rem; }
+            .imputacion-valor { font-size: 0.86rem; letter-spacing: -0.01em; }
+            .desglose-item { grid-template-columns: 1fr; gap: 1px; padding: 0.3rem 0.4rem; }
+            .desglose-rotulo { font-size: 0.6rem; }
+            .desglose-codigo { font-size: 0.8rem; }
+            .desglose-nombre { font-size: 0.75rem; }
+            .etiqueta-elegida { font-size: 0.76rem; }
+
+            /* Las acciones quedan al alcance del pulgar */
+            .button-bar {
+                position: sticky; bottom: 0; z-index: 500;
+                margin: 1rem -0.5rem 0; padding: 0.6rem 0.5rem;
+                padding-bottom: max(0.6rem, env(safe-area-inset-bottom));
+                background: rgba(255, 255, 255, 0.97);
+                border-top: 1px solid var(--border-color);
+                box-shadow: 0 -4px 14px -8px rgba(20, 69, 61, 0.35);
+                backdrop-filter: blur(6px);
+            }
+            .button-bar #modeBadge { width: 100%; text-align: center; font-size: 0.78rem; }
+            .btn-group { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .btn { font-size: 0.88rem; padding: 0.7rem 0.8rem; }
+            .btn-sm { min-height: 40px; }
+
+            /* Listas y combos cómodos para el dedo */
+            .combo-lista li { padding: 0.6rem 0.7rem; min-height: 44px;
+                grid-template-columns: minmax(0, 5.5rem) minmax(0, 1fr) auto; }
+            .combo-lista li .cod { font-size: 0.8rem; }
+            .combo-lista li .nom { font-size: 0.8rem; }
+            .suggestions-box { max-height: min(48vh, 320px); }
+            .suggestions-box .sug-item { padding: 0.6rem 0.7rem; min-height: 44px;
+                grid-template-columns: minmax(0, 1fr) auto; }
+            .suggestions-box .sug-matricula { grid-column: 1; font-size: 0.74rem; }
+            .suggestions-box .sug-desc { grid-column: 1 / -1; font-size: 0.82rem; }
+            .suggestions-box .sug-um { grid-column: 2; grid-row: 1; }
+
+            /* Tablas anchas: scroll horizontal con aviso, no desborde de la página */
+            .table-responsive { -webkit-overflow-scrolling: touch; overflow-x: auto; }
+            .despacho-tabla { display: block; overflow-x: auto; }
+            .despacho-acciones .btn { flex: 1 1 45%; }
         }
         @media screen and (max-width: 380px) {
             .btn-group { grid-template-columns: 1fr; }
             .modal-footer { grid-template-columns: 1fr; }
+            .container { padding: 0.8rem; }
+            .imputacion-valor { font-size: 0.78rem; }
         }
     </style>
 </head>
@@ -805,6 +986,7 @@
                 <ul class="combo-lista" id="cuentaLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="cuentaHint"></span>
+            <span class="etiqueta-elegida" id="cuentaEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group">
             <label for="centroCosto">Centro de costo <span class="required"></span></label>
@@ -817,6 +999,7 @@
                 <ul class="combo-lista" id="centroCostoLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="centroCostoHint"><i class="fas fa-circle-info"></i> Lo indica el sector solicitante.</span>
+            <span class="etiqueta-elegida" id="centroEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group ancho-completo">
             <label for="usoCodigo">Uso <span class="required"></span></label>
@@ -829,6 +1012,7 @@
                 <ul class="combo-lista" id="usoCodigoLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="usoHint"></span>
+            <span class="etiqueta-elegida" id="usoEtiqueta" style="display:none;"></span>
         </div>
         <div class="field-group ancho-completo">
             <label for="ubicacion">Localización <span class="requerido">*</span></label>
@@ -841,12 +1025,14 @@
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
             <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Localización geográfica: forma parte de la imputación.</span>
+            <span class="etiqueta-elegida" id="ubicacionEtiqueta" style="display:none;"></span>
         </div>
     </div>
 
     <div class="imputacion-box" id="imputacionBox">
         <div class="imputacion-titulo"><i class="fas fa-link"></i> Imputación</div>
         <div class="imputacion-valor" id="imputacionValor">1-E-…</div>
+        <div class="imputacion-desglose" id="imputacionDesglose"></div>
         <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)</strong></div>
     </div>
 
@@ -1423,6 +1609,7 @@
         const esNumero = /^[0-9]+$/.test(qMatricula) && /^[0-9\s.\-/]+$/.test(crudo);
 
         const porMatricula = [];
+        const porPrevio = [];   // texto tipeado sin los ceros/guiones del comienzo
         const porTexto = [];
         const porError = [];
 
@@ -1430,7 +1617,7 @@
             const m = indice[i];
             let score = 0;
 
-            if (esNumero && qMatricula.length >= 3) {
+            if (esNumero && qMatricula.length >= 2) {
                 if (m.claveMatricula === qMatricula) score = 1200;
                 else if (m.claveMatricula.startsWith(qMatricula)) score = 1100 - (m.claveMatricula.length - qMatricula.length);
                 else if (m.claveMatricula.indexOf(qMatricula) >= 0) score = 900;
@@ -1447,7 +1634,7 @@
             }
 
             if (score) {
-                const destino = (esNumero && qMatricula.length >= 3 && score >= 900) ? porMatricula : porTexto;
+                const destino = (esNumero && qMatricula.length >= 2 && score >= 900) ? porMatricula : porTexto;
                 destino.push({ m: m, score: score });
                 continue;
             }
@@ -1475,7 +1662,19 @@
             if (b.score !== a.score) return b.score - a.score;
             return a.m.descripcion.localeCompare(b.m.descripcion, 'es', { sensitivity: 'base' });
         });
-        ordenar(porMatricula); ordenar(porTexto); ordenar(porError);
+        // El almacenista escribe los últimos dígitos ("329" por "03290501023").
+        // Se completa con los ceros del comienzo y se busca otra vez.
+        if (esNumero && qMatricula.length >= 2 && !qMatricula.startsWith('0')) {
+            const conCeros = '0' + qMatricula;
+            for (let i = 0; i < indice.length; i++) {
+                const m = indice[i];
+                if (m.claveMatricula.startsWith(conCeros)) {
+                    porPrevio.push({ m: m, score: 1100 - (m.claveMatricula.length - conCeros.length) });
+                }
+            }
+        }
+
+        ordenar(porMatricula); ordenar(porPrevio); ordenar(porTexto); ordenar(porError);
 
         const salida = [];
         const vistos = new Set();
@@ -1487,7 +1686,7 @@
                 salida.push(m);
             }
         };
-        agregar(porMatricula); agregar(porTexto);
+        agregar(porMatricula); agregar(porPrevio); agregar(porTexto);
         if (salida.length < max) agregar(porError);
         return salida;
     }
@@ -1502,14 +1701,27 @@
         return null;
     }
 
-    /** Devuelve el material del índice con esa matrícula o null. */
+    /**
+     * Devuelve el material del índice con esa matrícula o null.
+     * Si se escribe solo el comienzo ("0329") y hay UN único material que
+     * empieza así, lo devuelve; si hay varios, devuelve null y el usuario
+     * elige de la lista (nunca adivina).
+     */
     function buscarPorMatricula(indice, matricula) {
         const m = normalizarMatricula(matricula);
         if (!m) return null;
+        let unico = null;
+        let cuantos = 0;
         for (let i = 0; i < indice.length; i++) {
-            if (indice[i].matricula === m) return indice[i];
+            const clave = indice[i].claveMatricula || normalizarMatricula(indice[i].matricula);
+            if (clave === m) return indice[i];
+            if (m.length >= 4 && clave.indexOf(m) === 0) {
+                cuantos++;
+                unico = indice[i];
+                if (cuantos > 1) return null;
+            }
         }
-        return null;
+        return cuantos === 1 ? unico : null;
     }
 
     /**
@@ -5536,6 +5748,10 @@ document.addEventListener('DOMContentLoaded', function () {
         MAX_INTENTOS: 5,
         // Cantidad de ítems por pedido: sin límite (0 = ilimitado)
         MAX_ITEMS: 0,
+        // Buscador de materiales: se buscan hasta N coincidencias y se muestran
+        // las primeras. Con "0329" entran los 58 del grupo en la cuenta del aviso.
+        MAX_SUGERENCIAS_TOTAL: 400,
+        MAX_SUGERENCIAS_VISIBLES: 40,
         // Archivo opcional del repositorio con cuentas y usos (se puede editar sin tocar el código)
         CATALOGOS_ARCHIVO: 'cuentas_usos.xlsx',
         // La API de api.github.com suele estar bloqueada por el proxy de la empresa.
@@ -6125,7 +6341,7 @@ document.addEventListener('DOMContentLoaded', function () {
             qtyInput.focus();
         }
 
-        function renderSugerencias(lista) {
+        function renderSugerencias(lista, total) {
             resultadosActuales = lista;
             indiceActivo = -1;
             if (!lista.length) {
@@ -6133,13 +6349,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 suggestionsBox.style.display = 'block';
                 return;
             }
+            const cuantos = (total && total > lista.length)
+                ? '<div class="sug-pie">' + lista.length + ' de ' + total +
+                  ' materiales que coinciden · seguí escribiendo para afinar</div>'
+                : '';
             suggestionsBox.innerHTML = lista.map(function (m, i) {
                 return '<div class="sug-item" data-i="' + i + '" title="' + escaparHTML(m.descripcion) + '">' +
                     '<span class="sug-matricula">' + escaparHTML(m.matricula) + '</span>' +
                     '<span class="sug-desc">' + escaparHTML(m.descripcion) + '</span>' +
                     '<span class="sug-um">' + escaparHTML(m.um) + '</span>' +
                 '</div>';
-            }).join('');
+            }).join('') + cuantos;
             suggestionsBox.style.display = 'block';
             suggestionsBox.querySelectorAll('.sug-item').forEach(function (div) {
                 div.addEventListener('mousedown', function (ev) {
@@ -6158,12 +6378,19 @@ document.addEventListener('DOMContentLoaded', function () {
                 suggestionsBox.innerHTML = '';
                 return;
             }
-            renderSugerencias(N.buscarEnIndice(MATERIALES, query, 10));
+            buscarYMostrar(query);
         });
+
+        function buscarYMostrar(consulta) {
+            // Se piden muchos resultados y se muestran los primeros: así el aviso
+            // "N de M" es real y la matrícula parcial ("0329") lista todo el grupo.
+            const todos = N.buscarEnIndice(MATERIALES, consulta, CONFIG.MAX_SUGERENCIAS_TOTAL);
+            renderSugerencias(todos.slice(0, CONFIG.MAX_SUGERENCIAS_VISIBLES), todos.length);
+        }
 
         materialInput.addEventListener('focus', function () {
             if (materialInput.value.trim().length >= 2) {
-                renderSugerencias(N.buscarEnIndice(MATERIALES, materialInput.value, 10));
+                buscarYMostrar(materialInput.value);
             }
         });
 
@@ -6941,7 +7168,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 lista.innerHTML = estado.filtrados.map(function (it, i) {
                     return '<li role="option" data-i="' + i + '"' + (i === 0 ? ' class="activa"' : '') + '>' +
                         '<span class="cod">' + escaparHTML(it.codigo) + '</span>' +
-                        '<span class="nom">' + escaparHTML(it.nombre) + '</span></li>';
+                        '<span class="nom">' + escaparHTML(it.nombre) + '</span>' +
+                        '<i class="fas fa-check ticket-check" aria-hidden="true"></i></li>';
                 }).join('') +
                 (filtrados.length > estado.filtrados.length
                     ? '<li class="mas">Mostrando ' + estado.filtrados.length + ' de ' + filtrados.length + ' · seguí escribiendo para afinar</li>'
@@ -6971,8 +7199,20 @@ document.addEventListener('DOMContentLoaded', function () {
             caja.setAttribute('aria-expanded', 'true');
             lista.classList.add('abierta');
             entrada.setAttribute('aria-expanded', 'true');
+            // Si ya hay algo elegido, se arranca con ese ítem resaltado en la lista.
+            const elegido = valorCombo(campo);
+            if (elegido && !String(entrada.value || '').trim()) entrada.value = '';
             // siempre se repinta: el usuario puede seguir escribiendo con la lista abierta
             pintar();
+            if (elegido) {
+                const pos = estado.filtrados.findIndex(function (it) { return it.codigo === elegido; });
+                if (pos >= 0) {
+                    estado.indice = pos;
+                    lista.querySelectorAll('li[data-i]').forEach(function (li) {
+                        li.classList.toggle('activa', Number(li.dataset.i) === pos);
+                    });
+                }
+            }
         }
 
         function cerrar() {
@@ -6986,13 +7226,15 @@ document.addEventListener('DOMContentLoaded', function () {
             const codigo = String(oculto.value || '');
             caja.classList.remove('existente', 'invalido');
             if (!texto && !codigo) return;
+            // Ya hay algo elegido: se respeta tal cual y se pinta la caja en verde.
             if (codigo && buscarEnPlan(estado.plan, codigo)) { caja.classList.add('existente'); return; }
-            // aceptar un código escrito a mano (sin elegir de la lista)
+            // Se acepta un código escrito a mano (sin elegir de la lista), pero sin
+            // cambiarle el texto al usuario: solo se completa el valor y el nombre.
             const directo = buscarEnPlan(estado.plan, texto);
             if (directo) {
                 oculto.value = directo.codigo;
-                entrada.value = directo.codigo + ' — ' + directo.nombre;
                 caja.classList.add('existente');
+                if (!entrada.value) entrada.value = directo.codigo + ' — ' + directo.nombre;
             }
         }
 
@@ -7000,7 +7242,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const it = estado.filtrados[i];
             if (!it) return;
             oculto.value = it.codigo;
-            entrada.value = it.texto;
+            // Queda a la vista el nombre completo: "1555111 — Energía Eléctrica…"
+            entrada.value = it.codigo + ' — ' + it.nombre;
+            entrada.title = it.codigo + ' — ' + it.nombre;
             caja.classList.add('existente');
             caja.classList.remove('invalido');
             cerrar();
@@ -7058,6 +7302,7 @@ document.addEventListener('DOMContentLoaded', function () {
         };
         estado.limpiar = function () {
             entrada.value = '';
+            entrada.title = '';
             oculto.value = '';
             caja.classList.remove('existente', 'invalido');
             cerrar();
@@ -7123,6 +7368,27 @@ document.addEventListener('DOMContentLoaded', function () {
         return directo ? directo.codigo : '';
     }
 
+    /** Nombre de un código en cualquiera de los cuatro planes. */
+    function nombreDePlan(plan, codigo) {
+        const hallado = buscarEnPlan(plan || [], codigo);
+        return hallado ? hallado.nombre : '';
+    }
+
+    /** Pinta la etiqueta que muestra el nombre de lo elegido ("Cuenta: …"). */
+    function pintarEtiquetaElegida(idEtiqueta, rotulo, codigo, obtenerNombre) {
+        const nodo = $(idEtiqueta);
+        if (!nodo) return;
+        if (!codigo) {
+            nodo.textContent = '';
+            nodo.style.display = 'none';
+            return;
+        }
+        const nombre = obtenerNombre(codigo);
+        nodo.innerHTML = '<i class="fas fa-check-circle"></i> <strong>' + escaparHTML(rotulo) + ':</strong> ' +
+            '<span class="etq-nombre">' + escaparHTML(nombre || '(sin nombre en el plan)') + '</span>';
+        nodo.style.display = 'block';
+    }
+
     /** Muestra la imputación en vivo y el estado de cada campo. */
     function actualizarImputacion() {
         const cuenta = valorCombo('cuenta');
@@ -7135,6 +7401,33 @@ document.addEventListener('DOMContentLoaded', function () {
         const valor = $('imputacionValor');
         valor.textContent = imputacion || '1-E-' + (cuenta || '…') + '-' + (centro || '…') + '-' + (ubicacion || '…') + '-' + (uso || '…') + '-' + (obra.valor || '…');
         valor.classList.toggle('incompleta', !imputacion);
+
+        // Desglose legible: cada bloque de la imputación con su nombre.
+        const desglose = $('imputacionDesglose');
+        if (desglose) {
+            const bloques = [
+                ['Cuenta', cuenta, nombreDeCuenta(cuenta)],
+                ['Centro de costo', centro, nombreDePlan(CENTROS, centro)],
+                ['Localización', ubicacion, nombreDePlan(UBICACIONES, ubicacion)],
+                ['Uso', uso, nombreDeUso(uso)],
+                ['Obra', obra.valor, '']
+            ];
+            desglose.innerHTML = bloques.map(function (b) {
+                const cargado = !!b[1];
+                return '<div class="desglose-item' + (cargado ? ' cargado' : '') + '">' +
+                    '<span class="desglose-rotulo">' + escaparHTML(b[0]) + '</span>' +
+                    '<span class="desglose-codigo">' + escaparHTML(b[1] || '—') + '</span>' +
+                    '<span class="desglose-nombre">' + escaparHTML(b[2] || (b[0] === 'Obra' ? 'código de obra' : 'sin elegir')) + '</span>' +
+                '</div>';
+            }).join('');
+        }
+
+        // Nombre de cada componente ya elegido: así el listbox no queda solo con
+        // el número y se lee qué se está imputando.
+        pintarEtiquetaElegida('cuentaEtiqueta', 'Cuenta', cuenta, nombreDeCuenta);
+        pintarEtiquetaElegida('centroEtiqueta', 'Centro', centro, function (c) { return nombreDePlan(CENTROS, c); });
+        pintarEtiquetaElegida('usoEtiqueta', 'Uso', uso, nombreDeUso);
+        pintarEtiquetaElegida('ubicacionEtiqueta', 'Localización', ubicacion, function (c) { return nombreDePlan(UBICACIONES, c); });
 
         const vCuenta = N.validarCuenta(cuenta, CUENTAS);
         const hintCuenta = $('cuentaHint');
@@ -7939,10 +8232,16 @@ document.addEventListener('DOMContentLoaded', function () {
     window.imprimirRemitoModal = function () {
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        printArea.innerHTML = $('remitoContent').outerHTML;
+        const remito = $('remitoContent').cloneNode(true);
+        remito.classList.add('remito');
+        remito.style.width = '100%';
+        remito.style.maxWidth = '100%';
+        printArea.innerHTML = '';
+        printArea.appendChild(remito);
         document.body.appendChild(printArea);
+        prepararHoja('vertical');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     // =========================================================================
@@ -7966,6 +8265,32 @@ document.addEventListener('DOMContentLoaded', function () {
         return cont;
     }
 
+    /**
+     * Para imprimir sin salirse de la hoja.
+     * Se usa una hoja A4 APAIXADA para los listados (14 columnas) y VERTICAL
+     * para el ticket y el remito. En el navegador se inyecta una regla @page
+     * temporal; al terminar se retira.
+     */
+    const PAGINA_IMPRESION = { vertical: 'A4 portrait', apaisada: 'A4 landscape' };
+    let reglaPagina = null;
+
+    function prepararHoja(orientacion) {
+        retirarHoja();
+        reglaPagina = document.createElement('style');
+        reglaPagina.id = 'reglaPaginaImpresion';
+        const tamano = PAGINA_IMPRESION[orientacion] || PAGINA_IMPRESION.vertical;
+        const margen = orientacion === 'apaisada' ? '8mm 8mm' : '12mm 10mm';
+        reglaPagina.textContent = '@page { size: ' + tamano + '; margin: ' + margen + '; }';
+        document.head.appendChild(reglaPagina);
+        document.documentElement.classList.toggle('hoja-apaisada', orientacion === 'apaisada');
+    }
+
+    function retirarHoja() {
+        if (reglaPagina && reglaPagina.parentNode) reglaPagina.parentNode.removeChild(reglaPagina);
+        reglaPagina = null;
+        document.documentElement.classList.remove('hoja-apaisada');
+    }
+
     window.imprimirPedidos = function (contenedorId, titulo) {
         const contenedor = $(contenedorId);
         const cards = contenedor ? contenedor.querySelectorAll('.pedido-card') : [];
@@ -7973,10 +8298,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        let html = '<table class="table-stock"><thead><tr>' +
-            '<th>Pedido</th><th>Fecha</th><th>Legajo</th><th>Empleado</th><th>Obra</th><th>Imputación</th>' +
-            '<th>Matrícula</th><th>Material</th><th>UM</th><th style="text-align:right;">Pedido</th>' +
-            '<th style="text-align:right;">Entregado</th><th style="text-align:right;">Pendiente</th><th>Causa</th><th>Estado</th>' +
+        // 14 columnas con table-layout:fixed y anchos declarados en el CSS de
+        // impresión: la hoja entra siempre en A4 vertical, sin cortarse.
+        let html = '<table class="table-stock cols-14"><thead><tr>' +
+            '<th>Pedido</th><th>Fecha</th><th class="mono">Leg.</th><th>Empleado</th><th>Obra</th>' +
+            '<th class="mono">Imputación</th><th class="mono">Matrícula</th><th>Material</th><th>UM</th>' +
+            '<th class="num">Pedido</th><th class="num">Entreg.</th><th class="num">Pend.</th><th>Causa</th><th>Estado</th>' +
             '</tr></thead><tbody>';
         cards.forEach(function (card) {
             const nro = card.querySelector('.id') ? card.querySelector('.id').textContent : '';
@@ -7990,18 +8317,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 const tds = tr.querySelectorAll('td');
                 if (tds.length < 8) return;
                 html += '<tr>' +
-                    '<td>' + escaparHTML(nro) + '</td>' +
+                    '<td class="mono">' + escaparHTML(nro) + '</td>' +
                     '<td>' + escaparHTML(fechaEl) + '</td>' +
-                    '<td>' + escaparHTML(quienEl.replace(/.*Leg\.\s*/, '')) + '</td>' +
+                    '<td class="mono">' + escaparHTML(quienEl.replace(/.*Leg\.\s*/, '')) + '</td>' +
                     '<td>' + escaparHTML(quienEl.replace(/\s*·\s*Leg\..*/, '')) + '</td>' +
-                    '<td>' + escaparHTML(obraEl.replace('OBRA ', '')) + '</td>' +
-                    '<td>' + escaparHTML(impresion) + '</td>' +
-                    '<td>' + escaparHTML(tds[0].textContent) + '</td>' +
+                    '<td class="mono">' + escaparHTML(obraEl.replace('OBRA ', '')) + '</td>' +
+                    '<td class="mono">' + escaparHTML(impresion) + '</td>' +
+                    '<td class="mono">' + escaparHTML(tds[0].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[1].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[2].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[3].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[4].textContent) + '</td>' +
-                    '<td style="text-align:right;">' + escaparHTML(tds[5].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[3].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[4].textContent) + '</td>' +
+                    '<td class="num">' + escaparHTML(tds[5].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[7].textContent) + '</td>' +
                     '<td>' + escaparHTML(estadoEl) + '</td>' +
                 '</tr>';
@@ -8011,8 +8338,9 @@ document.addEventListener('DOMContentLoaded', function () {
         printArea.innerHTML = html;
         printArea.prepend(encabezadoImpresion(titulo || 'Pedidos', cards.length));
         document.body.appendChild(printArea);
+        prepararHoja('apaisada');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     window.exportarPedidosExcel = function () {
@@ -8038,10 +8366,15 @@ document.addEventListener('DOMContentLoaded', function () {
     window.imprimirComprobante = function () {
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        printArea.innerHTML = $('receiptContent').outerHTML;
+        const ticket = $('receiptContent').cloneNode(true);
+        ticket.style.width = '100%';
+        ticket.style.maxWidth = '100%';
+        printArea.innerHTML = '';
+        printArea.appendChild(ticket);
         document.body.appendChild(printArea);
+        prepararHoja('vertical');
         window.print();
-        setTimeout(function () { printArea.remove(); }, 1200);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
     };
 
     // =========================================================================

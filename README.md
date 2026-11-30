@@ -22,6 +22,51 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## Novedades de la versión 3
+
+### Búsqueda de materiales por matrícula parcial
+Escribiendo los primeros dígitos aparecen todos los materiales del grupo.
+`0329` lista los 58 que empiezan así; `329` (sin el cero) los encuentra igual.
+Con un prefijo único (`0151130647`) el material se completa solo; si hay varios,
+la lista avisa **cuántos coinciden en total** y obliga a elegir.
+
+### Impresión dentro de los márgenes
+El listado de pedidos tiene 14 columnas y se imprimía en A4 vertical, donde no
+entraba. Ahora:
+
+- el **listado** sale en **A4 apaisado** (277 mm útiles, 14 columnas con ancho fijo)
+- el **ticket y el remito** salen en **A4 vertical**
+- la tabla usa `table-layout: fixed` con anchos que suman 100 %, y el texto
+  largo se corta con `overflow-wrap: anywhere`: nada se va del margen
+- la cabecera de la tabla se repite en cada hoja
+
+### Imputaciones con nombre a la vista
+Cada listbox (cuenta, centro de costo, uso, localización) muestra
+`código — nombre`. Al elegir, el campo queda con el nombre completo y debajo
+aparece una etiqueta verde con lo seleccionado. El recuadro de la imputación
+agrega un desglose: cada bloque con su código y su nombre.
+
+### Mail con la tabla de materiales
+Los tres mails (pedido, entrega, anulación) llevan una **tabla HTML incrustada**
+con estilos en línea, así se ve igual en Outlook, Gmail y el celular.
+
+| N° | Matrícula | Descripción | UM | Cantidad |
+|----|-----------|-------------|----|----------|
+| 1  | 03290501023 | Abrazadera Ø 160 mm. para poste | Pieza | 2 |
+
+La **matrícula va en su propia celda**, así el almacenista selecciona la columna
+entera y la copia a Excel. El texto plano de respaldo usa tabulaciones y también
+se pega en planilla.
+
+### Paleta e interfaz
+- Colores nuevos: **petróleo y cobre** (verde azulado profundo + ámbar tostado),
+  sin el azul/violeta de las plantillas anteriores.
+- Tipografía del sistema (sin descargar fuentes de Google).
+- **Android**: botones de 44 px, teclado decimal en cantidades, `font-size: 16px`
+  en los campos (evita el zoom automático), acciones fijas al pie al alcance del
+  pulgar, tablas anchas con desplazamiento propio.
+
+
 ## 1. Cómo funciona
 
 ```

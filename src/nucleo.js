@@ -328,6 +328,7 @@
         const esNumero = /^[0-9]+$/.test(qMatricula) && /^[0-9\s.\-/]+$/.test(crudo);
 
         const porMatricula = [];
+        const porPrevio = [];   // texto tipeado sin los ceros/guiones del comienzo
         const porTexto = [];
         const porError = [];
 
@@ -335,7 +336,7 @@
             const m = indice[i];
             let score = 0;
 
-            if (esNumero && qMatricula.length >= 3) {
+            if (esNumero && qMatricula.length >= 2) {
                 if (m.claveMatricula === qMatricula) score = 1200;
                 else if (m.claveMatricula.startsWith(qMatricula)) score = 1100 - (m.claveMatricula.length - qMatricula.length);
                 else if (m.claveMatricula.indexOf(qMatricula) >= 0) score = 900;
@@ -352,7 +353,7 @@
             }
 
             if (score) {
-                const destino = (esNumero && qMatricula.length >= 3 && score >= 900) ? porMatricula : porTexto;
+                const destino = (esNumero && qMatricula.length >= 2 && score >= 900) ? porMatricula : porTexto;
                 destino.push({ m: m, score: score });
                 continue;
             }
@@ -380,7 +381,19 @@
             if (b.score !== a.score) return b.score - a.score;
             return a.m.descripcion.localeCompare(b.m.descripcion, 'es', { sensitivity: 'base' });
         });
-        ordenar(porMatricula); ordenar(porTexto); ordenar(porError);
+        // El almacenista escribe los últimos dígitos ("329" por "03290501023").
+        // Se completa con los ceros del comienzo y se busca otra vez.
+        if (esNumero && qMatricula.length >= 2 && !qMatricula.startsWith('0')) {
+            const conCeros = '0' + qMatricula;
+            for (let i = 0; i < indice.length; i++) {
+                const m = indice[i];
+                if (m.claveMatricula.startsWith(conCeros)) {
+                    porPrevio.push({ m: m, score: 1100 - (m.claveMatricula.length - conCeros.length) });
+                }
+            }
+        }
+
+        ordenar(porMatricula); ordenar(porPrevio); ordenar(porTexto); ordenar(porError);
 
         const salida = [];
         const vistos = new Set();
@@ -392,7 +405,7 @@
                 salida.push(m);
             }
         };
-        agregar(porMatricula); agregar(porTexto);
+        agregar(porMatricula); agregar(porPrevio); agregar(porTexto);
         if (salida.length < max) agregar(porError);
         return salida;
     }
@@ -407,14 +420,27 @@
         return null;
     }
 
-    /** Devuelve el material del índice con esa matrícula o null. */
+    /**
+     * Devuelve el material del índice con esa matrícula o null.
+     * Si se escribe solo el comienzo ("0329") y hay UN único material que
+     * empieza así, lo devuelve; si hay varios, devuelve null y el usuario
+     * elige de la lista (nunca adivina).
+     */
     function buscarPorMatricula(indice, matricula) {
         const m = normalizarMatricula(matricula);
         if (!m) return null;
+        let unico = null;
+        let cuantos = 0;
         for (let i = 0; i < indice.length; i++) {
-            if (indice[i].matricula === m) return indice[i];
+            const clave = indice[i].claveMatricula || normalizarMatricula(indice[i].matricula);
+            if (clave === m) return indice[i];
+            if (m.length >= 4 && clave.indexOf(m) === 0) {
+                cuantos++;
+                unico = indice[i];
+                if (cuantos > 1) return null;
+            }
         }
-        return null;
+        return cuantos === 1 ? unico : null;
     }
 
     /**
