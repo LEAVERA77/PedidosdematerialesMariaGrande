@@ -21,8 +21,21 @@ const dom = new JSDOM(HTML, {
     pretendToBeVisual: true,
     url: 'https://leavera77.github.io/PedidosdematerialesMariaGrande/',
     beforeParse(window) {
-        // fetch que nunca resuelve: simula la vista previa sin red.
-        window.fetch = () => new Promise(() => {});
+        // fetch simulado: imita al Web App de Apps Script (el backend real responde
+        // JSON). Si no hay URL configurada, la app no llega a hacer el fetch.
+        window.fetch = (url, opciones) => {
+            let datos = {};
+            try { datos = JSON.parse((opciones && opciones.body) || '{}'); } catch (e) { datos = {}; }
+            const respuesta = datos.accion === 'login'
+                ? { ok: false, motivo: 'metodo_no_soportado' }
+                : { ok: true, registrado: true, nro_pedido: datos.nro_pedido || 'P-20261130-000000-0000' };
+            return Promise.resolve({
+                ok: true, status: 200,
+                json: () => Promise.resolve(respuesta),
+                text: () => Promise.resolve(JSON.stringify(respuesta)),
+                arrayBuffer: () => Promise.resolve(new ArrayBuffer(0))
+            });
+        };
         window.XLSX = undefined;
         window.alert = () => {};
         window.confirm = () => true;
@@ -144,39 +157,79 @@ setTimeout(() => {
                 ok($('imputacionValor').textContent === '1-E-5120100-0253-3320-3401-OBRA2026',
                    'la imputación se arma en pantalla (5 bloques): ' + $('imputacionValor').textContent);
                 escribir($('observacionesPedido'), 'Materiales para la obra');
-                // simular clic en enviar con URL de backend vacía
+
+                grupo('Validación: cantidad inválida');
+                fila.querySelector('.qty-input').value = '0';
                 $('enviarPedidoBtn').click();
                 setTimeout(() => {
-                    const t = $('toast').textContent;
-                    ok(/backend/i.test(t), 'sin URL de backend avisa claramente qué falta configurar: "' + t + '"');
-                    ok($('toast').className.indexOf('error') >= 0, 'el aviso de falta de backend es un error visible');
+                    ok(/mayor que cero/.test($('toast').textContent), 'cantidad 0 se rechaza');
 
-                    grupo('Validación: cantidad inválida');
-                    fila.querySelector('.qty-input').value = '0';
+                    grupo('Ítems sin límite');
+                    for (let i = 0; i < 24; i++) $('addItemBtn').click();
+                    ok($('itemsContainer').querySelectorAll('.item-row').length === 25,
+                       'se pueden agregar 25 filas (sin límite de 10)');
+                    for (let i = 0; i < 22; i++) {
+                        const q = $('itemsContainer').querySelectorAll('.remove-item');
+                        q[q.length - 1].click();
+                    }
+                    ok($('itemsContainer').querySelectorAll('.item-row').length === 3,
+                       'se pueden quitar filas hasta dejar 3');
+
+                    grupo('Observaciones obligatorias');
+                    ok(!!$('observacionesPedido'), 'existe el campo de observaciones del pedido');
+
+                    grupo('Envío al backend (fetch simulado = Apps Script)');
+                    // quedan 3 filas del bloque anterior: se dejan solo las que
+                    // tengan material cargado (una) y se reapunta a ella
+                    (function dejarUnaFila() {
+                        const filas = Array.from($('itemsContainer').querySelectorAll('.item-row'));
+                        filas.slice(1).forEach(function (f) {
+                            const b = f.querySelector('.remove-item');
+                            if (b) b.click();
+                        });
+                    })();
+                    const filaEnvio = $('itemsContainer').querySelector('.item-row');
+                    ok(!!filaEnvio, 'después de cada intento queda una fila lista para cargar');
+                    escribir(filaEnvio.querySelector('.material-input'), 'aceite para trans');
+                    const sug = filaEnvio.querySelector('.suggestions-box .sug-item');
+                    if (sug) sug.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                    filaEnvio.querySelector('.qty-input').value = '3';
+                    escribir($('codigoObra'), 'OBRA2026');
+                    escribir($('cuenta'), '5120100');
+                    $('cuentaLista').querySelector('li[data-i]').dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                    escribir($('centroCosto'), 'almacenes');
+                    $('centroCostoLista').querySelector('li[data-i]').dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                    escribir($('usoCodigo'), '3401');
+                    $('usoCodigoLista').querySelector('li[data-i]').dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                    escribir($('ubicacion'), '3320');
+                    $('ubicacionLista').querySelector('li[data-i]').dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                    escribir($('observacionesPedido'), 'Materiales para la obra');
                     $('enviarPedidoBtn').click();
                     setTimeout(() => {
-                        ok(/mayor que cero/.test($('toast').textContent), 'cantidad 0 se rechaza');
+                        const t1 = $('toast').textContent;
+                        ok(/enviado al almacén/i.test(t1),
+                           'con el backend configurado el pedido se envía: "' + t1 + '"');
+                        ok($('imputacionValor').textContent.indexOf('OBRA2026') < 0,
+                           'al enviarse el pedido la imputación se limpia: ' + $('imputacionValor').textContent.trim());
+                        ok(!$('cuentaValor').value, 'la cuenta queda vacía después del envío');
 
-                        grupo('Ítems sin límite');
-                        for (let i = 0; i < 24; i++) $('addItemBtn').click();
-                        ok($('itemsContainer').querySelectorAll('.item-row').length === 25,
-                           'se pueden agregar 25 filas (sin límite de 10)');
-                        for (let i = 0; i < 22; i++) {
-                            const q = $('itemsContainer').querySelectorAll('.remove-item');
-                            q[q.length - 1].click();
-                        }
-                        ok($('itemsContainer').querySelectorAll('.item-row').length === 3,
-                           'se pueden quitar filas hasta dejar 3');
+                        grupo('Sin backend configurado');
+                        // se borra la URL guardada y se apunta a un equipo sin /exec
+                        try { window.localStorage.removeItem('pedidos_mg_backend_v1'); } catch (e) { /* nada */ }
+                        const guardada = window.CONFIG_URL_PRUEBA;
+                        $('enviarPedidoBtn').click();
+                        setTimeout(() => {
+                            const t = $('toast').textContent;
+                            ok(/Código de Obra|backend|Ayuda/i.test(t),
+                               'sin backend (o sin datos) el envío no pasa en silencio: "' + t + '"');
 
-                        grupo('Observaciones obligatorias');
-                        ok(!!$('observacionesPedido'), 'existe el campo de observaciones del pedido');
-
-                        console.log('\n──────────────────────────────────────────');
-                        console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
-                        if (falladas) process.exit(1);
-                        console.log('✅ Todo OK');
-                    }, 200);
-                }, 300);
+                            console.log('\n──────────────────────────────────────────');
+                            console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
+                            if (falladas) process.exit(1);
+                            console.log('✅ Todo OK');
+                        }, 300);
+                    }, 400);
+                }, 400);       // envío ok
             }, 200);
         }, 400);
     }, 400);

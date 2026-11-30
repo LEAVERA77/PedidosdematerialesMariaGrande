@@ -440,7 +440,7 @@
         <div class="modal-body" style="font-size:0.88rem;">
             <ol style="padding-left:1.2rem; display:flex; flex-direction:column; gap:0.6rem;">
                 <li><strong>Identifícate</strong> con tu legajo y PIN (la primera vez creás el PIN).</li>
-                <li>Completá la <strong>fecha</strong>, el <strong>Código de Obra</strong> (8 letras o números, sin separadores), la <strong>cuenta</strong>, el <strong>centro de costo</strong>, el <strong>uso</strong> y las <strong>observaciones</strong> (obligatorias).</li>
+                <li>Completá la <strong>fecha</strong>, el <strong>Código de Obra</strong> (8 letras o números, sin separadores), la <strong>cuenta</strong>, el <strong>centro de costo</strong>, el <strong>uso</strong>, la <strong>localización</strong> y las <strong>observaciones</strong> (todas obligatorias).</li>
                 <li>Escribí el nombre del material: la lista sugiere resultados con su <strong>matrícula</strong> y su <strong>unidad de medida</strong>. Al elegir uno, la matrícula y la unidad se completan solas.</li>
                 <li>Cargá la <strong>cantidad</strong> y agregá todos los materiales que necesites (sin límite de ítems).</li>
                 <li><strong>Enviar pedido</strong>: recibís un comprobante con el número de pedido y la <strong>imputación</strong> completa. Se avisa por mail al encargado de suministro y a los responsables.</li>
@@ -449,6 +449,17 @@
             <div class="login-hint" style="margin-top:1rem;">
                 La búsqueda no distingue mayúsculas ni acentos y tolera errores de tipeo: <em>«union»</em> encuentra <em>«Unión»</em>.
                 También podés buscar por matrícula escribiendo parte del número.
+            </div>
+
+            <div class="config-backend">
+                <div class="config-backend-titulo"><i class="fas fa-plug"></i> Conexión con el almacén (una sola vez)</div>
+                <p id="backendEstado" class="config-backend-estado"></p>
+                <label for="backendUrl">Dirección del backend (termina en <code>/exec</code>)</label>
+                <div class="config-backend-fila">
+                    <input type="url" id="backendUrl" placeholder="https://script.google.com/macros/s/AKfy.../exec" autocomplete="off" spellcheck="false">
+                    <button type="button" id="backendGuardar" class="btn btn-primary"><i class="fas fa-floppy-disk"></i> Guardar</button>
+                </div>
+                <button type="button" id="backendBorrar" class="config-backend-borrar">Borrar la dirección guardada</button>
             </div>
         </div>
         <div class="modal-footer">

@@ -31,7 +31,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         // URL del Web App de Google Apps Script (termina en /exec).
         // Pegar acá la URL DESPUÉS de implementar apps-script/Code.gs.
-        URL_APPS_SCRIPT: '',
+        URL_APPS_SCRIPT: 'https://script.google.com/macros/s/AKfycbz7Qs8S9nKL4DLkr9B-dQszVoEp-tFSiOcvk9ZGLqyHbEfQ-SbXaar_bKPnn5onjZKS/exec',
 
         // Validación del PIN también en el servidor (requiere Code.gs + SPREADSHEET_ID)
         USAR_VALIDACION_SERVIDOR: false,
@@ -46,6 +46,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // Con true se usa solo el mismo sitio y raw.githubusercontent.com.
         SIN_API_GITHUB: true,
         DIAS_REGISTRO: 180,
+        CLAVE_BACKEND: 'pedidos_mg_backend_v1',
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
         CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
@@ -813,11 +814,74 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // ---- Envío al backend ----
-    async function enviarAlBackend(payload) {
-        if (!CONFIG.URL_APPS_SCRIPT) {
-            throw new Error('Falta configurar la URL del backend (Apps Script) en index.html → CONFIG.URL_APPS_SCRIPT.');
+    /**
+     * URL del backend. Se puede fijar en CONFIG.URL_APPS_SCRIPT (queda para todos)
+     * o guardar desde la app (Ayuda → Conexión con el almacén), que la deja en
+     * este navegador. Lo guardado desde la app tiene prioridad.
+     */
+    /** ¿El error significa "no hay backend configurado" (con cualquiera de sus textos)? */
+    function esFaltaBackend(motivo) {
+        return /falta configurar la URL|Falta conectar el almacén|Falta la direcci[oó]n del backend|CONFIG\.URL_APPS_SCRIPT/i.test(String(motivo || ''));
+    }
+
+    function urlBackend() {
+        let guardada = '';
+        try { guardada = String(localStorage.getItem(CONFIG.CLAVE_BACKEND) || '').trim(); } catch (e) { guardada = ''; }
+        if (!guardada) return CONFIG.URL_APPS_SCRIPT;
+        return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(guardada) ? guardada : '';
+    }
+
+    function describirUrlBackend() {
+        if (!urlBackend()) return 'sin configurar';
+        return CONFIG.URL_APPS_SCRIPT && urlBackend() === CONFIG.URL_APPS_SCRIPT ? 'configurada' : 'configurada en este navegador';
+    }
+
+    function iniciarConfiguradorBackend() {
+        const entrada = $('backendUrl');
+        const estado = $('backendEstado');
+        if (!entrada || !estado) return;
+
+        function refrescar() {
+            const url = urlBackend();
+            entrada.value = url;
+            if (url) {
+                estado.className = 'config-backend-estado ok';
+                estado.innerHTML = '<i class="fas fa-circle-check"></i> Backend ' + describirUrlBackend() + '. Los pedidos ya se pueden enviar.';
+            } else {
+                estado.className = 'config-backend-estado error';
+                estado.innerHTML = '<i class="fas fa-triangle-exclamation"></i> Todavía no hay backend: los pedidos no se pueden enviar. ' +
+                    'Pegá la dirección del Web App de Apps Script (termina en <code>/exec</code>).';
+            }
         }
-        const res = await fetch(CONFIG.URL_APPS_SCRIPT, {
+
+        $('backendGuardar').addEventListener('click', function () {
+            const valor = String(entrada.value || '').trim();
+            if (!/^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(valor)) {
+                showToast('La dirección tiene que empezar con https://script.google.com/macros/s/ y terminar en /exec.', true);
+                entrada.focus();
+                return;
+            }
+            try { localStorage.setItem(CONFIG.CLAVE_BACKEND, valor); } catch (e) { /* modo privado */ }
+            refrescar();
+            showToast('Conexión guardada en este navegador.');
+        });
+
+        const borrar = $('backendBorrar');
+        if (borrar) borrar.addEventListener('click', function () {
+            try { localStorage.removeItem(CONFIG.CLAVE_BACKEND); } catch (e) { /* nada */ }
+            refrescar();
+            showToast('Se borró la dirección guardada.');
+        });
+
+        refrescar();
+    }
+
+    async function enviarAlBackend(payload) {
+        const url = urlBackend();
+        if (!url) {
+            throw new Error('Falta conectar el almacén: abrí «Ayuda» → «Conexión con el almacén» y pegá la dirección del backend.');
+        }
+        const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
@@ -1005,7 +1069,7 @@ document.addEventListener('DOMContentLoaded', function () {
             );
         } catch (e) {
             const motivo = String(e.message || '');
-            if (/Falta configurar la URL/i.test(motivo)) {
+            if (esFaltaBackend(motivo)) {
                 // Todavía no se configuró el backend: el PIN queda solo en este equipo.
                 guardarPinPendiente(empleadoActual.legajo, sal, hash);
                 empleadoActual.pin = sal + '$' + hash;
@@ -1033,7 +1097,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             const ctrl = new AbortController();
             const timer = setTimeout(function () { ctrl.abort(); }, 8000);
-            const res = await fetch(CONFIG.URL_APPS_SCRIPT, {
+            const res = await fetch(urlBackend(), {
                 method: 'POST',
                 headers: { 'Content-Type': 'text/plain;charset=utf-8' },
                 body: JSON.stringify({ accion: 'login', legajo: legajo, pin: pin }),
@@ -2667,7 +2731,10 @@ document.addEventListener('DOMContentLoaded', function () {
     $('pedidosFecha').addEventListener('change', renderPedidosAlmacen);
 
     // Ayuda
-    $('ayudaBtn').addEventListener('click', function () { $('ayudaModal').style.display = 'flex'; });
+    $('ayudaBtn').addEventListener('click', function () {
+        $('ayudaModal').style.display = 'flex';
+        iniciarConfiguradorBackend();
+    });
 
     // Cierre de modales con Escape
     document.addEventListener('keydown', function (e) {

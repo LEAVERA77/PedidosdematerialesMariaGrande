@@ -325,6 +325,8 @@ PATRON_IMPUTACION = re.compile(
 )
 
 
+SALTO = "\n"
+
 _INVISIBLES = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u200e\u200f\u200b\ufeff"), None)
 _CACHE_PLANES: dict[str, dict[str, str]] = {}
 
@@ -731,7 +733,7 @@ def armar_mail_pedido(nro, pedido) -> str:
         f"Uso         : {pedido['uso']} - {nombres_usos.get(pedido['uso'], '')}\n"
         f"Imputación  : {pedido['imputacion']}\n"
         f"{('Ubicación   : ' + pedido['ubicacion'] + ' - ' + nombres_ubicaciones.get(pedido['ubicacion'], '')) if pedido.get('ubicacion') else ''}"
-        f"{'\n' if pedido.get('ubicacion') else ''}"
+        f"{SALTO if pedido.get('ubicacion') else ''}"
         f"Observaciones: {pedido['observaciones']}\n"
         f"{'-' * 62}\n"
         f"{_lineas_mail(pedido['items'])}\n"

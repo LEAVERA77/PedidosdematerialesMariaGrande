@@ -503,6 +503,20 @@
         .opcional { font-weight: 400; color: var(--text-muted); font-size: 0.78rem; }
         .requerido { color: #c62828; font-weight: 700; }
 
+        /* Conexión con el backend (configurable desde la app) */
+        .config-backend { margin-top: 1.1rem; padding: 0.85rem; border: 1px dashed var(--border-color);
+            border-radius: var(--radius-md); background: var(--surface-color); }
+        .config-backend-titulo { font-weight: 700; margin-bottom: 0.35rem; font-size: 0.9rem; }
+        .config-backend-estado { font-size: 0.82rem; margin-bottom: 0.6rem; color: var(--text-muted); }
+        .config-backend-estado.ok { color: #166534; }
+        .config-backend-estado.error { color: #b91c1c; }
+        .config-backend label { display: block; font-size: 0.8rem; margin-bottom: 0.3rem; color: var(--text-muted); }
+        .config-backend-fila { display: flex; gap: 0.5rem; }
+        .config-backend-fila input { flex: 1; min-width: 0; padding: 0.5rem 0.6rem; border: 1px solid var(--border-color);
+            border-radius: var(--radius-sm); font-size: 0.82rem; font-family: monospace; }
+        .config-backend-borrar { margin-top: 0.45rem; background: none; border: none; cursor: pointer;
+            color: var(--text-muted); font-size: 0.78rem; text-decoration: underline; padding: 0; }
+
         /* ---- Impresión ---- */
         @media print {
             body * { visibility: hidden; }
