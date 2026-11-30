@@ -169,14 +169,14 @@ No hay listas escritas a mano:
 | `Plan_de_Cuentas.xlsx` | **Cuenta** (7 dígitos) | 815 |
 | `Plan de Centros de Costos.xlsx` | **Centro de costo** (4 dígitos) | 197 |
 | `Plan_de_Usos.xls` | **Uso** (4 dígitos) | 402 (395 activos) |
-| `Plan de Ubicaciones Geograficas.xls` | **Ubicación geográfica** (dato informativo, opcional) | 158 |
+| `Plan de Ubicaciones Geograficas.xls` | **Localización** (4 dígitos, obligatoria) | 158 |
 
-El formato pedido es:
+El formato es de **cinco bloques**:
 
 ```
-1-E-<Cuenta>-<Centro de costo>-<Uso>-<Código de obra>
-1-E-00000000-0000-0000-00000000
-ej.: 1-E-5120100-0253-3401-26P02M01
+1-E-<Cuenta (7)>-<Centro de costo (4)>-<Localización (4)>-<Uso (4-5)>-<Código de obra (8)>
+1-E-0000000-0000-0000-0000-00000000
+ej.: 1-E-1555111-0642-3320-3401-26P01M01
 ```
 
 ### Cómo se cargan
@@ -204,7 +204,8 @@ python scripts/build.py
 ### Cómo se elige en pantalla
 
 Con más de 800 cuentas un `<select>` no sirve: **Cuenta**, **Centro de costo**, **Uso** y
-**Ubicación** son buscadores. Se escribe el código o parte del nombre (sin importar acentos ni
+**Localización** son buscadores (los cuatro son obligatorios: los cuatro entran en la
+imputación). Se escribe el código o parte del nombre (sin importar acentos ni
 mayúsculas) y se elige de la lista con el mouse o con ↑ ↓ + Enter. El orden prioriza:
 
 1. el código exacto,
@@ -215,10 +216,15 @@ mayúsculas) y se elige de la lista con el mouse o con ↑ ↓ + Enter. El orden
 El campo se pinta en **verde** cuando el código elegido existe en el plan y en **rojo** cuando
 no coincide con ninguno (y no deja enviar el pedido).
 
-### Ubicación geográfica
+### Localización
 
-Es **opcional** y no forma parte de la imputación: se agrega al mail del pedido para ubicar
-el trabajo (ej.: `3320 · S.E.T. María Grande`).
+Es la **ubicación geográfica** del plan (`3320 · S.E.T. María Grande`) y **sí forma parte de
+la imputación**: es el tercer bloque. Se elige del mismo plan de 158 ubicaciones y viaja
+también al mail del pedido y al remito.
+
+La hoja **Pedidos** del registro tiene una columna **LOCALIZACIÓN** (19 columnas en total).
+El script `crear_registro_inicial.py` migra solo los registros viejos de 18 columnas: agrega
+la columna vacía y conserva los pedidos cargados.
 
 ### Agregar una cuenta nueva sin tocar el código
 
@@ -303,14 +309,23 @@ const SPREADSHEET_ID = '...';      // opcional: planilla de Google para login y 
 
 ### Paso 3 — Pegar la URL en la app y verificar
 
-En `index.html`, dentro de `CONFIG`:
+**Opción A (recomendada, sin tocar código):** abrí la app → botón **Ayuda** →
+**Conexión con el almacén** → pegá la URL `/exec` → **Guardar**. Queda guardada en ese
+navegador y el aviso pasa a verde. Sirve para instalarla rápido en cada PC del almacén.
+
+**Opción B (para todos, de una vez):** en `index.html`, dentro de `CONFIG`:
 
 ```js
 URL_APPS_SCRIPT: 'https://script.google.com/macros/s/AKfy.../exec'
 ```
 
-(Después de editar `index.html` a mano, no hace falta nada más; si preferís editar la fuente,
-cambiá `src/app.js` y ejecutá `python scripts/build.py`.)
+Si editás la fuente, cambiá `src/app.js` y ejecutá `python scripts/build.py`
+(lo guardado con la opción A tiene prioridad sobre este valor).
+
+> **Estado actual del despliegue:** la URL del Web App ya está configurada en
+> `src/app.js` / `index.html`, `Pedidos_Maria_Grande.xlsx` está creado (19 columnas y vacío)
+> y los dos workflows están activos. Falta únicamente revisar *Workflow permissions* (tabla
+> de abajo) si todavía no está en *Read and write*.
 
 Verificaciones en GitHub:
 
@@ -407,7 +422,7 @@ python scripts/build.py        # regenera index.html
 ## 9. Pruebas
 
 ```powershell
-node pruebas/nucleo.test.js         # 85 pruebas del índice, búsqueda y planes de imputación
+node pruebas/nucleo.test.js         # 91 pruebas del índice, búsqueda y planes de imputación
 python pruebas/backend.test.py      # 85 pruebas del backend (Excel temporal, no toca el real)
 npm install --no-save jsdom
 node pruebas/app.dom.test.js        # 47 pruebas de interfaz
@@ -460,7 +475,9 @@ Resultado actual: **217 pruebas en verde** (85 + 85 + 47).
 
 | Síntoma | Causa y solución |
 |---|---|
-| «Falta configurar la URL del backend» | Pegar la URL `/exec` en `CONFIG.URL_APPS_SCRIPT` (paso 3). |
+| «Falta conectar el almacén: abrí «Ayuda» → «Conexión con el almacén»…» | No hay URL `/exec`: usar el configurador del botón **Ayuda** (paso 3, opción A). |
+| «El servidor no registró el pedido» | Ver el run de **Actualizar Pedidos** en la pestaña Actions: el log dice el motivo exacto (legajo, cuenta, uso, etc.). |
+| La Action falla en *Procesar el pedido* | Revisar que *Workflow permissions* esté en **Read and write**; el Excel del pedido lo commitea la propia Action. |
 | «No se pudo leer el maestro del repositorio» | El buscador usa la copia local o el respaldo embebido; verificar que el archivo del maestro esté en la raíz del repo. |
 | «Failed to load resource: api.github.com … ERR_CONNECTION_RESET» | Normal en redes de empresa: la API de GitHub está bloqueada. La app ya lee primero del propio sitio y de `raw.githubusercontent.com`; el aviso no impide operar (usa el respaldo embebido de 2.264 materiales). |
 | «El servidor no registró el pedido» | Revisar la Action **Actualizar Pedidos**: el log dice el motivo exacto (`codigo_obra_invalido`, `matricula_no_en_maestro`, `legajo_inactivo`, etc.). |
