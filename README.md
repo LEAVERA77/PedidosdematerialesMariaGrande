@@ -251,6 +251,42 @@ En todos los casos los destinatarios son:
 | Al registrar la entrega | `ENTREGA PEDIDO P-… · Remito R-…` | Quién despachó, observaciones del despacho y, por línea: pedido / entregado / pendiente / **causa**. |
 | Al anular | `PEDIDO ANULADO P-…` | Quién anuló y el motivo. |
 
+**A quién le llega cada mail** (`apps-script/Code.gs`):
+
+1. **Siempre** a las `CASILLAS_FIJAS` — los tres administradores, el encargado de
+   suministro y los responsables del almacén:
+
+   | Casilla | Quién | Legajo |
+   |---|---|---|
+   | `LVERA@ENERSA.COM.AR` | VERA, LEANDRO FEDERICO (admin) | 10246 |
+   | `FMAIER@ENERSA.COM.AR` | MAIER, FERNANDO (admin) | 12684 |
+   | `LMATEO@ENERSA.COM.AR` | MATEO, LUCAS JUAN MARCOS (admin) | 16088 |
+   | `EECKERT@ENERSA.COM.AR` | ECKERT, ENZO EMANUEL (encargado de suministro) | 11123 |
+   | `GGRIMALDI@ENERSA.COM.AR` | GRIMALDI, GABRIEL | — |
+   | `RGIMENEZ@ENERSA.COM.AR` | GIMENEZ, ROSENDO EMANUEL | 13870 |
+
+2. **Además, al que hizo el pedido**, según su legajo, con la tabla `MAILS_POR_LEGAJO`
+   del `Code.gs`. El mail de la **entrega** y el de la **anulación** también le llegan
+   al solicitante (la app manda `legajo_pedido`).
+
+Las casillas repetidas se descartan solas. Si un legajo no tiene mail cargado, igual
+salen los seis destinatarios fijos.
+
+Para **cambiar o agregar una casilla** se edita solo esta línea del `Code.gs` y se
+vuelve a implementar:
+
+```js
+'18286': 'GGRIMALDI@ENERSA.COM.AR',   // MIGNOLA, LUIS GABRIEL ← la casilla es de Grimaldi
+```
+
+Para verificar qué quedó cargado, en el navegador:
+
+```
+https://script.google.com/macros/s/TU_ID/exec
+```
+
+Devuelve `destinatarios_fijos`, `destinatarios_admin` y `mails_por_legajo`.
+
 * La primera vez hay que **autorizar** el permiso de Gmail al implementar el Apps Script.
 * Cuota de Google: ~100 mails por cuenta y por día (alcanza de sobra para el almacén).
 * Si el mail falla, el pedido **igual queda registrado** (el error va al log del Apps Script).

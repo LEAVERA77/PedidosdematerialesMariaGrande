@@ -2094,6 +2094,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 nro_pedido: nro,
                 legajo: sesion.legajo,
                 admin_legajo: sesion.legajo,
+                // legajo de quien pidió: el mail de entrega/anulación también le llega
+                legajo_pedido: legajoDelPedido(nro),
                 observaciones: observaciones,
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()
@@ -2116,6 +2118,17 @@ document.addEventListener('DOMContentLoaded', function () {
     //      de lo que no puede suplir, y recién ahí se puede cerrar el pedido.
     // =========================================================================
     let despachoActual = null;      // pedido abierto en el formulario de despacho
+
+    /** Legajo de quien hizo el pedido, para avisarle también a él. */
+    function legajoDelPedido(nro) {
+        const buscado = String(nro || '').trim().toUpperCase();
+        if (!buscado) return '';
+        const lista = Array.isArray(pedidosAgrupados) ? pedidosAgrupados : [];
+        for (let i = 0; i < lista.length; i++) {
+            if (String(lista[i].nro || '').trim().toUpperCase() === buscado) return lista[i].legajo || '';
+        }
+        return '';
+    }
 
     async function mostrarDespacho() {
         if (!sesion || !puedeDespachar(sesion.legajo)) {
@@ -2337,6 +2350,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 legajo: sesion.legajo,
                 admin_legajo: sesion.legajo,
                 encargado: sesion.nombre,
+                legajo_pedido: despachoActual.legajo || legajoDelPedido(despachoActual.nro),
                 observaciones: obs,
                 items: items,
                 fecha: fechaHoraLocal(),

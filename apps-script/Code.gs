@@ -31,13 +31,63 @@ const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del
 
 const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
 const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro
-const DESTINATARIOS = [                            // a quién se le avisa cada movimiento
-  'EECKERT@ENERSA.COM.AR',
-  'LMATEO@ENERSA.COM.AR',
-  'FMAIER@ENERSA.COM.AR',
-  'LVERA@ENERSA.COM.AR'
-];
 const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
+
+/**
+ * MAILS POR LEGAJO
+ * ---------------------------------------------------------------------------
+ * Cada movimiento se le avisa a:
+ *   1) todas las CASILLAS_FIJAS (administradores y encargado de suministro, para
+ *      que quede el respaldo en sus cuentas), y
+ *   2) el mail del empleado que hizo el pedido, buscado por su legajo acá abajo.
+ *
+ * Si alguien cambia de casilla, se actualiza SOLO esta lista y no hay que tocar
+ * el código. Para sumar un legajo nuevo: 'LEGAJO': 'MAIL@ENERSA.COM.AR',
+ */
+const MAILS_POR_LEGAJO = {
+  '10246': 'LVERA@ENERSA.COM.AR',     // VERA, LEANDRO FEDERICO      (admin)
+  '11123': 'EECKERT@ENERSA.COM.AR',   // ECKERT, ENZO EMANUEL        (encargado de suministro)
+  '11166': '',                        // OLGIATTI, DUILIO JOAQUIN
+  '11188': '',                        // CIARROCA, ENZO SIMON
+  '11339': '',                        // CESARIO, LEANDRO IVAN
+  '11422': '',                        // CIARROCCA, MANUEL SANTIAGO
+  '11440': '',                        // GRILLE, EMILIANO GABRIEL
+  '12065': '',                        // NARVAEZ, RAUL JORGE
+  '12318': '',                        // VALLE, ROBERTO OMAR
+  '12320': '',                        // GOMEZ, ALEJANDRO DAVID
+  '12322': '',                        // ALTAMIRANO, RODOLFO HERNAN
+  '12323': '',                        // GOMEZ, GERARDO ISIDORO
+  '12324': '',                        // RETAMAR, CARLOS HERNAN
+  '12325': '',                        // NUÑEZ, HECTOR EDUARDO
+  '12663': '',                        // MONZÓN, HUGO CESAR
+  '12684': 'FMAIER@ENERSA.COM.AR',    // MAIER, FERNANDO             (admin)
+  '13810': '',                        // ISAAC, LEANDRO
+  '13870': 'RGIMENEZ@ENERSA.COM.AR',  // GIMENEZ, ROSENDO EMANUEL
+  '16088': 'LMATEO@ENERSA.COM.AR',    // MATEO, LUCAS JUAN MARCOS    (admin)
+  '17902': '',                        // ALBARENQUE, FERNANDO
+  '18286': 'GGRIMALDI@ENERSA.COM.AR', // MIGNOLA, LUIS GABRIEL       ← la casilla es de Grimaldi
+  '18287': '',                        // FERNANDEZ, ARIEL ROBERTO FABIAN
+  '18288': '',                        // BATTISTI, ELIAS IMANOL
+  '18289': '',                        // VARELA, LUIS ALBERTO
+  '18406': ''                         // LARA, DIEGO VALENTIN
+};
+
+/** A quién se le avisa SIEMPRE cada movimiento (administradores y encargado). */
+const CASILLAS_FIJAS = [
+  'LVERA@ENERSA.COM.AR',      // VERA, LEANDRO FEDERICO      · Leg. 10246 · admin
+  'FMAIER@ENERSA.COM.AR',     // MAIER, FERNANDO             · Leg. 12684 · admin
+  'LMATEO@ENERSA.COM.AR',     // MATEO, LUCAS JUAN MARCOS    · Leg. 16088 · admin
+  'EECKERT@ENERSA.COM.AR',    // ECKERT, ENZO EMANUEL        · Leg. 11123 · encargado
+  'GGRIMALDI@ENERSA.COM.AR',  // GRIMALDI, GABRIEL
+  'RGIMENEZ@ENERSA.COM.AR'    // GIMENEZ, ROSENDO EMANUEL    · Leg. 13870
+];
+
+/** Solo los administradores (para los avisos de permiso). */
+const CASILLAS_ADMIN = [
+  'LVERA@ENERSA.COM.AR',
+  'FMAIER@ENERSA.COM.AR',
+  'LMATEO@ENERSA.COM.AR'
+];
 
 /**
  * PLANES OFICIALES DE IMPUTACIÓN
@@ -165,7 +215,11 @@ function doGet(e) {
     version: '2.0',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
-    destinatarios: DESTINATARIOS.join(', '),
+    destinatarios_fijos: CASILLAS_FIJAS.join(', '),
+    destinatarios_admin: CASILLAS_ADMIN.join(', '),
+    mails_por_legajo: Object.keys(MAILS_POR_LEGAJO).filter(function (l) {
+      return !!MAILS_POR_LEGAJO[l];
+    }).map(function (l) { return l + '=' + MAILS_POR_LEGAJO[l]; }).join(', '),
     repo: GH_OWNER + '/' + GH_REPO
   });
 }
@@ -256,10 +310,43 @@ function nombreUso_(codigo) {
   return (USOS && USOS[String(codigo || '').replace(/[^0-9]/g, '')]) || '';
 }
 
-function enviarMail_(asunto, cuerpo, respuestaA) {
-  var opciones = { name: NOMBRE_ALMACEN, to: DESTINATARIOS.join(',') };
+/**
+ * A qué casillas se manda cada aviso: SIEMPRE a las fijas y además al mail del
+ * empleado que corresponde (por legajo). Sin repetidos.
+ */
+function destinatarios_(legajos) {
+  var lista = CASILLAS_FIJAS.slice();
+  (legajos || []).forEach(function (legajo) {
+    var mail = mailDeLegajo_(legajo);
+    if (mail) lista.push(mail);
+  });
+  var vistos = {};
+  return lista.filter(function (m) {
+    var clave = String(m).toUpperCase();
+    if (vistos[clave]) return false;
+    vistos[clave] = true;
+    return true;
+  });
+}
+
+function mailDeLegajo_(legajo) {
+  var l = norm_(legajo);
+  return l && MAILS_POR_LEGAJO[l] ? String(MAILS_POR_LEGAJO[l]).toUpperCase().trim() : '';
+}
+
+/** Junta los legajos de un pedido y de su despacho para saber a quién avisar. */
+function legajosDelPedido_(datos) {
+  return [datos.legajo, datos.legajo_pedido, datos.solicitante_legajo]
+    .map(norm_)
+    .filter(function (l) { return !!l; });
+}
+
+function enviarMail_(asunto, cuerpo, destinatarios, respuestaA) {
+  var para = destinatarios || CASILLAS_FIJAS.slice();
+  if (!para.length) return;
+  var opciones = { name: NOMBRE_ALMACEN };
   if (respuestaA) opciones.replyTo = respuestaA;
-  MailApp.sendEmail(DESTINATARIOS.join(','), asunto, cuerpo, opciones);
+  MailApp.sendEmail(para.join(','), asunto, cuerpo, opciones);
 }
 
 function enviarMailPedido_(datos) {
@@ -288,7 +375,7 @@ function enviarMailPedido_(datos) {
     'Pendiente de despacho por el encargado de suministro.\n';
 
   enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
-              norm_(datos.obra).slice(0, 8), cuerpo);
+              norm_(datos.obra).slice(0, 8), cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
 function enviarMailEntrega_(datos) {
@@ -323,7 +410,8 @@ function enviarMailEntrega_(datos) {
     'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
     ' · Pendiente ' + cantidadTexto_(pendiente) + '\n';
 
-  enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido), cuerpo);
+  enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
+              cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
 function enviarMailAnulacion_(datos) {
@@ -333,7 +421,7 @@ function enviarMailAnulacion_(datos) {
     'Anulado por  : Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n';
-  enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo);
+  enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
 function numeroRemito_(nro) {
