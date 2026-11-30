@@ -7234,7 +7234,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 throw new Error('El servidor no registró el pedido: ' + (respuesta.motivo || 'error desconocido'));
             }
 
-            showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.');
+            const estadoMail = (respuesta && respuesta.mail) || null;
+            if (estadoMail && estadoMail.enviado === false) {
+                showToast('⚠ Pedido ' + nroPedido + ' registrado, pero los mails NO salieron: ' +
+                          (estadoMail.error || 'error de Gmail'), true);
+            } else if (estadoMail && estadoMail.enviado === true) {
+                showToast('✅ Pedido ' + nroPedido + ' enviado · mail a ' +
+                          estadoMail.para.length + ' casillas.');
+            } else {
+                showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.');
+            }
             datos.nro = nroPedido;
             mostrarComprobante(datos, nroPedido);
             confirmarPedidoEnRegistro(datos, nroPedido);

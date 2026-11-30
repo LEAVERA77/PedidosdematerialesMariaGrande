@@ -164,14 +164,21 @@ function doPost(e) {
     guardarRespaldo_(datos);          // copia de respaldo en la planilla (si está configurada)
     var okPedido = dispararGitHub_(datos);
 
+    var estadoMail = { enviado: false, para: [], error: '' };
     if (okPedido) {
       try {
-        enviarMailPedido_(datos);
+        estadoMail = enviarMailPedido_(datos);
       } catch (errMail2) {
+        estadoMail = { enviado: false, para: [], error: String(errMail2) };
         Logger.log('El pedido se registró pero el mail falló: ' + errMail2);
       }
     }
-    return json_({ ok: okPedido, registrado: okPedido, nro_pedido: datos.nro_pedido || '' });
+    return json_({
+      ok: okPedido,
+      registrado: okPedido,
+      nro_pedido: datos.nro_pedido || '',
+      mail: estadoMail
+    });
   } catch (err) {
     return json_({ ok: false, motivo: 'error', detalle: String(err) });
   }
@@ -213,6 +220,32 @@ function doGet(e) {
   if (e && e.parameter && String(e.parameter.planes) === '1') {
     return json_(doGetConPlanes_());
   }
+  /* Diagnóstico de mails:  .../exec?mailtest=10486
+     Manda un mail de prueba y devuelve el resultado exacto de MailApp.
+     Se abre en el navegador: así se ve si Gmail está bloqueando el envío. */
+  if (e && e.parameter && e.parameter.mailtest) {
+    var legajoPrueba = norm_(e.parameter.mailtest);
+    var paraPrueba = destinatarios_([legajoPrueba]);
+    var resultado = enviarMail_(
+      'PRUEBA DE ENVÍO · Pedido de Materiales',
+      'Mail de prueba del Almacén María Grande.' + '\n\n' +
+      'Legajo de prueba: ' + legajoPrueba + '\n' +
+      'Mail de ese legajo: ' + (mailDeLegajo_(legajoPrueba) || '(sin casilla configurada)') + '\n' +
+      'Destinatarios: ' + paraPrueba.join(', ') + '\n\n' +
+      'Si recibís este mail, el envío en general funciona.\n' +
+      'Si este llegó pero los otros no, el problema es del filtro del destinatario.',
+      paraPrueba);
+    return json_({
+      ok: resultado.enviado,
+      legajo: legajoPrueba,
+      mail_del_legajo: mailDeLegajo_(legajoPrueba) || '(sin casilla configurada)',
+      destinatarios: paraPrueba,
+      error: resultado.error,
+      cuota_restante: (function () {
+        try { return MailApp.getRemainingDailyQuota(); } catch (x) { return 'no disponible'; }
+      })()
+    });
+  }
   return json_({
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
@@ -224,6 +257,9 @@ function doGet(e) {
     mails_por_legajo: Object.keys(MAILS_POR_LEGAJO).filter(function (l) {
       return !!MAILS_POR_LEGAJO[l];
     }).map(function (l) { return l + '=' + MAILS_POR_LEGAJO[l]; }).join(', '),
+    cuota_mails_restante: (function () {
+      try { return MailApp.getRemainingDailyQuota(); } catch (x) { return 'no disponible'; }
+    })(),
     repo: GH_OWNER + '/' + GH_REPO
   });
 }
@@ -345,12 +381,23 @@ function legajosDelPedido_(datos) {
     .filter(function (l) { return !!l; });
 }
 
+/**
+ * Manda el mail y DEVUELVE el resultado (nunca lo esconde):
+ *   { enviado: true|false, para: [...], error: '...' }
+ * If falla, el error queda también en el registro de ejecución de Apps Script.
+ */
 function enviarMail_(asunto, cuerpo, destinatarios, respuestaA) {
   var para = destinatarios || CASILLAS_FIJAS.slice();
-  if (!para.length) return;
+  if (!para.length) return { enviado: false, para: [], error: 'sin_destinatarios' };
   var opciones = { name: NOMBRE_ALMACEN };
   if (respuestaA) opciones.replyTo = respuestaA;
-  MailApp.sendEmail(para.join(','), asunto, cuerpo, opciones);
+  try {
+    MailApp.sendEmail(para.join(','), asunto, cuerpo, opciones);
+    return { enviado: true, para: para, error: '' };
+  } catch (err) {
+    Logger.log('MailApp falló: ' + err + ' | para: ' + para.join(','));
+    return { enviado: false, para: para, error: String(err) };
+  }
 }
 
 function enviarMailPedido_(datos) {
@@ -378,7 +425,7 @@ function enviarMailPedido_(datos) {
     'Total: ' + items.length + ' ítem(s) · ' + cantidadTexto_(total) + '\n' +
     'Pendiente de despacho por el encargado de suministro.\n';
 
-  enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
+  return enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
               norm_(datos.obra).slice(0, 8), cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
@@ -414,7 +461,7 @@ function enviarMailEntrega_(datos) {
     'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
     ' · Pendiente ' + cantidadTexto_(pendiente) + '\n';
 
-  enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
+  return enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
               cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
@@ -425,7 +472,7 @@ function enviarMailAnulacion_(datos) {
     'Anulado por  : Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n';
-  enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo, destinatarios_(legajosDelPedido_(datos)));
+  return enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo, destinatarios_(legajosDelPedido_(datos)));
 }
 
 function numeroRemito_(nro) {
