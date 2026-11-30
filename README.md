@@ -22,6 +22,30 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## Buscador de pedidos
+
+El buscador del panel del almacén (y el de *Mis pedidos*) busca **por palabras,
+en cualquier orden**, no por la frase exacta.
+
+Antes se comparaba la frase entera como subcadena, así que **"vera 10246" no
+encontraba nada**: entre el nombre y el legajo hay otros datos (número de
+pedido, fecha, obra…). Ahora alcanza con que aparezcan todas las palabras.
+
+| Escribís | Encuentra |
+|---|---|
+| `vera` | todos los de VERA |
+| `10246` | por legajo |
+| `vera 10246` | lo mismo, en cualquier orden |
+| `2696` | por número de pedido |
+| `abrazadera 0329` | material + prefijo de matrícula |
+| `empresas constructoras` | por el **nombre** de la cuenta |
+
+También indexa los **nombres** de los planes (cuenta, centro de costo,
+localización, uso) además de los códigos, y ahora incluye la **localización**,
+que antes no se buscaba. Con una búsqueda escrita, los filtros de fecha y
+estado dejan de esconder resultados.
+
+
 ## Borrar pedidos pendientes
 
 El **solicitante puede borrar los pedidos que cargó él**, mientras sigan
