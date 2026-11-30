@@ -135,8 +135,14 @@ setTimeout(() => {
                 liUso.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
                 ok($('usoCodigoValor').value === '3401', 'el uso elegido queda en el valor oculto');
 
-                ok($('imputacionValor').textContent === '1-E-5120100-0253-3401-OBRA2026',
-                   'la imputación se arma en pantalla: ' + $('imputacionValor').textContent);
+                escribir($('ubicacion'), '3320');
+                const liUbic = $('ubicacionLista').querySelector('li[data-i]');
+                ok(!!liUbic, 'el buscador de localizaciones encuentra 3320');
+                liUbic.dispatchEvent(new window.Event('mousedown', { bubbles: true }));
+                ok($('ubicacionValor').value === '3320', 'la localización elegida queda en el valor oculto');
+
+                ok($('imputacionValor').textContent === '1-E-5120100-0253-3320-3401-OBRA2026',
+                   'la imputación se arma en pantalla (5 bloques): ' + $('imputacionValor').textContent);
                 escribir($('observacionesPedido'), 'Materiales para la obra');
                 // simular clic en enviar con URL de backend vacía
                 $('enviarPedidoBtn').click();

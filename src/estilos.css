@@ -501,6 +501,7 @@
         .combo.existente input[type="text"] { border-color: var(--ok, #059669); }
         .combo.invalido input[type="text"] { border-color: var(--danger, #dc2626); }
         .opcional { font-weight: 400; color: var(--text-muted); font-size: 0.78rem; }
+        .requerido { color: #c62828; font-weight: 700; }
 
         /* ---- Impresión ---- */
         @media print {

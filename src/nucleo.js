@@ -156,23 +156,46 @@
         return normalizarCatalogo(lista, 0);
     }
 
+    /** Localización geográfica: obligatoria y tiene que existir en el plan. */
+    function validarUbicacion(valor, catalogo) {
+        const v = String(valor || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (!v) return { ok: false, valor: v, mensaje: 'La Localización es obligatoria.' };
+        const plan = Array.isArray(catalogo) && catalogo.length ? catalogo : null;
+        if (plan) {
+            const hallado = plan.find(function (u) { return u.codigo === v; });
+            if (!hallado) return { ok: false, valor: v, mensaje: 'La localización ' + v + ' no existe en el plan de ubicaciones.' };
+            return { ok: true, valor: v, mensaje: hallado.nombre };
+        }
+        return { ok: true, valor: v, mensaje: 'Localización: ' + v };
+    }
+
     /** Centros de costo y ubicaciones geográficas (4 dígitos). */
     function normalizarCentros(lista) {
         return normalizarCatalogo(lista, 0);
     }
 
     /**
-     * Imputación contable con el formato fijo:
-     *      1-E-(cuenta)-Centro de costo-(uso)-(código)
-     * Ej.: 1-E-5120100-4501-3401-26P02M01
+     * Imputación contable con el formato fijo de 5 bloques:
+     *      1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)
+     * Ej.: 1-E-1555111-0642-3320-3401-26P01M01
+     * Cuenta 7 dígitos · centro de costo 4 · localización 4 · uso 4-5 · obra 8.
      */
-    function armarImputacion(cuenta, centroCosto, uso, codigoObra) {
+    function armarImputacion(cuenta, centroCosto, ubicacion, uso, codigoObra) {
         const cta = String(cuenta || '').replace(/[^0-9]/g, '');
         const cc = String(centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
         const us = String(uso || '').replace(/[^0-9]/g, '');
         const cod = String(codigoObra || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-        if (!cta || !cc || !us || !cod) return '';
-        return '1-E-' + cta + '-' + cc + '-' + us + '-' + cod;
+        if (!cta || !cc || !ub || !us || !cod) return '';
+        return '1-E-' + cta + '-' + cc + '-' + ub + '-' + us + '-' + cod;
+    }
+
+    /** Desglosa una imputación 1-E-... en sus cinco partes (o null si no cierra). */
+    function partesImputacion(texto) {
+        const m = String(texto || '').trim().toUpperCase()
+            .match(/^1-E-([0-9]{7})-([0-9A-Z]{4})-([0-9A-Z]{4})-([0-9]{4,5})-([0-9A-Z]{8})$/);
+        if (!m) return null;
+        return { cuenta: m[1], centroCosto: m[2], ubicacion: m[3], uso: m[4], obra: m[5] };
     }
 
     /** Centro de costo: obligatorio y tiene que existir en el plan. */
@@ -445,6 +468,8 @@
         catalogoUsos: catalogoUsos,
         catalogoUbicaciones: catalogoUbicaciones,
         armarImputacion: armarImputacion,
+        partesImputacion: partesImputacion,
+        validarUbicacion: validarUbicacion,
         normalizarCuentas: normalizarCuentas,
         normalizarUsos: normalizarUsos,
         CUENTAS_DEFECTO: CUENTAS_DEFECTO,

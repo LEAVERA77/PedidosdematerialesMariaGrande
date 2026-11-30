@@ -26,8 +26,8 @@
 
 const GH_OWNER = 'LEAVERA77';
 const GH_REPO = 'PedidosdematerialesMariaGrande';
-const GH_TOKEN = 'PEGAR_AQUI_EL_TOKEN';            // fine-grained PAT con "Contents: Read and write"
-const SPREADSHEET_ID = 'PEGAR_AQUI_EL_ID';         // opcional (validación de login + respaldo)
+const GH_TOKEN = '';   // ← pegar acá el fine-grained PAT con "Contents: Read and write"
+const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del servidor)
 
 const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
 const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro
@@ -131,7 +131,7 @@ function doPost(e) {
  * Si no están, devuelve {ok:false, motivo:'sin_planes'}.
  */
 function doGetConPlanes_() {
-  if (!SPREADSHEET_ID || SPREADSHEET_ID === 'PEGAR_AQUI_EL_ID') {
+  if (!SPREADSHEET_ID) {
     return { ok: false, motivo: 'sin_planilla' };
   }
   var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
@@ -163,7 +163,7 @@ function doGet(e) {
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
     version: '2.0',
-    configurado: GH_TOKEN !== 'PEGAR_AQUI_EL_TOKEN',
+    configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     destinatarios: DESTINATARIOS.join(', '),
     repo: GH_OWNER + '/' + GH_REPO
@@ -183,13 +183,19 @@ function puedeDespachar_(legajo) {
   return ADMIN_LEGAJOS.indexOf(l) >= 0 || ENCARGADO_LEGAJOS.indexOf(l) >= 0;
 }
 
-function imputacion_(cuenta, centro, uso, obra) {
+/**
+ * Imputación de 5 bloques:
+ *   1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)
+ * Ej.: 1-E-1555111-0642-3320-3401-26P01M01
+ */
+function imputacion_(cuenta, centro, ubicacion, uso, obra) {
   var c = String(cuenta || '').replace(/[^0-9]/g, '');
   var cc = String(centro || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   var u = String(uso || '').replace(/[^0-9]/g, '');
   var o = norm_(obra).slice(0, 8);
-  if (!c || !cc || !u || !o) return '';
-  return '1-E-' + c + '-' + cc + '-' + u + '-' + o;
+  if (!c || !cc || !ub || !u || !o) return '';
+  return '1-E-' + c + '-' + cc + '-' + ub + '-' + u + '-' + o;
 }
 
 function validarPedido_(datos) {
@@ -202,6 +208,10 @@ function validarPedido_(datos) {
 
   var centro = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   if (!/^[0-9A-Z]{4}$/.test(centro)) return { ok: false, motivo: 'centro_costo_invalido' };
+
+  var ubicacion = String(datos.ubicacion || datos.localizacion || '')
+    .replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!/^[0-9A-Z]{4}$/.test(ubicacion)) return { ok: false, motivo: 'ubicacion_invalida' };
 
   var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
   if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
@@ -261,7 +271,7 @@ function enviarMailPedido_(datos) {
            ' · pedido ' + cantidadTexto_(it.cantidad);
   }).join('\n');
 
-  var imputacion = datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.uso, datos.obra);
+  var imputacion = datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
   var cuerpo =
     'PEDIDO DE MATERIALES ' + (datos.nro_pedido || '') + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
@@ -362,7 +372,7 @@ function norm_(v) {
  * Devuelve {ok:true, nombre} o {ok:false, motivo}.
  */
 function validarLogin_(legajo, pin) {
-  if (!SPREADSHEET_ID || SPREADSHEET_ID === 'PEGAR_AQUI_EL_ID') {
+  if (!SPREADSHEET_ID) {
     return { ok: false, motivo: 'metodo_no_soportado' };
   }
   var legajoNorm = norm_(legajo);
@@ -414,7 +424,7 @@ function hashSha256_(texto) {
  * Hojas: Pedidos + Detalle (mismas columnas que el Excel, versión 2).
  */
 function guardarRespaldo_(datos) {
-  if (!SPREADSHEET_ID || SPREADSHEET_ID === 'PEGAR_AQUI_EL_ID') return;
+  if (!SPREADSHEET_ID) return;
   try {
     var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
     var hp = ss.getSheetByName('Pedidos') || ss.insertSheet('Pedidos');
@@ -433,7 +443,7 @@ function guardarRespaldo_(datos) {
       String(datos.cuenta || '').replace(/[^0-9]/g, ''),
       String(datos.centro_costo || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
       String(datos.uso || '').replace(/[^0-9]/g, ''),
-      datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.uso, datos.obra),
+      datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra),
       datos.observaciones || '', 'PENDIENTE', (datos.items || []).length, total, 0, '', '',
       d.id || datos.dispositivo_id || '', d.huella || datos.dispositivo_huella || ''
     ]);

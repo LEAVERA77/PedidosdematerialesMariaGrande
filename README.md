@@ -253,8 +253,9 @@ En todos los casos los destinatarios son:
 
 ## 5. Instalación (3 pasos)
 
-> **Atajo:** `PUBLICAR_V2.md` tiene la guía completa de PowerShell para publicar esta versión
-> (copiar, pruebas, commit, push, Apps Script y prueba final).
+> **Atajo:** `PUBLICAR_V2.md` tiene la guía de PowerShell para publicar esta versión
+> (copiar, pruebas, commit, push y prueba final) y `APPS_SCRIPT_PASO_A_PASO.md` el paso a paso
+> del backend (token, permisos de Gmail, implementar y probar).
 
 ### Paso 1 — Archivos en el repositorio
 
@@ -461,6 +462,7 @@ Resultado actual: **217 pruebas en verde** (85 + 85 + 47).
 |---|---|
 | «Falta configurar la URL del backend» | Pegar la URL `/exec` en `CONFIG.URL_APPS_SCRIPT` (paso 3). |
 | «No se pudo leer el maestro del repositorio» | El buscador usa la copia local o el respaldo embebido; verificar que el archivo del maestro esté en la raíz del repo. |
+| «Failed to load resource: api.github.com … ERR_CONNECTION_RESET» | Normal en redes de empresa: la API de GitHub está bloqueada. La app ya lee primero del propio sitio y de `raw.githubusercontent.com`; el aviso no impide operar (usa el respaldo embebido de 2.264 materiales). |
 | «El servidor no registró el pedido» | Revisar la Action **Actualizar Pedidos**: el log dice el motivo exacto (`codigo_obra_invalido`, `matricula_no_en_maestro`, `legajo_inactivo`, etc.). |
 | El pedido no aparece en «Mis pedidos» | El Excel tarda 1-2 minutos (Action + CDN). El botón **Actualizar** vuelve a leerlo. |
 | «PIN incorrecto» en otro equipo | El PIN creado sin backend configurado queda solo en ese equipo; con la URL configurada se sincroniza al Excel. |

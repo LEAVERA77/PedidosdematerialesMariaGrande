@@ -47,13 +47,14 @@ def main() -> int:
             "usuario": "CIARROCA, ENZO SIMON",
             "dispositivo": {"id": "DV-8F31C2A47B90", "huella": "b" * 64},
         }
-        def datos(nro, fecha, obra, cuenta, cc, uso, obs, items):
+        def datos(nro, fecha, obra, cuenta, cc, ubicacion, uso, obs, items):
             return dict(base, nro_pedido=nro, fecha=fecha, obra=obra, cuenta=cuenta,
-                        centro_costo=cc, uso=uso, observaciones=obs, items=items)
+                        centro_costo=cc, ubicacion=ubicacion, uso=uso,
+                        observaciones=obs, items=items)
 
         # 1) Pedido viejo: ya despachado completo por el encargado (11123)
         ejecutar(datos("P-20261128-091512-4821", "2026-11-28 09:15", "26P02M01",
-                       "5120100", "0253", "3401", "Reparación de línea de MT en zona rural",
+                       "5120100", "0253", "3320", "3401", "Reparación de línea de MT en zona rural",
                        [{"matricula": "01511306473", "cantidad": 5},
                         {"matricula": "01531010028", "cantidad": 2.5}]))
         ejecutar({"accion": "pedido_entregar", "nro_pedido": "P-20261128-091512-4821",
@@ -64,14 +65,14 @@ def main() -> int:
 
         # 2) Pedido pendiente (para probar el despacho parcial)
         ejecutar(datos("P-20261130-101500-1234", "2026-11-30 10:15", "26P02M02",
-                       "1555111", "0262", "3301", "Cambio de medidores en barrio Norte",
+                       "1555111", "0262", "1550", "3301", "Cambio de medidores en barrio Norte",
                        [{"matricula": "01700101084", "cantidad": 2},
                         {"matricula": "01700130088", "cantidad": 4},
                         {"matricula": "03306005029", "cantidad": 8}]))
 
         # 3) Pedido anulado
         ejecutar(datos("P-20261130-113002-7731", "2026-11-30 11:30", "00000000",
-                       "5120400", "0254", "3403", "Mantenimiento de subestación",
+                       "5120400", "0254", "3348", "3403", "Mantenimiento de subestación",
                        [{"matricula": "7001000012", "cantidad": 1},
                         {"matricula": "01511306473", "cantidad": 12}]))
         ejecutar({"accion": "pedido_anular", "nro_pedido": "P-20261130-113002-7731",
@@ -79,7 +80,7 @@ def main() -> int:
 
         # 4) Pedido con entrega parcial y su causa (remito con pendiente)
         ejecutar(datos("P-20261130-120000-5555", "2026-11-30 12:00", "26P03M01",
-                       "1550341", "0263", "3701", "Cambio de transformador en SETD",
+                       "1550341", "0263", "3350", "3701", "Cambio de transformador en SETD",
                        [{"matricula": "01700101084", "cantidad": 10},
                         {"matricula": "03306005029", "cantidad": 6}]))
         ejecutar({"accion": "pedido_entregar", "nro_pedido": "P-20261130-120000-5555",

@@ -515,6 +515,7 @@
         .combo.existente input[type="text"] { border-color: var(--ok, #059669); }
         .combo.invalido input[type="text"] { border-color: var(--danger, #dc2626); }
         .opcional { font-weight: 400; color: var(--text-muted); font-size: 0.78rem; }
+        .requerido { color: #c62828; font-weight: 700; }
 
         /* ---- Impresión ---- */
         @media print {
@@ -816,7 +817,7 @@
             <span class="obra-hint" id="usoHint"></span>
         </div>
         <div class="field-group ancho-completo">
-            <label for="ubicacion">Ubicación geográfica <span class="opcional">(opcional)</span></label>
+            <label for="ubicacion">Localización <span class="requerido">*</span></label>
             <div class="combo" id="comboUbicacion">
                 <input type="text" id="ubicacion" autocomplete="off" spellcheck="false"
                        placeholder="Ej.: 3320 · S.E.T. María Grande" aria-autocomplete="list"
@@ -825,14 +826,14 @@
                 <input type="hidden" id="ubicacionValor">
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
-            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Datos del plan de ubicaciones geográficas (no forma parte de la imputación).</span>
+            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Localización geográfica: forma parte de la imputación.</span>
         </div>
     </div>
 
     <div class="imputacion-box" id="imputacionBox">
         <div class="imputacion-titulo"><i class="fas fa-link"></i> Imputación</div>
         <div class="imputacion-valor" id="imputacionValor">1-E-…</div>
-        <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(uso)-(código)</strong></div>
+        <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)</strong></div>
     </div>
 
     <div class="field-group" style="margin: 1.5rem 0;">
@@ -1225,23 +1226,46 @@
         return normalizarCatalogo(lista, 0);
     }
 
+    /** Localización geográfica: obligatoria y tiene que existir en el plan. */
+    function validarUbicacion(valor, catalogo) {
+        const v = String(valor || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (!v) return { ok: false, valor: v, mensaje: 'La Localización es obligatoria.' };
+        const plan = Array.isArray(catalogo) && catalogo.length ? catalogo : null;
+        if (plan) {
+            const hallado = plan.find(function (u) { return u.codigo === v; });
+            if (!hallado) return { ok: false, valor: v, mensaje: 'La localización ' + v + ' no existe en el plan de ubicaciones.' };
+            return { ok: true, valor: v, mensaje: hallado.nombre };
+        }
+        return { ok: true, valor: v, mensaje: 'Localización: ' + v };
+    }
+
     /** Centros de costo y ubicaciones geográficas (4 dígitos). */
     function normalizarCentros(lista) {
         return normalizarCatalogo(lista, 0);
     }
 
     /**
-     * Imputación contable con el formato fijo:
-     *      1-E-(cuenta)-Centro de costo-(uso)-(código)
-     * Ej.: 1-E-5120100-4501-3401-26P02M01
+     * Imputación contable con el formato fijo de 5 bloques:
+     *      1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)
+     * Ej.: 1-E-1555111-0642-3320-3401-26P01M01
+     * Cuenta 7 dígitos · centro de costo 4 · localización 4 · uso 4-5 · obra 8.
      */
-    function armarImputacion(cuenta, centroCosto, uso, codigoObra) {
+    function armarImputacion(cuenta, centroCosto, ubicacion, uso, codigoObra) {
         const cta = String(cuenta || '').replace(/[^0-9]/g, '');
         const cc = String(centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
         const us = String(uso || '').replace(/[^0-9]/g, '');
         const cod = String(codigoObra || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-        if (!cta || !cc || !us || !cod) return '';
-        return '1-E-' + cta + '-' + cc + '-' + us + '-' + cod;
+        if (!cta || !cc || !ub || !us || !cod) return '';
+        return '1-E-' + cta + '-' + cc + '-' + ub + '-' + us + '-' + cod;
+    }
+
+    /** Desglosa una imputación 1-E-... en sus cinco partes (o null si no cierra). */
+    function partesImputacion(texto) {
+        const m = String(texto || '').trim().toUpperCase()
+            .match(/^1-E-([0-9]{7})-([0-9A-Z]{4})-([0-9A-Z]{4})-([0-9]{4,5})-([0-9A-Z]{8})$/);
+        if (!m) return null;
+        return { cuenta: m[1], centroCosto: m[2], ubicacion: m[3], uso: m[4], obra: m[5] };
     }
 
     /** Centro de costo: obligatorio y tiene que existir en el plan. */
@@ -1514,6 +1538,8 @@
         catalogoUsos: catalogoUsos,
         catalogoUbicaciones: catalogoUbicaciones,
         armarImputacion: armarImputacion,
+        partesImputacion: partesImputacion,
+        validarUbicacion: validarUbicacion,
         normalizarCuentas: normalizarCuentas,
         normalizarUsos: normalizarUsos,
         CUENTAS_DEFECTO: CUENTAS_DEFECTO,
@@ -5487,6 +5513,9 @@ document.addEventListener('DOMContentLoaded', function () {
         MAX_ITEMS: 0,
         // Archivo opcional del repositorio con cuentas y usos (se puede editar sin tocar el código)
         CATALOGOS_ARCHIVO: 'cuentas_usos.xlsx',
+        // La API de api.github.com suele estar bloqueada por el proxy de la empresa.
+        // Con true se usa solo el mismo sitio y raw.githubusercontent.com.
+        SIN_API_GITHUB: true,
         DIAS_REGISTRO: 180,
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
@@ -5802,14 +5831,33 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    /** Descarga un archivo del repositorio (raw primero, API de GitHub como respaldo). */
+    /**
+     * Descarga un archivo del repositorio.
+     * El orden importa: primero el mismo sitio (GitHub Pages lo sirve junto al
+     * index.html), después raw.githubusercontent (un solo salto) y al final la
+     * API de GitHub. Si algo está bloqueado por el proxy de la empresa, con el
+     * primero alcanza y se evita el "ERR_CONNECTION_RESET" de api.github.com.
+     */
+    function armarFuentes(nombreArchivo, bust) {
+        const relativa = nombreArchivo.split('/').map(encodeURIComponent).join('/');
+        const absoluta = encodeURIComponent(nombreArchivo);
+        const fuentes = [];
+        // 1) El propio sitio (GitHub Pages): mismo dominio, sin saltos, inmune al proxy.
+        if (location.protocol === 'http:' || location.protocol === 'https:') {
+            fuentes.push({ url: './' + relativa + '?' + bust, api: false });
+        }
+        // 2) raw.githubusercontent.com
+        fuentes.push({ url: 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + absoluta + '?' + bust, api: false });
+        // La API solo como último recurso: en muchas redes de empresa está bloqueada.
+        if (!CONFIG.SIN_API_GITHUB) {
+            fuentes.push({ url: 'https://api.github.com/repos/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/contents/' + absoluta + '?ref=' + CONFIG.GH_RAMA + '&' + bust, api: true });
+        }
+        return fuentes;
+    }
+
     async function descargarArchivoRepo(nombreArchivo, timeoutMs) {
         const bust = 't=' + Date.now() + '-' + Math.random().toString(16).slice(2);
-        const ruta = encodeURIComponent(nombreArchivo);
-        const fuentes = [
-            { url: 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + ruta + '?' + bust, api: false },
-            { url: 'https://api.github.com/repos/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/contents/' + ruta + '?ref=' + CONFIG.GH_RAMA + '&' + bust, api: true }
-        ];
+        const fuentes = armarFuentes(nombreArchivo, bust);
         let ultimoError = null;
         for (let i = 0; i < fuentes.length; i++) {
             const fuente = fuentes[i];
@@ -6605,6 +6653,9 @@ document.addEventListener('DOMContentLoaded', function () {
         const vUso = N.validarUso(uso, USOS);
         if (!vUso.ok) { showToast(vUso.mensaje, true); $('usoCodigo').focus(); return null; }
         const ubicacion = valorCombo('ubicacion');
+        const vUbicacion = N.validarUbicacion(ubicacion, UBICACIONES);
+        if (!vUbicacion.ok) { showToast(vUbicacion.mensaje, true); $('ubicacion').focus(); return null; }
+        const ubicacionCodigo = vUbicacion.valor;
         const observaciones = $('observacionesPedido').value.replace(/\s+/g, ' ').trim();
         if (observaciones.length < 3) {
             showToast('El código y las observaciones son obligatorios (mínimo 3 caracteres).', true);
@@ -6680,7 +6731,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const total = unicos.reduce(function (a, it) { return a + it.cantidad; }, 0);
         if (total >= 1000000) { showToast('La cantidad total del pedido es demasiado grande.', true); return null; }
 
-        const imputacion = N.armarImputacion(cuenta, cc.valor, uso, obra.valor);
+        const imputacion = N.armarImputacion(cuenta, cc.valor, ubicacionCodigo, uso, obra.valor);
         return {
             fecha: $('fecha').value + ' ' + horaLocal(),
             obra: obra.valor,
@@ -6690,8 +6741,8 @@ document.addEventListener('DOMContentLoaded', function () {
             centroCostoNombre: nombreDeCentro(cc.valor),
             usoCodigo: uso,
             usoNombre: nombreDeUso(uso),
-            ubicacion: ubicacion,
-            ubicacionNombre: nombreDeUbicacion(ubicacion),
+            ubicacion: ubicacionCodigo,
+            ubicacionNombre: nombreDeUbicacion(ubicacionCodigo),
             observaciones: observaciones,
             imputacion: imputacion,
             items: unicos
@@ -6937,7 +6988,9 @@ document.addEventListener('DOMContentLoaded', function () {
         combos.usoCodigo = prepararCombo('usoCodigo', null, {
             alElegir: actualizarImputacion, alEscribir: actualizarImputacion
         });
-        combos.ubicacion = prepararCombo('ubicacion', null, {});
+        combos.ubicacion = prepararCombo('ubicacion', null, {
+            alElegir: actualizarImputacion, alEscribir: actualizarImputacion
+        });
         cargarCatalogoCuentasUsos();
     }
 
@@ -6975,9 +7028,10 @@ document.addEventListener('DOMContentLoaded', function () {
         const uso = valorCombo('usoCodigo');
         const obra = N.validarObra($('codigoObra').value);
 
-        const imputacion = N.armarImputacion(cuenta, centro, uso, obra.valor);
+        const ubicacion = valorCombo('ubicacion');
+        const imputacion = N.armarImputacion(cuenta, centro, ubicacion, uso, obra.valor);
         const valor = $('imputacionValor');
-        valor.textContent = imputacion || '1-E-' + (cuenta || '…') + '-' + (centro || '…') + '-' + (uso || '…') + '-' + (obra.valor || '…');
+        valor.textContent = imputacion || '1-E-' + (cuenta || '…') + '-' + (centro || '…') + '-' + (ubicacion || '…') + '-' + (uso || '…') + '-' + (obra.valor || '…');
         valor.classList.toggle('incompleta', !imputacion);
 
         const vCuenta = N.validarCuenta(cuenta, CUENTAS);
@@ -6993,6 +7047,15 @@ document.addEventListener('DOMContentLoaded', function () {
         hintCc.innerHTML = cc.valor
             ? (cc.ok ? '<i class="fas fa-circle-check"></i> ' + escaparHTML(cc.mensaje) : '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(cc.mensaje))
             : '<i class="fas fa-circle-info"></i> Lo indica el sector solicitante (obligatorio).';
+
+        const vUbic = N.validarUbicacion(ubicacion, UBICACIONES);
+        const hintUbic = $('ubicacionHint');
+        if (hintUbic) {
+            hintUbic.className = 'obra-hint' + (ubicacion ? (vUbic.ok ? ' ok' : ' error') : '');
+            hintUbic.innerHTML = ubicacion
+                ? (vUbic.ok ? '<i class="fas fa-circle-check"></i> ' + escaparHTML(vUbic.mensaje) : '<i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(vUbic.mensaje))
+                : '<i class="fas fa-circle-info"></i> Localización geográfica según el plan de ubicaciones.';
+        }
 
         const vUso = N.validarUso(uso, USOS);
         const hintUso = $('usoHint');

@@ -1,0 +1,54 @@
+name: Actualizar Pedidos
+
+# Se dispara desde el Google Apps Script (repository_dispatch) o a mano
+# desde la pestaña Actions (Run workflow) para pruebas sin escribir datos.
+on:
+  repository_dispatch:
+    types: [actualizar_pedidos]
+  workflow_dispatch:
+
+# Evita que dos operaciones simultáneas pisen el Excel
+concurrency:
+  group: actualizar-pedidos
+  cancel-in-progress: false
+
+jobs:
+  actualizar:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Instalar dependencias
+        run: pip install openpyxl xlrd
+
+      - name: Crear el registro si no existe
+        run: python scripts/crear_registro_inicial.py
+
+      - name: Procesar el pedido
+        if: github.event_name == 'repository_dispatch'
+        env:
+          DATOS: ${{ toJson(github.event.client_payload) }}
+        run: |
+          set -o pipefail
+          python scripts/procesar_pedido.py | tee salida.txt
+          echo "### Resultado" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          head -c 60000 salida.txt >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+
+      - name: Commit y Push
+        if: github.event_name == 'repository_dispatch'
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add Pedidos_Maria_Grande.xlsx
+          git diff --cached --quiet || git commit -m "Pedidos: ${{ github.event.client_payload.accion }} · ${{ github.event.client_payload.nro_pedido }} · Legajo ${{ github.event.client_payload.legajo }}"
+          git push

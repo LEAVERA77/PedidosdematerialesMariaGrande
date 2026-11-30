@@ -1,0 +1,15 @@
+# Dependencias y entornos
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Archivos de prueba generados con datos de ejemplo (no subir al repo real)
+Pedidos_Maria_Grande.demo.xlsx
+
+# Excel temporales de Excel/LibreOffice
+~$*.xlsx
+~$*.xls

@@ -208,19 +208,32 @@ grupo('Validación contra el plan (cuenta, centro de costo y uso)');
     ok(N.validarUso('9999', usos).ok === false, 'un uso que no está en el plan se rechaza');
 }
 
-grupo('Imputación contable (formato 1-E-cuenta-centro-uso-código)');
+grupo('Imputación contable (1-E-cuenta-centro-localización-uso-código)');
 {
-    ok(N.armarImputacion('5120100', '0253', '3401', '26P02M01') === '1-E-5120100-0253-3401-26P02M01',
-       'arma la imputación con el formato fijo');
-    ok(N.armarImputacion('1555111', '0262', '3301', '00000000') === '1-E-1555111-0262-3301-00000000',
+    ok(N.armarImputacion('1555111', '0642', '3320', '3401', '26P01M01') === '1-E-1555111-0642-3320-3401-26P01M01',
+       'arma la imputación de 5 bloques con el formato fijo');
+    ok(N.armarImputacion('1555111', '0262', '1550', '3301', '00000000') === '1-E-1555111-0262-1550-3301-00000000',
        'funciona con el código de mantenimiento 00000000');
-    ok(N.armarImputacion('5120100', '', '3401', '26P02M01') === '', 'sin centro de costo no arma la imputación');
-    ok(N.armarImputacion('', '0253', '3401', '26P02M01') === '', 'sin cuenta no arma la imputación');
-    ok(N.armarImputacion('5120100', '0253', '3401', '26P02').length > 0,
+    ok(N.armarImputacion('5120100', '', '3320', '3401', '26P02M01') === '', 'sin centro de costo no arma la imputación');
+    ok(N.armarImputacion('5120100', '0253', '', '3401', '26P02M01') === '', 'sin localización no arma la imputación');
+    ok(N.armarImputacion('', '0253', '3320', '3401', '26P02M01') === '', 'sin cuenta no arma la imputación');
+    ok(N.armarImputacion('5120100', '0253', '3320', '3401', '26P02').length > 0,
        'con un código corto igual arma (la longitud la controla validarObra)');
-    ok(/^1-E-[0-9]{7}-[0-9A-Z]{1,8}-[0-9]{4,5}-[0-9A-Z]{8}$/.test(
-        N.armarImputacion('5120400', '0254', '3404', '26P03M01')),
-       'la imputación respeta el patrón 1-E-00000000-0000-0000-00000000');
+    ok(/^1-E-[0-9]{7}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9]{4,5}-[0-9A-Z]{8}$/.test(
+        N.armarImputacion('5120400', '0254', '3348', '3404', '26P03M01')),
+       'la imputación respeta el patrón 1-E-00000000-0000-0000-0000-00000000');
+
+    const partes = N.partesImputacion('1-E-1555111-0642-3320-3401-26P01M01');
+    ok(partes && partes.cuenta === '1555111' && partes.centroCosto === '0642'
+        && partes.ubicacion === '3320' && partes.uso === '3401' && partes.obra === '26P01M01',
+       'desglosa correctamente los cinco bloques');
+    ok(N.partesImputacion('1-E-1555111-0642-3401-26P01M01') === null,
+       'el formato viejo de 4 bloques ya no es válido');
+
+    ok(N.validarUbicacion('3320', N.catalogoUbicaciones()).ok === true, 'la localización 3320 es válida');
+    ok(N.validarUbicacion('', N.catalogoUbicaciones()).ok === false, 'la localización vacía se rechaza');
+    ok(N.validarUbicacion('9999', N.catalogoUbicaciones()).ok === false,
+       'una localización que no está en el plan se rechaza');
 
     // el plan se puede ampliar sin perder lo que ya tenía
     const ampliado = N.normalizarCuentas(N.catalogoCuentas().concat([{ codigo: '1555200', nombre: 'Herramientas' }]), 0);

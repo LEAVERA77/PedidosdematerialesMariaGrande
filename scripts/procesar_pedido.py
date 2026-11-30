@@ -84,9 +84,10 @@ HOJAS = {
     "Empleados": ["LEGAJO", "APELLIDO Y NOMBRE", "PIN", "ACTIVO",
                   "PIN ACTUALIZADO", "NOTAS", "ALTA"],
     "Pedidos": ["N° PEDIDO", "FECHA", "LEGAJO", "EMPLEADO", "CÓDIGO DE OBRA",
-                "CUENTA", "CENTRO DE COSTO", "USO", "IMPUTACIÓN", "OBSERVACIONES",
-                "ESTADO", "ÍTEMS", "CANTIDAD PEDIDA", "CANTIDAD ENTREGADA",
-                "FECHA ENTREGA", "ENTREGADO POR", "DISPOSITIVO", "HUELLA"],
+                "CUENTA", "CENTRO DE COSTO", "LOCALIZACIÓN", "USO", "IMPUTACIÓN",
+                "OBSERVACIONES", "ESTADO", "ÍTEMS", "CANTIDAD PEDIDA",
+                "CANTIDAD ENTREGADA", "FECHA ENTREGA", "ENTREGADO POR",
+                "DISPOSITIVO", "HUELLA"],
     "Detalle": ["N° PEDIDO", "FECHA", "LEGAJO", "CÓDIGO DE OBRA", "MATRÍCULA",
                 "DESCRIPCIÓN", "UM", "CANTIDAD", "CANTIDAD ENTREGADA",
                 "PENDIENTE", "CAUSA", "ESTADO"],
@@ -304,15 +305,24 @@ def normalizar_obra(o) -> str:
     return re.sub(r"[^0-9A-Za-z]", "", str(o or "")).upper()[:8]
 
 
-def armar_imputacion(cuenta, centro_costo, uso, obra) -> str:
-    """Formato fijo: 1-E-(cuenta)-(centro de costo)-(uso)-(código)."""
+def armar_imputacion(cuenta, centro_costo, ubicacion, uso, obra) -> str:
+    """Formato fijo de 5 bloques:
+    1-E-(cuenta)-(centro de costo)-(localizacion)-(uso)-(codigo)
+    Ej.: 1-E-1555111-0642-3320-3401-26P01M01
+    """
     cta = re.sub(r"[^0-9]", "", str(cuenta or ""))
     cc = re.sub(r"[^0-9A-Za-z]", "", str(centro_costo or "")).upper()
+    ub = re.sub(r"[^0-9A-Za-z]", "", str(ubicacion or "")).upper()
     us = re.sub(r"[^0-9]", "", str(uso or ""))
     cod = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()
-    if not (cta and cc and us and cod):
+    if not (cta and cc and ub and us and cod):
         return ""
-    return f"1-E-{cta}-{cc}-{us}-{cod}"
+    return f"1-E-{cta}-{cc}-{ub}-{us}-{cod}"
+
+
+PATRON_IMPUTACION = re.compile(
+    r"^1-E-[0-9]{7}-[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9]{4,5}-[0-9A-Z]{8}$"
+)
 
 
 _INVISIBLES = dict.fromkeys(map(ord, "\u202a\u202b\u202c\u202d\u202e\u200e\u200f\u200b\ufeff"), None)
@@ -504,6 +514,15 @@ def validar_pedido(datos, wb, maestro):
     if centro_costo not in centros_validos:
         raise ErrorPedido("centro_costo_no_en_plan")
 
+    ubicacion = re.sub(r"[^0-9A-Za-z]", "", str(
+        datos.get("ubicacion") or datos.get("localizacion") or "")).upper()[:8]
+    ubicaciones_validas = dict(plan_ubicaciones())
+    ubicaciones_validas.update({u: n for u, n in _leer_catalogo("Ubicaciones", 4, 8).items()})
+    if not ubicacion:
+        raise ErrorPedido("ubicacion_invalida")
+    if ubicacion not in ubicaciones_validas:
+        raise ErrorPedido("ubicacion_no_en_plan")
+
     uso = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
     usos_validos = dict(plan_usos())
     usos_validos.update({u: n for u, n in cargar_usos_personalizados().items()})
@@ -514,8 +533,8 @@ def validar_pedido(datos, wb, maestro):
     if len(observaciones) < 3 or len(observaciones) > 500:
         raise ErrorPedido("observaciones_invalidas")
 
-    imputacion = armar_imputacion(cuenta, centro_costo, uso, obra)
-    if not imputacion:
+    imputacion = armar_imputacion(cuenta, centro_costo, ubicacion, uso, obra)
+    if not imputacion or not PATRON_IMPUTACION.match(imputacion):
         raise ErrorPedido("imputacion_invalida")
 
     items = datos.get("items")
@@ -565,7 +584,7 @@ def validar_pedido(datos, wb, maestro):
         "legajo": legajo,
         "empleado": empleado,
         "obra": obra,
-        "ubicacion": re.sub(r"[^0-9A-Za-z]", "", str(datos.get("ubicacion") or "")).upper()[:8],
+        "ubicacion": ubicacion,
         "cuenta": cuenta,
         "centro_costo": centro_costo,
         "uso": uso,
@@ -604,6 +623,7 @@ def crear_pedido(datos):
         pedido["obra"],                        # CÓDIGO DE OBRA
         pedido["cuenta"],                      # CUENTA
         pedido["centro_costo"],                # CENTRO DE COSTO
+        pedido["ubicacion"],                   # LOCALIZACIÓN
         pedido["uso"],                         # USO
         pedido["imputacion"],                  # IMPUTACIÓN
         pedido["observaciones"],               # OBSERVACIONES
@@ -887,6 +907,7 @@ def registrar_entrega(datos):
         "obra": str(reg.get("CÓDIGO DE OBRA") or ""),
         "cuenta": str(reg.get("CUENTA") or ""),
         "centro_costo": str(reg.get("CENTRO DE COSTO") or ""),
+        "ubicacion": str(reg.get("LOCALIZACIÓN") or ""),
         "uso": str(reg.get("USO") or ""),
         "imputacion": str(reg.get("IMPUTACIÓN") or ""),
         "observaciones": str(reg.get("OBSERVACIONES") or ""),

@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Crea Pedidos_Maria_Grande.xlsx con las hojas y los 25 empleados (sin PIN).
-Si el archivo ya existe, NO lo toca: los pedidos y PIN vigentes se conservan.
+Si el archivo ya existe, sólo agrega las columnas nuevas: los pedidos y PIN se conservan.
 
 Uso:  python scripts/crear_registro_inicial.py
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 
 RAIZ = Path(__file__).resolve().parent.parent
@@ -21,9 +21,10 @@ HOJAS = {
     "Empleados": ["LEGAJO", "APELLIDO Y NOMBRE", "PIN", "ACTIVO",
                   "PIN ACTUALIZADO", "NOTAS", "ALTA"],
     "Pedidos": ["N° PEDIDO", "FECHA", "LEGAJO", "EMPLEADO", "CÓDIGO DE OBRA",
-                "CUENTA", "CENTRO DE COSTO", "USO", "IMPUTACIÓN", "OBSERVACIONES",
-                "ESTADO", "ÍTEMS", "CANTIDAD PEDIDA", "CANTIDAD ENTREGADA",
-                "FECHA ENTREGA", "ENTREGADO POR", "DISPOSITIVO", "HUELLA"],
+                "CUENTA", "CENTRO DE COSTO", "LOCALIZACIÓN", "USO", "IMPUTACIÓN",
+                "OBSERVACIONES", "ESTADO", "ÍTEMS", "CANTIDAD PEDIDA",
+                "CANTIDAD ENTREGADA", "FECHA ENTREGA", "ENTREGADO POR",
+                "DISPOSITIVO", "HUELLA"],
     "Detalle": ["N° PEDIDO", "FECHA", "LEGAJO", "CÓDIGO DE OBRA", "MATRÍCULA",
                 "DESCRIPCIÓN", "UM", "CANTIDAD", "CANTIDAD ENTREGADA",
                 "PENDIENTE", "CAUSA", "ESTADO"],
@@ -65,9 +66,40 @@ FILL_CAB = PatternFill("solid", fgColor="0F172A")
 FUENTE_CAB = Font(color="FFFFFF", bold=True)
 
 
+def migrar_columnas(wb) -> list[str]:
+    """Agrega las columnas nuevas sin tocar los datos ni los pedidos existentes.
+
+    v2.1 sumó LOCALIZACIÓN a la hoja Pedidos (entre CENTRO DE COSTO y USO).
+    Se inserta la columna vacía y se corren los títulos; las filas ya cargadas
+    quedan con la celda de localización en blanco.
+    """
+    cambios = []
+    for hoja, columnas in HOJAS.items():
+        if hoja not in wb.sheetnames:
+            continue
+        ws = wb[hoja]
+        actuales = [str(ws.cell(row=1, column=i).value or "").strip() for i in range(1, len(columnas) + 2)]
+        faltantes = [c for c in columnas if c not in actuales]
+        if not faltantes:
+            continue
+        # insertar cada columna faltante en la posición que le corresponde
+        for col in faltantes:
+            destino = columnas.index(col) + 1
+            ws.insert_cols(destino)
+            ws.cell(row=1, column=destino, value=col)
+            cambios.append(f"{hoja}: + {col} (columna {destino})")
+    return cambios
+
+
 def main() -> int:
     if REGISTRO.exists():
-        print(f"{REGISTRO.name} ya existe: no se modifica (se conservan pedidos y PIN).")
+        wb = load_workbook(REGISTRO)
+        cambios = migrar_columnas(wb)
+        if cambios:
+            wb.save(REGISTRO)
+            print(f"{REGISTRO.name}: columnas migradas → " + "; ".join(cambios))
+        else:
+            print(f"{REGISTRO.name} ya existe y está al día: no se modifica.")
         return 0
 
     wb = Workbook()
@@ -90,8 +122,8 @@ def main() -> int:
     anchos = {
         "Empleados": {"A": 10, "B": 32, "C": 16, "D": 8, "E": 16, "F": 34, "G": 10},
         "Pedidos": {"A": 26, "B": 18, "C": 10, "D": 30, "E": 12, "F": 12, "G": 14,
-                    "H": 8, "I": 30, "J": 46, "K": 12, "L": 8, "M": 14, "N": 16,
-                    "O": 18, "P": 26, "Q": 16, "R": 40},
+                    "H": 14, "I": 8, "J": 36, "K": 46, "L": 12, "M": 8, "N": 14,
+                    "O": 16, "P": 18, "Q": 26, "R": 16, "S": 40},
         "Detalle": {"A": 26, "B": 18, "C": 10, "D": 12, "E": 14, "F": 58, "G": 12,
                     "H": 12, "I": 16, "J": 12, "K": 34, "L": 12},
         "Bitacora": {"A": 20, "B": 26, "C": 12, "D": 10, "E": 30, "F": 60, "G": 16},

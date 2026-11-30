@@ -68,8 +68,8 @@ try:
        'ningún PIN viene precargado')
     cab_p = [c.value for c in wb['Pedidos'][1]]
     cab_d = [c.value for c in wb['Detalle'][1]]
-    ok(len(cab_p) == 18 and 'IMPUTACIÓN' in cab_p and 'CENTRO DE COSTO' in cab_p,
-       'Pedidos tiene las 18 columnas nuevas (cuenta, centro, uso, imputación)')
+    ok(len(cab_p) == 19 and 'IMPUTACIÓN' in cab_p and 'CENTRO DE COSTO' in cab_p and 'LOCALIZACIÓN' in cab_p,
+       'Pedidos tiene las 19 columnas nuevas (cuenta, centro, localización, uso, imputación)')
     ok(len(cab_d) == 12 and 'CANTIDAD ENTREGADA' in cab_d and 'CAUSA' in cab_d and 'PENDIENTE' in cab_d,
        'Detalle tiene las 12 columnas nuevas (entregado, pendiente, causa)')
     fila_enc = next(f for f in range(2, wb['Empleados'].max_row + 1)
@@ -87,6 +87,7 @@ try:
         'obra': 'ab12cd34',
         'cuenta': '5120100',
         'centro_costo': '0253',
+        'ubicacion': '3320',
         'uso': '3401',
         'observaciones': 'Materiales para la reparación de la línea de media tensión',
         'items': [
@@ -107,12 +108,13 @@ try:
     ok(ws_p.cell(row=2, column=5).value == 'AB12CD34', 'el Código de Obra se guarda en mayúscula')
     ok(ws_p.cell(row=2, column=6).value == '5120100', 'guarda la cuenta contable')
     ok(ws_p.cell(row=2, column=7).value == '0253', 'guarda el centro de costo')
-    ok(ws_p.cell(row=2, column=8).value == '3401', 'guarda el uso')
-    ok(ws_p.cell(row=2, column=9).value == '1-E-5120100-0253-3401-AB12CD34',
-       'arma la imputación 1-E-cuenta-cc-uso-obra')
-    ok(ws_p.cell(row=2, column=11).value == 'PENDIENTE', 'el pedido nace PENDIENTE')
-    ok(float(ws_p.cell(row=2, column=13).value) == 116, 'cantidad pedida sumada (100+10+6 = 116)')
-    ok(float(ws_p.cell(row=2, column=14).value) == 0, 'cantidad entregada arranca en 0')
+    ok(ws_p.cell(row=2, column=8).value == '3320', 'guarda la localización')
+    ok(ws_p.cell(row=2, column=9).value == '3401', 'guarda el uso')
+    ok(ws_p.cell(row=2, column=10).value == '1-E-5120100-0253-3320-3401-AB12CD34',
+       'arma la imputación 1-E-cuenta-cc-localización-uso-obra')
+    ok(ws_p.cell(row=2, column=12).value == 'PENDIENTE', 'el pedido nace PENDIENTE')
+    ok(float(ws_p.cell(row=2, column=14).value) == 116, 'cantidad pedida sumada (100+10+6 = 116)')
+    ok(float(ws_p.cell(row=2, column=15).value) == 0, 'cantidad entregada arranca en 0')
     ok(ws_d.cell(row=2, column=8).value == 110, 'la línea repetida del Detalle suma (100+10)')
     ok(ws_d.cell(row=2, column=10).value == 110, 'el pendiente inicial es igual a lo pedido')
     ok(wb['Bitacora'].max_row == 2, 'quedó registro en la Bitácora')
@@ -180,10 +182,10 @@ try:
     ok(ejecutar(base_entrega) == 0, 'el encargado de suministro (11123) puede despachar')
     wb = load_workbook(mod.REGISTRO)
     ws_p, ws_d = wb['Pedidos'], wb['Detalle']
-    ok(ws_p.cell(row=2, column=11).value == 'PARCIAL', 'el pedido queda PARCIAL (quedan pendientes)')
-    ok(float(ws_p.cell(row=2, column=14).value) == 86, 'cantidad entregada del pedido (80+6)')
-    ok('11123' in str(ws_p.cell(row=2, column=16).value), 'queda registrado quién despachó')
-    ok('Despacho: Se entrega lo disponible' in str(ws_p.cell(row=2, column=10).value),
+    ok(ws_p.cell(row=2, column=12).value == 'PARCIAL', 'el pedido queda PARCIAL (quedan pendientes)')
+    ok(float(ws_p.cell(row=2, column=15).value) == 86, 'cantidad entregada del pedido (80+6)')
+    ok('11123' in str(ws_p.cell(row=2, column=17).value), 'queda registrado quién despachó')
+    ok('Despacho: Se entrega lo disponible' in str(ws_p.cell(row=2, column=11).value),
        'la observación del despacho se guarda en el pedido')
     ok(ws_d.cell(row=2, column=9).value == 80 and ws_d.cell(row=2, column=10).value == 30,
        'la línea 1 queda 80 entregado / 30 pendiente')
@@ -214,7 +216,7 @@ try:
        'el remanente se entrega en una segunda vuelta')
     wb = load_workbook(mod.REGISTRO)
     ws_p, ws_d = wb['Pedidos'], wb['Detalle']
-    ok(ws_p.cell(row=2, column=11).value == 'ENTREGADO', 'el pedido pasa a ENTREGADO')
+    ok(ws_p.cell(row=2, column=12).value == 'ENTREGADO', 'el pedido pasa a ENTREGADO')
     ok(float(ws_p.cell(row=2, column=14).value) == 116, 'entregado total 116')
     ok(ws_d.cell(row=2, column=9).value == 110 and ws_d.cell(row=2, column=10).value == 0,
        'la línea 1 queda completa (110/0)')
@@ -234,8 +236,8 @@ try:
     ws_a = wb['Pedidos']
     fila_anul = next(f for f in range(2, ws_a.max_row + 1)
                      if ws_a.cell(row=f, column=1).value == 'P-20261130-101612-0013')
-    ok(ws_a.cell(row=fila_anul, column=11).value == 'ANULADO', 'el pedido queda ANULADO')
-    ok('Pedido duplicado' in str(ws_a.cell(row=fila_anul, column=10).value),
+    ok(ws_a.cell(row=fila_anul, column=12).value == 'ANULADO', 'el pedido queda ANULADO')
+    ok('Pedido duplicado' in str(ws_a.cell(row=fila_anul, column=11).value),
        'guarda el motivo de la anulación')
     ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-101612-0013',
                  'legajo': '12684', 'observaciones': 'otra vez'}) == 3,
@@ -276,18 +278,19 @@ try:
     grupo('Mails (cuerpo que arma el backend)')
     cuerpo_pedido = mod.armar_mail_pedido('P-20261130-101500-1234', {
         'empleado': 'CIARROCA, ENZO SIMON', 'legajo': '11188', 'fecha': '2026-11-30 10:15',
-        'obra': 'AB12CD34', 'cuenta': '5120100', 'centro_costo': '0253', 'uso': '3401',
-        'imputacion': '1-E-5120100-0253-3401-AB12CD34',
+        'obra': 'AB12CD34', 'cuenta': '5120100', 'centro_costo': '0253', 'ubicacion': '3320',
+        'uso': '3401', 'imputacion': '1-E-5120100-0253-3320-3401-AB12CD34',
         'observaciones': 'Materiales para la obra', 'items': pedido['items'], 'total': 116,
     })
-    ok('1-E-5120100-0253-3401-AB12CD34' in cuerpo_pedido, 'el mail del pedido lleva la imputación')
+    ok('1-E-5120100-0253-3320-3401-AB12CD34' in cuerpo_pedido, 'el mail del pedido lleva la imputación')
     ok('Materiales' in cuerpo_pedido, 'el mail del pedido lleva el nombre de la cuenta')
     ok('3401 - Redes 0,380/0,220 kV' in cuerpo_pedido, 'el mail del pedido lleva el nombre del uso')
 
     cuerpo_entrega = mod.armar_mail_entrega({
         'nro': 'P-20261130-101500-1234', 'remito': 'R-20261130-101500-1234', 'legajo': '11188',
         'empleado': 'CIARROCA, ENZO SIMON', 'obra': 'AB12CD34', 'cuenta': '5120100',
-        'centro_costo': '0253', 'uso': '3401', 'imputacion': '1-E-5120100-0253-3401-AB12CD34',
+        'centro_costo': '0253', 'ubicacion': '3320', 'uso': '3401',
+        'imputacion': '1-E-5120100-0253-3320-3401-AB12CD34',
         'estado': 'PARCIAL', 'entregado_por': 'ECKERT, ENZO EMANUEL · Leg. 11123',
         'fecha_entrega': '2026-11-30 13:00', 'observaciones_despacho': 'Se entrega lo disponible',
         'items': [

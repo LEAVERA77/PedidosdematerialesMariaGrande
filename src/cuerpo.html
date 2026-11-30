@@ -213,7 +213,7 @@
             <span class="obra-hint" id="usoHint"></span>
         </div>
         <div class="field-group ancho-completo">
-            <label for="ubicacion">Ubicación geográfica <span class="opcional">(opcional)</span></label>
+            <label for="ubicacion">Localización <span class="requerido">*</span></label>
             <div class="combo" id="comboUbicacion">
                 <input type="text" id="ubicacion" autocomplete="off" spellcheck="false"
                        placeholder="Ej.: 3320 · S.E.T. María Grande" aria-autocomplete="list"
@@ -222,14 +222,14 @@
                 <input type="hidden" id="ubicacionValor">
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
-            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Datos del plan de ubicaciones geográficas (no forma parte de la imputación).</span>
+            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Localización geográfica: forma parte de la imputación.</span>
         </div>
     </div>
 
     <div class="imputacion-box" id="imputacionBox">
         <div class="imputacion-titulo"><i class="fas fa-link"></i> Imputación</div>
         <div class="imputacion-valor" id="imputacionValor">1-E-…</div>
-        <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(uso)-(código)</strong></div>
+        <div class="imputacion-formato">Formato: <strong>1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)</strong></div>
     </div>
 
     <div class="field-group" style="margin: 1.5rem 0;">
