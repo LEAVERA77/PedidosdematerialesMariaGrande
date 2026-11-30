@@ -226,9 +226,12 @@ try:
     ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-101612-0013',
                  'legajo': '11123', 'observaciones': 'no debería'}) == 3,
        'el encargado no puede anular pedidos')
+    # Un empleado común SÍ puede anular el suyo (ver grupo "El creador borra su pedido"),
+    # pero no el de otra persona.
     ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-101612-0013',
-                 'legajo': '11188', 'observaciones': 'no debería'}) == 3,
-       'un empleado común no puede anular')
+                 'legajo': '11188', 'legajo_pedido': '10246',
+                 'observaciones': 'no debería'}) == 3,
+       'un empleado común no puede anular el pedido de otro')
     ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-101612-0013',
                  'legajo': '12684', 'observaciones': 'Pedido duplicado'}) == 0,
        'el administrador anula con observaciones')
@@ -245,6 +248,53 @@ try:
     ok(ejecutar(dict(base_entrega, nro_pedido='P-20261130-101612-0013')) == 3,
        'un pedido ANULADO no se entrega')
     wb.close()
+
+    grupo('El creador borra su propio pedido')
+    # Pedido del empleado 11188 (CIARROCA), todavía pendiente
+    pedido_ciarroca = {
+        'accion': 'pedido', 'nro_pedido': 'P-20261130-120000-7777',
+        'fecha': '2026-11-30 12:00', 'legajo': '11188', 'usuario': 'CIARROCA, ENZO SIMON',
+        'obra': '26P01M01', 'cuenta': '1555111', 'centro_costo': '0642',
+        'ubicacion': '3320', 'uso': '3401', 'observaciones': 'Prueba de borrado',
+        'items': [{'matricula': '01511306473', 'descripcion': 'Aceite para transformador',
+                   'um': 'Litro', 'cantidad': 1}],
+        'dispositivo': {'id': 'DV-TEST', 'huella': 'x'},
+    }
+    ok(ejecutar(pedido_ciarroca) == 0, 'el empleado 11188 carga su pedido')
+
+    ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-120000-7777',
+                 'legajo': '11188', 'legajo_pedido': '11188'}) == 0,
+       'el creador borra su pedido SIN escribir motivo')
+    wb = load_workbook(mod.REGISTRO)
+    ws_b = wb['Pedidos']
+    fila_b = next(f for f in range(2, ws_b.max_row + 1)
+                  if ws_b.cell(row=f, column=1).value == 'P-20261130-120000-7777')
+    ok(ws_b.cell(row=fila_b, column=12).value == 'ANULADO', 'su pedido queda ANULADO en el registro')
+    wb.close()
+
+    # Otro empleado no puede borrarlo
+    pedido_gimenez = dict(pedido_ciarroca, nro_pedido='P-20261130-120000-8888',
+                          legajo='13870', usuario='GIMENEZ, RAUL')
+    ok(ejecutar(pedido_gimenez) == 0, 'el empleado 13870 carga otro pedido')
+    ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-120000-8888',
+                 'legajo': '11188', 'legajo_pedido': '11188'}) == 3,
+       'el creador NO puede borrar el pedido de otra persona')
+    ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-120000-8888',
+                 'legajo': '13870', 'legajo_pedido': '13870',
+                 'observaciones': 'Ya no lo necesito'}) == 0,
+       'el dueño sí lo borra y el motivo queda guardado')
+    wb = load_workbook(mod.REGISTRO)
+    ws_b = wb['Pedidos']
+    fila_b = next(f for f in range(2, ws_b.max_row + 1)
+                  if ws_b.cell(row=f, column=1).value == 'P-20261130-120000-8888')
+    ok('Ya no lo necesito' in str(ws_b.cell(row=fila_b, column=11).value),
+       'el motivo escrito por el creador queda en OBSERVACIONES')
+    wb.close()
+
+    # Un pedido ya entregado no se puede borrar
+    ok(ejecutar({'accion': 'pedido_anular', 'nro_pedido': 'P-20261130-101613-0014',
+                 'legajo': '11188', 'legajo_pedido': '11188'}) == 3,
+       'un pedido ya entregado no se puede borrar')
 
     grupo('PIN: alta y login')
     sal = 'a1b2c3d4'

@@ -1919,43 +1919,104 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     // Columnas de la hoja Pedidos (orden exacto del Excel)
-    function normalizarFilaPedido(row) {
+    /**
+     * Índice de cada columna por NOMBRE de encabezado.
+     * El Excel tiene 19 columnas y el orden cambió al agregar LOCALIZACIÓN
+     * (la imputación pasó a 5 bloques). Leer por posición corría todo un
+     * lugar: ESTADO caía en OBSERVACIONES y ningún pedido figuraba como
+     * PENDIENTE. Con los nombres, agregar columnas no rompe nada.
+     */
+    const COLUMNAS_PEDIDO = {
+        'nro': 'N° PEDIDO',
+        'fecha': 'FECHA',
+        'legajo': 'LEGAJO',
+        'empleado': 'EMPLEADO',
+        'obra': 'CÓDIGO DE OBRA',
+        'cuenta': 'CUENTA',
+        'centroCosto': 'CENTRO DE COSTO',
+        'ubicacion': 'LOCALIZACIÓN',
+        'usoCodigo': 'USO',
+        'imputacion': 'IMPUTACIÓN',
+        'observaciones': 'OBSERVACIONES',
+        'estado': 'ESTADO',
+        'items': 'ÍTEMS',
+        'cantidadTotal': 'CANTIDAD PEDIDA',
+        'cantidadEntregada': 'CANTIDAD ENTREGADA',
+        'fechaEntrega': 'FECHA ENTREGA',
+        'entregadoPor': 'ENTREGADO POR',
+        'dispositivo': 'DISPOSITIVO'
+    };
+
+    function mapaDeColumnas(fila) {
+        const mapa = {};
+        (fila || []).forEach(function (celda, i) {
+            const nombre = String(celda === undefined || celda === null ? '' : celda).trim().toUpperCase();
+            if (nombre && mapa[nombre] === undefined) mapa[nombre] = i;
+        });
+        return mapa;
+    }
+
+    function celdaDe(fila, mapa, campo, columnas) {
+        const nombre = (columnas || COLUMNAS_PEDIDO)[campo];
+        const i = mapa[nombre];
+        return i === undefined ? undefined : fila[i];
+    }
+
+    function normalizarFilaPedido(row, mapa) {
+        const m = mapa || mapaDeColumnas(row);
+        const texto = function (campo) { return String(celdaDe(row, m, campo) || '').trim(); };
+        const numero = function (campo) { return Number(celdaDe(row, m, campo)) || 0; };
         return {
-            nro: String(row[0] || '').trim(),
-            fecha: String(row[1] || '').trim(),
-            legajo: normalizarLegajo(row[2]),
-            empleado: String(row[3] || '').trim(),
-            obra: String(row[4] || '').trim().toUpperCase(),
-            cuenta: String(row[5] || '').trim(),
-            centroCosto: String(row[6] || '').trim().toUpperCase(),
-            usoCodigo: String(row[7] || '').trim(),
-            imputacion: String(row[8] || '').trim(),
-            observaciones: String(row[9] || '').trim(),
-            estado: String(row[10] || 'PENDIENTE').trim().toUpperCase(),
-            items: Number(row[11]) || 0,
-            cantidadTotal: Number(row[12]) || 0,
-            cantidadEntregada: Number(row[13]) || 0,
-            fechaEntrega: String(row[14] || '').trim(),
-            entregadoPor: String(row[15] || '').trim(),
-            dispositivo: String(row[16] || '').trim()
+            nro: texto('nro'),
+            fecha: texto('fecha'),
+            legajo: normalizarLegajo(celdaDe(row, m, 'legajo')),
+            empleado: texto('empleado'),
+            obra: texto('obra').toUpperCase(),
+            cuenta: texto('cuenta'),
+            centroCosto: texto('centroCosto').toUpperCase(),
+            ubicacion: texto('ubicacion').toUpperCase(),
+            usoCodigo: texto('usoCodigo'),
+            imputacion: texto('imputacion'),
+            observaciones: texto('observaciones'),
+            estado: (texto('estado') || 'PENDIENTE').toUpperCase(),
+            items: numero('items'),
+            cantidadTotal: numero('cantidadTotal'),
+            cantidadEntregada: numero('cantidadEntregada'),
+            fechaEntrega: texto('fechaEntrega'),
+            entregadoPor: texto('entregadoPor'),
+            dispositivo: texto('dispositivo')
         };
     }
 
-    // Columnas de la hoja Detalle
-    function normalizarFilaDetalle(row) {
+    // Columnas de la hoja Detalle (también por nombre)
+    const COLUMNAS_DETALLE = {
+        'nro': 'N° PEDIDO', 'fecha': 'FECHA', 'legajo': 'LEGAJO', 'obra': 'CÓDIGO DE OBRA',
+        'matricula': 'MATRÍCULA', 'descripcion': 'DESCRIPCIÓN', 'um': 'UM',
+        'cantidad': 'CANTIDAD', 'cantidadEntregada': 'CANTIDAD ENTREGADA',
+        'saldo': 'PENDIENTE', 'causa': 'CAUSA', 'estado': 'ESTADO', 'imputacion': 'IMPUTACIÓN'
+    };
+
+    function normalizarFilaDetalle(row, mapa) {
+        const m = mapa || mapaDeColumnas(row);
+        const texto = function (campo) { return String(celdaDe(row, m, campo, COLUMNAS_DETALLE) || '').trim(); };
+        const numero = function (campo) { return Number(celdaDe(row, m, campo, COLUMNAS_DETALLE)) || 0; };
+        const cant = numero('cantidad');
+        const entregada = numero('cantidadEntregada');
+        const saldoCrudo = celdaDe(row, m, 'saldo', COLUMNAS_DETALLE);
         return {
-            nro: String(row[0] || '').trim(),
-            fecha: String(row[1] || '').trim(),
-            legajo: normalizarLegajo(row[2]),
-            obra: String(row[3] || '').trim().toUpperCase(),
-            matricula: String(row[4] || '').trim(),
-            descripcion: String(row[5] || '').trim(),
-            um: String(row[6] || '').trim(),
-            cantidad: Number(row[7]) || 0,
-            cantidadEntregada: Number(row[8]) || 0,
-            saldo: row[9] === undefined || row[9] === '' ? Math.max(0, (Number(row[7]) || 0) - (Number(row[8]) || 0)) : Number(row[9]) || 0,
-            causa: String(row[10] || '').trim(),
-            estado: String(row[11] || 'PENDIENTE').trim().toUpperCase()
+            nro: texto('nro'),
+            fecha: texto('fecha'),
+            legajo: normalizarLegajo(celdaDe(row, m, 'legajo', COLUMNAS_DETALLE)),
+            obra: texto('obra').toUpperCase(),
+            matricula: texto('matricula'),
+            descripcion: texto('descripcion'),
+            um: texto('um'),
+            cantidad: cant,
+            cantidadEntregada: entregada,
+            saldo: saldoCrudo === undefined || saldoCrudo === '' ? Math.max(0, cant - entregada) : Number(saldoCrudo) || 0,
+            causa: texto('causa'),
+            estado: (texto('estado') || 'PENDIENTE').toUpperCase(),
+            imputacion: texto('imputacion')
         };
     }
 
@@ -1965,17 +2026,19 @@ document.addEventListener('DOMContentLoaded', function () {
         const detalles = {};
         if (workbook.SheetNames.includes('Pedidos')) {
             const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Pedidos'], { header: 1 });
+            const mapaP = mapaDeColumnas(filas[0]);
             for (let i = 1; i < filas.length; i++) {
                 if (!filas[i] || !filas[i][0]) continue;
-                const p = normalizarFilaPedido(filas[i]);
+                const p = normalizarFilaPedido(filas[i], mapaP);
                 if (p.nro) pedidos.push(p);
             }
         }
         if (workbook.SheetNames.includes('Detalle')) {
             const filas = XLSX.utils.sheet_to_json(workbook.Sheets['Detalle'], { header: 1 });
+            const mapaD = mapaDeColumnas(filas[0]);
             for (let i = 1; i < filas.length; i++) {
                 if (!filas[i] || !filas[i][0]) continue;
-                const d = normalizarFilaDetalle(filas[i]);
+                const d = normalizarFilaDetalle(filas[i], mapaD);
                 if (!detalles[d.nro]) detalles[d.nro] = [];
                 detalles[d.nro].push(d);
             }
@@ -2065,18 +2128,46 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</tr></thead>' +
                 '<tbody>' + (detalle || '<tr><td colspan="8" class="tabla-vacia">Sin detalle registrado.</td></tr>') + '</tbody></table>' +
             '</div>' +
-            (opts.acciones && p.estado !== 'ANULADO' && p.estado !== 'ENTREGADO'
-                ? '<div class="pedido-acciones">' +
-                    (opts.acciones === 'despacho'
-                        ? '<button type="button" class="btn btn-success btn-sm" data-despachar="' + escaparHTML(p.nro) + '"><i class="fas fa-dolly"></i> Preparar entrega</button>'
-                        : '<button type="button" class="btn btn-success btn-sm" data-entregar="' + escaparHTML(p.nro) + '"><i class="fas fa-check"></i> Marcar entregado</button>') +
-                    '<button type="button" class="btn btn-danger btn-sm" data-anular="' + escaparHTML(p.nro) + '"><i class="fas fa-ban"></i> Anular pedido</button>' +
-                    '<button type="button" class="btn btn-secondary btn-sm" data-remito="' + escaparHTML(p.nro) + '"><i class="fas fa-print"></i> Remito</button>' +
-                  '</div>'
-                : (opts.acciones
-                    ? '<div class="pedido-acciones"><button type="button" class="btn btn-secondary btn-sm" data-remito="' + escaparHTML(p.nro) + '"><i class="fas fa-print"></i> Remito</button></div>'
-                    : '')) +
+            (accionesDeLaTarjeta(p, opts)) +
         '</details>';
+    }
+
+    /**
+     * Botones al pie de cada pedido.
+     *   'mis-pedidos'   → el solicitante borra SU pedido (solo si está PENDIENTE)
+     *   'solo-remito'   → ya despachado o anulado: solo se puede imprimir
+     *   'despacho'      → encargado de suministro
+     *   'administracion'→ administradores (entregar / anular / remito)
+     */
+    function accionesDeLaTarjeta(p, opts) {
+        const nro = escaparHTML(p.nro);
+        const remito = '<button type="button" class="btn btn-secondary btn-sm" data-remito="' + nro + '"><i class="fas fa-print"></i> Remito</button>';
+        if (!opts.acciones) return '';
+
+        if (opts.acciones === 'mis-pedidos') {
+            if (p.estado !== 'PENDIENTE') {
+                return '<div class="pedido-acciones">' + remito + '</div>';
+            }
+            return '<div class="pedido-acciones">' +
+                '<button type="button" class="btn btn-danger btn-sm" data-borrar="' + nro + '">' +
+                    '<i class="fas fa-trash-can"></i> Borrar pedido</button>' + remito +
+                '</div>';
+        }
+
+        if (opts.acciones === 'solo-remito') {
+            return '<div class="pedido-acciones">' + remito + '</div>';
+        }
+
+        // Despacho y administración: solo con el pedido vivo
+        if (p.estado === 'ANULADO' || p.estado === 'ENTREGADO') {
+            return '<div class="pedido-acciones">' + remito + '</div>';
+        }
+        const primero = opts.acciones === 'despacho'
+            ? '<button type="button" class="btn btn-success btn-sm" data-despachar="' + nro + '"><i class="fas fa-dolly"></i> Preparar entrega</button>'
+            : '<button type="button" class="btn btn-success btn-sm" data-entregar="' + nro + '"><i class="fas fa-check"></i> Marcar entregado</button>';
+        return '<div class="pedido-acciones">' + primero +
+            '<button type="button" class="btn btn-danger btn-sm" data-anular="' + nro + '"><i class="fas fa-ban"></i> Anular pedido</button>' +
+            remito + '</div>';
     }
 
     // ---- Mis pedidos ----
@@ -2105,7 +2196,78 @@ document.addEventListener('DOMContentLoaded', function () {
             '</p>';
             return;
         }
-        $('misPedidosBody').innerHTML = filtrados.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: false }); }).join('');
+        $('misPedidosBody').innerHTML = filtrados.map(function (p) {
+            // En "Mis pedidos" el solicitante puede borrar los suyos mientras
+            // sigan PENDIENTES (una vez despachados ya no).
+            const opciones = { mostrarEmpleado: false };
+            if (p.estado === 'PENDIENTE') {
+                opciones.acciones = 'mis-pedidos';
+            } else {
+                opciones.acciones = 'solo-remito';
+            }
+            return renderPedidoCard(p, opciones);
+        }).join('');
+        $('misPedidosBody').querySelectorAll('[data-borrar]').forEach(function (b) {
+            b.addEventListener('click', function () { borrarMiPedido(b.dataset.borrar); });
+        });
+        $('misPedidosBody').querySelectorAll('[data-remito]').forEach(function (b) {
+            b.addEventListener('click', function () { imprimirRemito(b.dataset.remito); });
+        });
+    }
+
+    /**
+     * El creador borra su propio pedido. Queda ANULADO en el registro (no se
+     * borra la fila: es la trazabilidad del almacén) pero desaparece de la
+     * lista de pendientes.
+     */
+    async function borrarMiPedido(nro) {
+        if (!sesion) { abrirLogin('Identifícate para borrar tus pedidos.'); return; }
+        const pedido = pedidosAgrupados.filter(function (p) { return p.nro === nro; })[0] || null;
+        if (pedido && pedido.legajo && pedido.legajo !== sesion.legajo) {
+            showToast('Solo podés borrar los pedidos que cargaste vos.', true);
+            return;
+        }
+        if (pedido && pedido.estado !== 'PENDIENTE') {
+            showToast('El pedido ' + nro + ' ya fue despachado o anulado: no se puede borrar.', true);
+            return;
+        }
+        const motivo = prompt('¿Borrar el pedido ' + nro + '?\n\nEscribí el motivo (opcional). ' +
+                              'El almacén lo va a ver anulado.', '');
+        if (motivo === null) return;   // canceló
+
+        showToast('Borrando el pedido ' + nro + '...');
+        try {
+            const resp = await enviarAlBackend({
+                accion: 'pedido_anular',
+                nro_pedido: nro,
+                legajo: sesion.legajo,
+                legajo_pedido: (pedido && pedido.legajo) || sesion.legajo,
+                observaciones: motivo || '',
+                fecha: fechaHoraLocal(),
+                dispositivo: datosDispositivo()
+            });
+            if (resp.ok === false) {
+                throw new Error(traducirMotivo(resp.motivo) || 'el servidor rechazó la anulación');
+            }
+            registroCache = null;
+            showToast('✅ Pedido ' + nro + ' borrado. El registro se actualiza en 1-2 minutos.');
+            setTimeout(mostrarMisPedidos, 400);
+        } catch (e) {
+            showToast('No se pudo borrar: ' + e.message, true);
+        }
+    }
+
+    /** Motivos del servidor en castellano, para mostrar en el toast. */
+    function traducirMotivo(motivo) {
+        const motivos = {
+            no_autorizado: 'no estás autorizado para esta operación',
+            pedido_de_otro: 'el pedido lo cargó otra persona: solo lo puede borrar quien lo hizo',
+            pedido_no_pendiente: 'el pedido ya fue despachado: no se puede borrar',
+            pedido_ya_en_ese_estado: 'el pedido ya estaba anulado',
+            pedido_inexistente: 'el pedido no existe en el registro',
+            falta_numero_pedido: 'faltó el número de pedido'
+        };
+        return motivos[String(motivo || '')] || motivo || '';
     }
 
     // ---- Pedidos del almacén (administradores) ----

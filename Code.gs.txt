@@ -15,7 +15,8 @@
  *      administradores) → recibe el detalle entregado por línea con la causa
  *      de cada faltante. Manda el mail de entrega y dispara la Action, que
  *      actualiza el Excel y numera el remito.
- *   4) Acción "pedido_anular" → solo administradores.
+ *   4) Acción "pedido_anular" → el creador (su propio pedido pendiente),
+ *      los administradores y el encargado de suministro.
  *   5) Acción "pin_establecer" / "pin_resetear" → la Action escribe Empleados.
  *      El PIN nunca viaja en claro: se envía SAL + HASH SHA-256.
  *   6) Acción "login" (opcional) → valida legajo + PIN contra la hoja Empleados
@@ -131,11 +132,20 @@ function doPost(e) {
     // --- 3. Entrega / anulación ---
     if (accion === 'pedido_entregar' || accion === 'pedido_anular') {
       var operador = norm_(datos.legajo || datos.admin_legajo);
-      if (!puedeDespachar_(operador)) {
+      var legajoPedido = norm_(datos.legajo_pedido);
+      // El CREADOR puede anular su propio pedido mientras esté pendiente.
+      // Entregar sigue siendo solo del encargado y los administradores.
+      var esCreador = (accion === 'pedido_anular') && !!legajoPedido && operador === legajoPedido;
+      if (!esCreador && !puedeDespachar_(operador)) {
         return json_({ ok: false, motivo: 'no_autorizado' });
       }
-      if (accion === 'pedido_anular' && !esAdmin_(operador)) {
+      if (accion === 'pedido_anular' && !esCreador && !esAdmin_(operador)) {
         return json_({ ok: false, motivo: 'no_autorizado' });
+      }
+      // Solo el dueño puede anular un pedido ajeno si es administrador:
+      // si no lo es y el pedido es de otro, se rechaza.
+      if (accion === 'pedido_anular' && legajoPedido && !esCreador && !esAdmin_(operador)) {
+        return json_({ ok: false, motivo: 'pedido_de_otro' });
       }
       if (!datos.nro_pedido) return json_({ ok: false, motivo: 'falta_numero_pedido' });
 
@@ -322,8 +332,10 @@ function validarPedido_(datos) {
 
 function validarEntrega_(datos, accion) {
   var obs = String(datos.observaciones || '').replace(/\s+/g, ' ').trim();
-  if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
+  // Al anular, el motivo es opcional: el creador puede borrar su pedido sin
+  // escribir nada. Si escribe, queda guardado en las observaciones.
   if (accion === 'pedido_anular') return { ok: true };
+  if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
 
   var items = datos.items || [];
   if (!items.length) return { ok: false, motivo: 'sin_items' };

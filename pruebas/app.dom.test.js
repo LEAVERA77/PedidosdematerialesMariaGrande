@@ -16,6 +16,42 @@ HTML = HTML.replace(/<script src="https:\/\/[^"]+"><\/script>/g, '')
            .replace(/<link rel="stylesheet" href="https:\/\/[^"]+">/g, '');
 
 const esperas = [];
+
+/**
+ * Excel de pedidos igual al real (19 columnas en "Pedidos", 12 en "Detalle").
+ * Se usa para probar "Mis pedidos" sin tocar la red.
+ */
+function armarRegistroPrueba(XLSX) {
+    const wb = XLSX.utils.book_new();
+    const pedidos = [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'EMPLEADO', 'CÓDIGO DE OBRA', 'CUENTA', 'CENTRO DE COSTO',
+         'LOCALIZACIÓN', 'USO', 'IMPUTACIÓN', 'OBSERVACIONES', 'ESTADO', 'ÍTEMS', 'CANTIDAD PEDIDA',
+         'CANTIDAD ENTREGADA', 'FECHA ENTREGA', 'ENTREGADO POR', 'DISPOSITIVO', 'HUELLA'],
+        ['P-20261130-120000-7777', '2026-11-30 12:00', '11188', 'CIARROCA, ENZO SIMON', '26P01M01',
+         '1555111', '0642', '3320', '3401', '1-E-1555111-0642-3320-3401-26P01M01', 'Pendiente de probar',
+         'PENDIENTE', 1, 3, 0, '', '', 'DV-TEST', 'x'],
+        ['P-20261129-090000-1111', '2026-11-29 09:00', '11188', 'CIARROCA, ENZO SIMON', '26P01M01',
+         '1555111', '0642', '3320', '3401', '1-E-1555111-0642-3320-3401-26P01M01', 'Ya despachado',
+         'ENTREGADO', 1, 2, 2, '2026-11-29 10:00', 'ECKERT · Leg. 11123', 'DV-TEST', 'x']
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(pedidos), 'Pedidos');
+    const detalle = [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'CÓDIGO DE OBRA', 'MATRÍCULA', 'DESCRIPCIÓN', 'UM',
+         'CANTIDAD', 'CANTIDAD ENTREGADA', 'PENDIENTE', 'CAUSA', 'ESTADO'],
+        ['P-20261130-120000-7777', '2026-11-30 12:00', '11188', '26P01M01', '01511306473',
+         'Aceite para transformador', 'Litro', 3, 0, 3, '', 'PENDIENTE'],
+        ['P-20261129-090000-1111', '2026-11-29 09:00', '11188', '26P01M01', '01511306473',
+         'Aceite para transformador', 'Litro', 2, 2, 0, '', 'ENTREGADO']
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(detalle), 'Detalle');
+    const empleados = [
+        ['LEGAJO', 'NOMBRE', 'PIN', 'ACTIVO', 'PIN_SAL', 'PIN_HASH', 'NOTAS'],
+        ['11188', 'CIARROCA, ENZO SIMON', '', 'SI', '', '', ''],
+        ['10246', 'VERA, LEANDRO FEDERICO', '', 'SI', '', '', '']
+    ];
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(empleados), 'Empleados');
+    return new Uint8Array(XLSX.write(wb, { type: 'array', bookType: 'xlsx' })).buffer;
+}
 const dom = new JSDOM(HTML, {
     runScripts: 'dangerously',
     pretendToBeVisual: true,
@@ -23,9 +59,23 @@ const dom = new JSDOM(HTML, {
     beforeParse(window) {
         // fetch simulado: imita al Web App de Apps Script (el backend real responde
         // JSON). Si no hay URL configurada, la app no llega a hacer el fetch.
+        // Excel de pedidos que devuelve el "repositorio" simulado: un pedido
+        // PENDIENTE del legajo 11188 y otro ENTREGADO del mismo legajo.
+        window.__registroBytes = null;
         window.fetch = (url, opciones) => {
+            const esExcel = /Pedidos_Maria_Grande\.xlsx/i.test(String(url));
+            if (esExcel) {
+                const bytes = window.__registroBytes;
+                return Promise.resolve({
+                    ok: !!bytes, status: bytes ? 200 : 404,
+                    json: () => Promise.reject(new Error('no json')),
+                    text: () => Promise.resolve(''),
+                    arrayBuffer: () => Promise.resolve(bytes || new ArrayBuffer(0))
+                });
+            }
             let datos = {};
             try { datos = JSON.parse((opciones && opciones.body) || '{}'); } catch (e) { datos = {}; }
+            window.__ultimaAccion = datos;
             const respuesta = datos.accion === 'login'
                 ? { ok: false, motivo: 'metodo_no_soportado' }
                 : { ok: true, registrado: true, nro_pedido: datos.nro_pedido || 'P-20261130-000000-0000' };
@@ -36,7 +86,13 @@ const dom = new JSDOM(HTML, {
                 arrayBuffer: () => Promise.resolve(new ArrayBuffer(0))
             });
         };
-        window.XLSX = undefined;
+        // XLSX real (el repo ya lo usa para exportar): así el registro simulado
+        // se puede leer de verdad al probar "Mis pedidos".
+        try {
+            window.XLSX = require(path.join(RAIZ, 'node_modules', 'xlsx'));
+        } catch (e) {
+            window.XLSX = undefined;
+        }
         window.alert = () => {};
         window.confirm = () => true;
         window.print = () => {};
@@ -267,10 +323,78 @@ setTimeout(() => {
                             ok(/Código de Obra|backend|Ayuda/i.test(t),
                                'sin backend (o sin datos) el envío no pasa en silencio: "' + t + '"');
 
-                            console.log('\n──────────────────────────────────────────');
-                            console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
-                            if (falladas) process.exit(1);
-                            console.log('✅ Todo OK');
+                            grupo('Mis pedidos: el creador borra los pendientes');
+                            (function () {
+                                const XLSXw = window.XLSX;
+                                if (!XLSXw) {
+                                    ok(false, 'XLSX no disponible: no se pudo preparar el registro simulado');
+                                    return;
+                                }
+                                window.__registroBytes = armarRegistroPrueba(XLSXw);
+                                window.__ultimaAccion = null;
+
+                                // se abre "Mis pedidos" con el registro simulado
+                                $('verMisPedidosBtn').click();
+                                setTimeout(function () {
+                                    const body = $('misPedidosBody');
+                                    const tarjetas = body.querySelectorAll('.pedido-card');
+                                    ok(tarjetas.length === 2, 'aparecen los dos pedidos del legajo 11188 (' + tarjetas.length + ')');
+
+                                    const botonesBorrar = body.querySelectorAll('[data-borrar]');
+                                    ok(botonesBorrar.length === 1,
+                                       'solo el pedido PENDIENTE ofrece borrar (' + botonesBorrar.length + ' botón)');
+                                    ok(botonesBorrar[0] && botonesBorrar[0].dataset.borrar === 'P-20261130-120000-7777',
+                                       'el botón apunta al pedido pendiente propio');
+                                    ok(/Borrar pedido/i.test(botonesBorrar[0].textContent),
+                                       'el botón dice "Borrar pedido"');
+                                    ok(body.querySelectorAll('[data-anular]').length === 0,
+                                       'en "Mis pedidos" no aparece el "Anular" del almacén');
+                                    ok(body.querySelectorAll('[data-entregar]').length === 0,
+                                       'el solicitante no puede marcar entregado');
+                                    ok(body.querySelectorAll('[data-remito]').length === 2,
+                                       'los dos pedidos permiten imprimir el remito');
+
+                                    // al pedido ENTREGADO no se le ofrece borrar
+                                    const entregado = Array.prototype.find.call(tarjetas, function (t) {
+                                        return /1111/.test(t.querySelector('.id').textContent);
+                                    });
+                                    ok(entregado && !entregado.querySelector('[data-borrar]'),
+                                       'el pedido ya entregado no se puede borrar');
+
+                                    // se borra el pendiente: prompt -> motivo vacío
+                                    window.prompt = function () { return ''; };
+                                    botonesBorrar[0].click();
+                                    setTimeout(function () {
+                                        const env = window.__ultimaAccion || {};
+                                        ok(env.accion === 'pedido_anular', 'manda la acción pedido_anular');
+                                        ok(env.legajo === '11188' && env.legajo_pedido === '11188',
+                                           'manda el legajo del creador y el del pedido');
+                                        ok(env.nro_pedido === 'P-20261130-120000-7777', 'manda el número correcto');
+                                        ok(/borrado/i.test($('toast').textContent),
+                                           'confirma el borrado: "' + $('toast').textContent + '"');
+
+                                        grupo('Mis pedidos: cancelar no borra');
+                                        window.prompt = function () { return null; };   // cancelar
+                                        window.__ultimaAccion = null;
+                                        $('verMisPedidosBtn').click();
+                                        setTimeout(function () {
+                                            const otro = $('misPedidosBody').querySelector('[data-borrar]');
+                                            if (otro) otro.click();
+                                            setTimeout(function () {
+                                                ok(window.__ultimaAccion === null,
+                                                   'si se cancela el diálogo no se manda nada al backend');
+
+                                                console.log('\n──────────────────────────────────────────');
+                                                console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
+                                                if (falladas) process.exit(1);
+                                                console.log('✅ Todo OK');
+                                            }, 300);
+                                        }, 500);
+                                    }, 500);
+                                }, 600);
+                            })();
+
+                            console.log('---');
                         }, 300);
                     }, 400);
                 }, 400);       // envío ok
