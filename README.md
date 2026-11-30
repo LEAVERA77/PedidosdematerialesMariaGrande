@@ -22,7 +22,37 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## Borrar pedidos pendientes
+
+El **solicitante puede borrar los pedidos que cargó él**, mientras sigan
+**PENDIENTES**. En *Mis pedidos* cada pedido pendiente tiene el botón
+**Borrar pedido**; al confirmar se pide un motivo (opcional).
+
+Reglas:
+
+| Quién | Qué puede borrar |
+|---|---|
+| El creador | **su** pedido, solo si está **PENDIENTE** |
+| Administradores (10246, 12684, 16088) | cualquier pedido pendiente |
+| Encargado de suministro (11123) y el resto | nada |
+
+- El pedido **no desaparece del registro**: queda **ANULADO** para la
+  trazabilidad del almacén (quién lo borró y cuándo quedan en la bitácora).
+- Un pedido **ya entregado** no se puede borrar, ni siquiera por su creador.
+- El motivo que escribe el solicitante queda en `OBSERVACIONES`.
+- El servidor valida las tres cosas (dueño, estado y permiso): no alcanza con
+  ocultar el botón en la pantalla.
+
+
 ## Novedades de la versión 3
+
+### Corrección: lectura del registro por nombre de columna
+El registro tiene **19 columnas** desde que la imputación pasó a 5 bloques
+(se agregó `LOCALIZACIÓN`). La app leía el Excel **por posición**, así que todo
+quedaba corrido un lugar: `ESTADO` caía sobre `OBSERVACIONES` y ningún pedido
+figuraba como PENDIENTE (por eso no aparecían los botones de despacho ni de
+borrado). Ahora las columnas se buscan por su **encabezado**, así agregar
+columnas en el futuro no rompe nada.
 
 ### Búsqueda de materiales por matrícula parcial
 Escribiendo los primeros dígitos aparecen todos los materiales del grupo.

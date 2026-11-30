@@ -8,7 +8,8 @@ Lógica de la GitHub Action. Recibe el pedido por la variable de entorno DATOS
 
   · pedido nuevo      → hojas Pedidos + Detalle (estado PENDIENTE)
   · pedido_entregar   → Pedidos.ESTADO = ENTREGADO, Detalle.ESTADO = ENTREGADO
-  · pedido_anular     → Pedidos.ESTADO = ANULADO    (solo administradores)
+  · pedido_anular     → Pedidos.ESTADO = ANULADO    (el creador si está pendiente,
+                                                       o un administrador)
   · pin_establecer    → hoja Empleados: SAL$HASH
   · pin_resetear      → hoja Empleados: celda PIN vacía (solo administradores)
 
@@ -675,6 +676,26 @@ def operador_autorizado(datos, solo_admin=False):
     return None
 
 
+def creador_autorizado(datos, legajo_pedido):
+    """Anulación por parte de quien hizo el pedido.
+
+    Devuelve el legajo del operador si es el CREADOR del pedido (y no hay un
+    admin distinto mandando la orden). Es la vía para que un empleado común
+    borre su propio pedido antes de que el almacén lo despache.
+    """
+    operador = normalizar_legajo(datos.get("legajo"))
+    admin = normalizar_legajo(datos.get("admin_legajo"))
+    pedido = normalizar_legajo(legajo_pedido)
+    if not operador or not pedido:
+        return None
+    if operador != pedido:
+        return None
+    # si viene un admin distinto, manda la vía de administración
+    if admin and admin != operador:
+        return None
+    return operador
+
+
 def _fila_pedido(ws_p, cabecera, nro):
     for i, fila in enumerate(ws_p.iter_rows(min_row=2, values_only=True), start=2):
         if str(fila[0] or "").strip().upper() == nro:
@@ -926,9 +947,17 @@ def registrar_entrega(datos):
 
 
 def cambiar_estado_pedido(datos, nuevo_estado):
-    """Anulación (o entregado directo sin detalle). Solo administradores / encargado."""
+    """Anulación (o entregado directo sin detalle).
+
+    Puede anular:
+      · el CREADOR del pedido, mientras siga PENDIENTE (borra el suyo)
+      · los administradores y el encargado de suministro (cualquier pedido)
+    """
     wb = abrir_registro()
+    nro_tmp = obtener_numero(datos)
     operador = operador_autorizado(datos, solo_admin=(nuevo_estado == "ANULADO"))
+    if not operador and nuevo_estado == "ANULADO":
+        operador = creador_autorizado(datos, datos.get("legajo_pedido"))
     if not operador:
         raise ErrorPedido("no_autorizado")
     # El "entregado" siempre pasa por la entrega por línea: así queda el remito y el mail.
@@ -954,6 +983,19 @@ def cambiar_estado_pedido(datos, nuevo_estado):
         raise ErrorPedido("pedido_inexistente")
     if estado_actual == nuevo_estado:
         raise ErrorPedido("pedido_ya_en_ese_estado")
+
+    if nuevo_estado == "ANULADO":
+        # Solo se borra un pedido que sigue pendiente: si el almacén ya
+        # entregó (o entregó en parte), no se puede anular desde la app.
+        if estado_actual != "PENDIENTE":
+            raise ErrorPedido("pedido_no_pendiente")
+        # El que no es administrador solo puede borrar SU pedido.
+        if operador not in ADMIN_LEGAJOS and operador not in PUEDEN_DESPACHAR:
+            legajo_del_pedido = normalizar_legajo(
+                ws_p.cell(row=fila_objetivo, column=cabecera.index("LEGAJO") + 1).value
+                if "LEGAJO" in cabecera else "")
+            if legajo_del_pedido != operador:
+                raise ErrorPedido("pedido_de_otro")
 
     ws_p.cell(row=fila_objetivo, column=cabecera.index("ESTADO") + 1, value=nuevo_estado)
     obs = _texto_causa(datos.get("observaciones"))
