@@ -613,7 +613,8 @@ function dispararGitHub_(datos) {
         fecha: datos.fecha || new Date().toString(),   // 6
         items: datos.items || [],                      // 7
         encargado: datos.encargado || datos.usuario || '', // 8
-        dispositivo: dispositivo                       // 9
+        dispositivo: dispositivo,                      // 9
+        legajo_pedido: norm_(datos.legajo_pedido || datos.solicitante_legajo || '') // 10
       }
     };
   } else {
