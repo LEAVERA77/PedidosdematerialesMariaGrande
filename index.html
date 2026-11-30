@@ -6955,6 +6955,17 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function abrir() {
             estado.abierto = true;
+            // Si lo que quedó escrito no es un código del plan (p. ej. "9999" que
+            // no existe), se descarta al volver a abrir el combo: así no se
+            // concatena con lo que se escriba después ("99993320").
+            // Solo se descarta si lo escrito no coincide con NADA del plan
+            // (si hay sugerencias por nombre, p. ej. "almacenes", se respeta).
+            if (entrada.value && !valorCombo(campo)) {
+                const q = N.palabrasClave(entrada.value);
+                const hayAlguna = String(entrada.value).trim() === '' ||
+                    estado.plan.some(function (it) { return puntaje(it, q, entrada.value) > 0; });
+                if (!hayAlguna) { entrada.value = ''; oculto.value = ''; }
+            }
             caja.setAttribute('aria-expanded', 'true');
             lista.classList.add('abierta');
             entrada.setAttribute('aria-expanded', 'true');
