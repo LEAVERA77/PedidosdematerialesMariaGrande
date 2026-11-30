@@ -61,6 +61,7 @@ ok(mail && mail.to.includes('LMATEO@ENERSA.COM.AR'), 'incluye al admin LMATEO');
 ok(mail && mail.to.includes('EECKERT@ENERSA.COM.AR'), 'incluye al encargado EECKERT');
 ok(mail && mail.to.includes('GGRIMALDI@ENERSA.COM.AR'), 'incluye a GGRIMALDI');
 ok(mail && mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'incluye a RGIMENEZ');
+ok(mail && mail.to.includes('JESTEBEN@ENERSA.COM.AR'), 'incluye a JESTEBEN (ESTEBENET)');
 ok(mail && new Set(mail.to.split(',')).size === mail.to.split(',').length, 'sin casillas repetidas');
 
 // ---------- PEDIDO NUEVO de Giménez (13870) ----------
@@ -76,6 +77,23 @@ console.log('\n• Pedido nuevo de GIMENEZ (13870)');
 mail = enviados.pop();
 ok(mail && mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'el solicitante GIMENEZ recibe su propio mail');
 ok(mail && mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores también reciben');
+
+// ---------- Pedido de GRIMALDI (10486) y de ESTEBENET (13871) ----------
+['10486|GRIMALDI, GABRIEL|GGRIMALDI', '13871|ESTEBENET, JONATHAN|JESTEBEN'].forEach(function (caso) {
+  const [legajo, nombre, casilla] = caso.split('|');
+  const c = contexto();
+  vm.runInContext(codigo, c);
+  c.datos = {
+    nro_pedido: 'P-20261130-200000-0' + legajo, legajo: legajo, usuario: nombre,
+    obra: '26P01M01', cuenta: '1555111', centro_costo: '0642', ubicacion: '3320', uso: '3401',
+    observaciones: 'Prueba', items: [{ matricula: '01511306473', cantidad: 1 }]
+  };
+  vm.runInContext('enviarMailPedido_(datos)', c);
+  console.log('\n• Pedido nuevo de ' + nombre + ' (' + legajo + ')');
+  const m = enviados.pop();
+  ok(m && m.to.includes(casilla + '@ENERSA.COM.AR'), 'su casilla ' + casilla + ' está entre los destinatarios');
+  ok(m && !/undefined/.test(m.to), 'sin casillas vacías');
+});
 
 // ---------- ENTREGA parcial (avisa al solicitante del pedido) ----------
 ctx = contexto();
@@ -105,7 +123,7 @@ ctx.datos = {
 vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido de un legajo sin mail cargado (11188)');
 mail = enviados.pop();
-ok(mail && mail.to.split(',').length === 6, 'igual salen los 6 destinatarios fijos (' + (mail && mail.to.split(',').length) + ')');
+ok(mail && mail.to.split(',').length === 7, 'igual salen los 7 destinatarios fijos (' + (mail && mail.to.split(',').length) + ')');
 ok(mail && !mail.to.includes('undefined'), 'no se cuela ningún "undefined"');
 
 console.log('\n──────────────────────────────────────────');

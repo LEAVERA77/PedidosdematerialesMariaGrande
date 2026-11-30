@@ -63,8 +63,8 @@ try:
     grupo('Registro inicial (versión 2)')
     wb = load_workbook(mod.REGISTRO)
     ok(set(wb.sheetnames) == {'Empleados', 'Pedidos', 'Detalle', 'Bitacora'}, 'tiene las 4 hojas')
-    ok(wb['Empleados'].max_row == 26, 'tiene los 25 empleados (sin PIN)')
-    ok(all(wb['Empleados'].cell(row=f, column=3).value in (None, '') for f in range(2, 27)),
+    ok(wb['Empleados'].max_row == 28, 'tiene los 27 empleados (sin PIN)')
+    ok(all(wb['Empleados'].cell(row=f, column=3).value in (None, '') for f in range(2, 29)),
        'ningún PIN viene precargado')
     cab_p = [c.value for c in wb['Pedidos'][1]]
     cab_d = [c.value for c in wb['Detalle'][1]]

@@ -46,6 +46,7 @@ const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
  */
 const MAILS_POR_LEGAJO = {
   '10246': 'LVERA@ENERSA.COM.AR',     // VERA, LEANDRO FEDERICO      (admin)
+  '10486': 'GGRIMALDI@ENERSA.COM.AR', // GRIMALDI, GABRIEL
   '11123': 'EECKERT@ENERSA.COM.AR',   // ECKERT, ENZO EMANUEL        (encargado de suministro)
   '11166': '',                        // OLGIATTI, DUILIO JOAQUIN
   '11188': '',                        // CIARROCA, ENZO SIMON
@@ -63,9 +64,10 @@ const MAILS_POR_LEGAJO = {
   '12684': 'FMAIER@ENERSA.COM.AR',    // MAIER, FERNANDO             (admin)
   '13810': '',                        // ISAAC, LEANDRO
   '13870': 'RGIMENEZ@ENERSA.COM.AR',  // GIMENEZ, ROSENDO EMANUEL
+  '13871': 'JESTEBEN@ENERSA.COM.AR',  // ESTEBENET, JONATHAN
   '16088': 'LMATEO@ENERSA.COM.AR',    // MATEO, LUCAS JUAN MARCOS    (admin)
   '17902': '',                        // ALBARENQUE, FERNANDO
-  '18286': 'GGRIMALDI@ENERSA.COM.AR', // MIGNOLA, LUIS GABRIEL       ← la casilla es de Grimaldi
+  '18286': '',                        // MIGNOLA, LUIS GABRIEL
   '18287': '',                        // FERNANDEZ, ARIEL ROBERTO FABIAN
   '18288': '',                        // BATTISTI, ELIAS IMANOL
   '18289': '',                        // VARELA, LUIS ALBERTO
@@ -78,8 +80,9 @@ const CASILLAS_FIJAS = [
   'FMAIER@ENERSA.COM.AR',     // MAIER, FERNANDO             · Leg. 12684 · admin
   'LMATEO@ENERSA.COM.AR',     // MATEO, LUCAS JUAN MARCOS    · Leg. 16088 · admin
   'EECKERT@ENERSA.COM.AR',    // ECKERT, ENZO EMANUEL        · Leg. 11123 · encargado
-  'GGRIMALDI@ENERSA.COM.AR',  // GRIMALDI, GABRIEL
-  'RGIMENEZ@ENERSA.COM.AR'    // GIMENEZ, ROSENDO EMANUEL    · Leg. 13870
+  'GGRIMALDI@ENERSA.COM.AR',  // GRIMALDI, GABRIEL           · Leg. 10486
+  'RGIMENEZ@ENERSA.COM.AR',   // GIMENEZ, ROSENDO EMANUEL    · Leg. 13870
+  'JESTEBEN@ENERSA.COM.AR'    // ESTEBENET, JONATHAN         · Leg. 13871
 ];
 
 /** Solo los administradores (para los avisos de permiso). */
