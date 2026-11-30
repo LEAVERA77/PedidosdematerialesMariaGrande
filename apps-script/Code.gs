@@ -8,8 +8,9 @@
  *
  * Qué hace
  *   1) Recibe el POST de la aplicación (index.html).
- *   2) Acción "pedido" → manda mail a los 4 destinatarios y dispara la GitHub
- *      Action que escribe el pedido en Pedidos_Maria_Grande.xlsx (PENDIENTE).
+ *   2) Acción "pedido" → manda mail a las 7 casillas fijas MÁS al empleado que
+ *      cargó el pedido, y dispara la GitHub Action que lo escribe en
+ *      Pedidos_Maria_Grande.xlsx (estado PENDIENTE).
  *   3) Acción "pedido_entregar" (encargado de suministro Leg. 11123 o
  *      administradores) → recibe el detalle entregado por línea con la causa
  *      de cada faltante. Manda el mail de entrega y dispara la Action, que
