@@ -1,0 +1,669 @@
+/**
+ * ENERSA · Pedido de Materiales · Almacén María Grande
+ * Google Apps Script — BACKEND
+ * ===========================================================================
+ * Reemplazá el contenido de tu proyecto de Apps Script por este archivo y
+ * volvé a implementar (Implementar → Administrar implementaciones → ✏️ →
+ * Nueva versión). La URL /exec no cambia.
+ *
+ * Qué hace
+ *   1) Recibe el POST de la aplicación (index.html).
+ *   2) Acción "pedido" → manda mail a las 7 casillas fijas MÁS al empleado que
+ *      cargó el pedido, y dispara la GitHub Action que lo escribe en
+ *      Pedidos_Maria_Grande.xlsx (estado PENDIENTE).
+ *   3) Acción "pedido_entregar" (encargado de suministro Leg. 11123 o
+ *      administradores) → recibe el detalle entregado por línea con la causa
+ *      de cada faltante. Manda el mail de entrega y dispara la Action, que
+ *      actualiza el Excel y numera el remito.
+ *   4) Acción "pedido_anular" → solo administradores.
+ *   5) Acción "pin_establecer" / "pin_resetear" → la Action escribe Empleados.
+ *      El PIN nunca viaja en claro: se envía SAL + HASH SHA-256.
+ *   6) Acción "login" (opcional) → valida legajo + PIN contra la hoja Empleados
+ *      de la planilla de Google (SPREADSHEET_ID).
+ *
+ * CONFIGURACIÓN — completá las constantes y volvé a implementar.
+ * ===========================================================================
+ */
+
+const GH_OWNER = 'LEAVERA77';
+const GH_REPO = 'PedidosdematerialesMariaGrande';
+const GH_TOKEN = '';   // ← pegar acá el fine-grained PAT con "Contents: Read and write"
+const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del servidor)
+
+const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
+const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro
+const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
+
+/**
+ * MAILS POR LEGAJO
+ * ---------------------------------------------------------------------------
+ * Cada movimiento se le avisa a:
+ *   1) todas las CASILLAS_FIJAS (administradores y encargado de suministro, para
+ *      que quede el respaldo en sus cuentas), y
+ *   2) el mail del empleado que hizo el pedido, buscado por su legajo acá abajo.
+ *
+ * Si alguien cambia de casilla, se actualiza SOLO esta lista y no hay que tocar
+ * el código. Para sumar un legajo nuevo: 'LEGAJO': 'MAIL@ENERSA.COM.AR',
+ */
+const MAILS_POR_LEGAJO = {
+  '10246': 'LVERA@ENERSA.COM.AR',     // VERA, LEANDRO FEDERICO      (admin)
+  '10486': 'GGRIMALDI@ENERSA.COM.AR', // GRIMALDI, GABRIEL
+  '11123': 'EECKERT@ENERSA.COM.AR',   // ECKERT, ENZO EMANUEL        (encargado de suministro)
+  '11166': '',                        // OLGIATTI, DUILIO JOAQUIN
+  '11188': '',                        // CIARROCA, ENZO SIMON
+  '11339': '',                        // CESARIO, LEANDRO IVAN
+  '11422': '',                        // CIARROCCA, MANUEL SANTIAGO
+  '11440': '',                        // GRILLE, EMILIANO GABRIEL
+  '12065': '',                        // NARVAEZ, RAUL JORGE
+  '12318': '',                        // VALLE, ROBERTO OMAR
+  '12320': '',                        // GOMEZ, ALEJANDRO DAVID
+  '12322': '',                        // ALTAMIRANO, RODOLFO HERNAN
+  '12323': '',                        // GOMEZ, GERARDO ISIDORO
+  '12324': '',                        // RETAMAR, CARLOS HERNAN
+  '12325': '',                        // NUÑEZ, HECTOR EDUARDO
+  '12663': '',                        // MONZÓN, HUGO CESAR
+  '12684': 'FMAIER@ENERSA.COM.AR',    // MAIER, FERNANDO             (admin)
+  '13810': '',                        // ISAAC, LEANDRO
+  '13870': 'RGIMENEZ@ENERSA.COM.AR',  // GIMENEZ, ROSENDO EMANUEL
+  '13871': 'JESTEBEN@ENERSA.COM.AR',  // ESTEBENET, JONATHAN
+  '16088': 'LMATEO@ENERSA.COM.AR',    // MATEO, LUCAS JUAN MARCOS    (admin)
+  '17902': '',                        // ALBARENQUE, FERNANDO
+  '18286': '',                        // MIGNOLA, LUIS GABRIEL
+  '18287': '',                        // FERNANDEZ, ARIEL ROBERTO FABIAN
+  '18288': '',                        // BATTISTI, ELIAS IMANOL
+  '18289': '',                        // VARELA, LUIS ALBERTO
+  '18406': ''                         // LARA, DIEGO VALENTIN
+};
+
+/** A quién se le avisa SIEMPRE cada movimiento (administradores y encargado). */
+const CASILLAS_FIJAS = [
+  'LVERA@ENERSA.COM.AR',      // VERA, LEANDRO FEDERICO      · Leg. 10246 · admin
+  'FMAIER@ENERSA.COM.AR',     // MAIER, FERNANDO             · Leg. 12684 · admin
+  'LMATEO@ENERSA.COM.AR',     // MATEO, LUCAS JUAN MARCOS    · Leg. 16088 · admin
+  'EECKERT@ENERSA.COM.AR',    // ECKERT, ENZO EMANUEL        · Leg. 11123 · encargado
+  'GGRIMALDI@ENERSA.COM.AR',  // GRIMALDI, GABRIEL           · Leg. 10486
+  'RGIMENEZ@ENERSA.COM.AR',   // GIMENEZ, ROSENDO EMANUEL    · Leg. 13870
+  'JESTEBEN@ENERSA.COM.AR'    // ESTEBENET, JONATHAN         · Leg. 13871
+];
+
+/** Solo los administradores (para los avisos de permiso). */
+const CASILLAS_ADMIN = [
+  'LVERA@ENERSA.COM.AR',
+  'FMAIER@ENERSA.COM.AR',
+  'LMATEO@ENERSA.COM.AR'
+];
+
+/**
+ * PLANES OFICIALES DE IMPUTACIÓN
+ * ---------------------------------------------------------------------------
+ * La validación "dura" la hacen la app (planes embebidos) y la GitHub Action
+ * (scripts/procesar_pedido.py, que lee los cuatro Excel del repositorio).
+ * Acá sólo se controla el formato para no rechazar un pedido válido por tener
+ * un plan desactualizado: si querés validar contra el plan completo, pegá los
+ * códigos abajo o dejá que lo haga la Action.
+ */
+const CUENTAS = null;   // null = aceptar cualquier cuenta de 7 dígitos
+const USOS = null;      // null = aceptar cualquier uso del plan (4-5 dígitos)
+
+/**
+ * POST de la aplicación.
+ */
+function doPost(e) {
+  try {
+    var datos = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var accion = String(datos.accion || '').toLowerCase();
+
+    // --- 1. Validación de identidad (opcional, del lado del servidor) ---
+    if (accion === 'login') {
+      return json_(validarLogin_(datos.legajo, datos.pin));
+    }
+
+    // --- 2. Alta / restablecimiento de PIN ---
+    if (accion === 'pin_establecer' || accion === 'pin_resetear') {
+      if (!datos.legajo) return json_({ ok: false, motivo: 'falta_legajo' });
+      if (accion === 'pin_resetear' && !esAdmin_(datos.admin_legajo)) {
+        return json_({ ok: false, motivo: 'no_autorizado' });
+      }
+      var okPin = dispararGitHub_(datos);
+      return json_({ ok: okPin, accion: accion, legajo: norm_(datos.legajo) });
+    }
+
+    // --- 3. Entrega / anulación ---
+    if (accion === 'pedido_entregar' || accion === 'pedido_anular') {
+      var operador = norm_(datos.legajo || datos.admin_legajo);
+      if (!puedeDespachar_(operador)) {
+        return json_({ ok: false, motivo: 'no_autorizado' });
+      }
+      if (accion === 'pedido_anular' && !esAdmin_(operador)) {
+        return json_({ ok: false, motivo: 'no_autorizado' });
+      }
+      if (!datos.nro_pedido) return json_({ ok: false, motivo: 'falta_numero_pedido' });
+
+      var control = validarEntrega_(datos, accion);
+      if (!control.ok) return json_(control);
+
+      var okEstado = dispararGitHub_(datos);
+      if (okEstado) {
+        try {
+          if (accion === 'pedido_entregar') enviarMailEntrega_(datos);
+          else enviarMailAnulacion_(datos);
+        } catch (errMail) {
+          Logger.log('El pedido se registró pero el mail falló: ' + errMail);
+        }
+      }
+      return json_({ ok: okEstado, accion: accion, nro_pedido: datos.nro_pedido, remito: numeroRemito_(datos.nro_pedido) });
+    }
+
+    // --- 4. Pedido nuevo ---
+    if (!datos.items || !datos.items.length || !datos.obra) {
+      return json_({ ok: false, motivo: 'payload_invalido' });
+    }
+    var controlPedido = validarPedido_(datos);
+    if (!controlPedido.ok) return json_(controlPedido);
+
+    guardarRespaldo_(datos);          // copia de respaldo en la planilla (si está configurada)
+    var okPedido = dispararGitHub_(datos);
+
+    if (okPedido) {
+      try {
+        enviarMailPedido_(datos);
+      } catch (errMail2) {
+        Logger.log('El pedido se registró pero el mail falló: ' + errMail2);
+      }
+    }
+    return json_({ ok: okPedido, registrado: okPedido, nro_pedido: datos.nro_pedido || '' });
+  } catch (err) {
+    return json_({ ok: false, motivo: 'error', detalle: String(err) });
+  }
+}
+
+/**
+ * GET con ?planes=1 → devuelve los cuatro planes oficiales (cuentas, centros,
+ * usos y ubicaciones) leídos de la planilla de Google, para poder cargarlos en
+ * la app sin regenerar el build. Las hojas se llaman igual que los planes:
+ *   "Cuentas", "Centros de costo", "Usos", "Ubicaciones"
+ * Si no están, devuelve {ok:false, motivo:'sin_planes'}.
+ */
+function doGetConPlanes_() {
+  if (!SPREADSHEET_ID) {
+    return { ok: false, motivo: 'sin_planilla' };
+  }
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var hojas = { cuentas: 'Cuentas', centros: 'Centros de costo', usos: 'Usos', ubicaciones: 'Ubicaciones' };
+  var salida = { ok: true };
+  Object.keys(hojas).forEach(function (clave) {
+    var hoja = ss.getSheetByName(hojas[clave]);
+    if (!hoja) { salida[clave] = []; return; }
+    var filas = hoja.getDataRange().getValues();
+    var lista = [];
+    for (var i = 1; i < filas.length; i++) {
+      var codigo = norm_(filas[i][0]);
+      var nombre = String(filas[i][1] || '').trim();
+      if (codigo && nombre) lista.push({ codigo: codigo, nombre: nombre });
+    }
+    salida[clave] = lista;
+  });
+  return salida;
+}
+
+/**
+ * GET: permite usar el Web App como "ping" y muestra si está configurado.
+ */
+function doGet(e) {
+  if (e && e.parameter && String(e.parameter.planes) === '1') {
+    return json_(doGetConPlanes_());
+  }
+  return json_({
+    ok: true,
+    servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
+    version: '2.0',
+    configurado: !!GH_TOKEN,
+    encargado_suministro: ENCARGADO_LEGAJOS.join(','),
+    destinatarios_fijos: CASILLAS_FIJAS.join(', '),
+    destinatarios_admin: CASILLAS_ADMIN.join(', '),
+    mails_por_legajo: Object.keys(MAILS_POR_LEGAJO).filter(function (l) {
+      return !!MAILS_POR_LEGAJO[l];
+    }).map(function (l) { return l + '=' + MAILS_POR_LEGAJO[l]; }).join(', '),
+    repo: GH_OWNER + '/' + GH_REPO
+  });
+}
+
+/* =========================================================================
+ * VALIDACIONES DEL SERVIDOR
+ * ========================================================================= */
+
+function esAdmin_(legajo) {
+  return ADMIN_LEGAJOS.indexOf(norm_(legajo)) >= 0;
+}
+
+function puedeDespachar_(legajo) {
+  var l = norm_(legajo);
+  return ADMIN_LEGAJOS.indexOf(l) >= 0 || ENCARGADO_LEGAJOS.indexOf(l) >= 0;
+}
+
+/**
+ * Imputación de 5 bloques:
+ *   1-E-(cuenta)-(centro de costo)-(localización)-(uso)-(código)
+ * Ej.: 1-E-1555111-0642-3320-3401-26P01M01
+ */
+function imputacion_(cuenta, centro, ubicacion, uso, obra) {
+  var c = String(cuenta || '').replace(/[^0-9]/g, '');
+  var cc = String(centro || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var u = String(uso || '').replace(/[^0-9]/g, '');
+  var o = norm_(obra).slice(0, 8);
+  if (!c || !cc || !ub || !u || !o) return '';
+  return '1-E-' + c + '-' + cc + '-' + ub + '-' + u + '-' + o;
+}
+
+function validarPedido_(datos) {
+  if (!/^[0-9A-Z]{8}$/.test(norm_(datos.obra).slice(0, 8))) {
+    return { ok: false, motivo: 'codigo_obra_invalido' };
+  }
+  var cuenta = String(datos.cuenta || '').replace(/[^0-9]/g, '');
+  if (!/^[0-9]{7}$/.test(cuenta)) return { ok: false, motivo: 'cuenta_invalida' };
+  if (CUENTAS && !CUENTAS[cuenta]) return { ok: false, motivo: 'cuenta_invalida' };
+
+  var centro = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!/^[0-9A-Z]{4}$/.test(centro)) return { ok: false, motivo: 'centro_costo_invalido' };
+
+  var ubicacion = String(datos.ubicacion || datos.localizacion || '')
+    .replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  if (!/^[0-9A-Z]{4}$/.test(ubicacion)) return { ok: false, motivo: 'ubicacion_invalida' };
+
+  var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+  if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
+  if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
+
+  var obs = String(datos.observaciones || '').replace(/\s+/g, ' ').trim();
+  if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
+  return { ok: true };
+}
+
+function validarEntrega_(datos, accion) {
+  var obs = String(datos.observaciones || '').replace(/\s+/g, ' ').trim();
+  if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
+  if (accion === 'pedido_anular') return { ok: true };
+
+  var items = datos.items || [];
+  if (!items.length) return { ok: false, motivo: 'sin_items' };
+  var alguno = false;
+  for (var i = 0; i < items.length; i++) {
+    var it = items[i] || {};
+    var cant = Number(String(it.cantidad === undefined ? '' : it.cantidad).replace(',', '.'));
+    if (!(cant >= 0)) return { ok: false, motivo: 'cantidad_invalida' };
+    if (cant > 0) alguno = true;
+    var causa = String(it.causa || '').replace(/\s+/g, ' ').trim();
+    if (cant > 0 && it.completo === false && causa.length < 3) {
+      return { ok: false, motivo: 'causa_obligatoria' };
+    }
+  }
+  if (!alguno) return { ok: false, motivo: 'entrega_vacia' };
+  return { ok: true };
+}
+
+/* =========================================================================
+ * MAILS
+ * ========================================================================= */
+
+function nombreCuenta_(codigo) {
+  return (CUENTAS && CUENTAS[String(codigo || '').replace(/[^0-9]/g, '')]) || '';
+}
+
+function nombreUso_(codigo) {
+  return (USOS && USOS[String(codigo || '').replace(/[^0-9]/g, '')]) || '';
+}
+
+/**
+ * A qué casillas se manda cada aviso: SIEMPRE a las fijas y además al mail del
+ * empleado que corresponde (por legajo). Sin repetidos.
+ */
+function destinatarios_(legajos) {
+  var lista = CASILLAS_FIJAS.slice();
+  (legajos || []).forEach(function (legajo) {
+    var mail = mailDeLegajo_(legajo);
+    if (mail) lista.push(mail);
+  });
+  var vistos = {};
+  return lista.filter(function (m) {
+    var clave = String(m).toUpperCase();
+    if (vistos[clave]) return false;
+    vistos[clave] = true;
+    return true;
+  });
+}
+
+function mailDeLegajo_(legajo) {
+  var l = norm_(legajo);
+  return l && MAILS_POR_LEGAJO[l] ? String(MAILS_POR_LEGAJO[l]).toUpperCase().trim() : '';
+}
+
+/** Junta los legajos de un pedido y de su despacho para saber a quién avisar. */
+function legajosDelPedido_(datos) {
+  return [datos.legajo, datos.legajo_pedido, datos.solicitante_legajo]
+    .map(norm_)
+    .filter(function (l) { return !!l; });
+}
+
+function enviarMail_(asunto, cuerpo, destinatarios, respuestaA) {
+  var para = destinatarios || CASILLAS_FIJAS.slice();
+  if (!para.length) return;
+  var opciones = { name: NOMBRE_ALMACEN };
+  if (respuestaA) opciones.replyTo = respuestaA;
+  MailApp.sendEmail(para.join(','), asunto, cuerpo, opciones);
+}
+
+function enviarMailPedido_(datos) {
+  var items = datos.items || [];
+  var total = 0;
+  var lineas = items.map(function (it, i) {
+    total += Number(it.cantidad) || 0;
+    return prefijo_(i + 1) + it.matricula + ' · ' + (it.descripcion || '') + ' · ' + (it.um || '') +
+           ' · pedido ' + cantidadTexto_(it.cantidad);
+  }).join('\n');
+
+  var imputacion = datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
+  var cuerpo =
+    'PEDIDO DE MATERIALES ' + (datos.nro_pedido || '') + '\n' +
+    NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
+    'Solicitante  : ' + (datos.usuario || '') + ' (Leg. ' + norm_(datos.legajo) + ')\n' +
+    'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
+    'Obra         : ' + norm_(datos.obra).slice(0, 8) + '\n' +
+    'Cuenta       : ' + (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' - ' + nombreCuenta_(datos.cuenta) : '') + '\n' +
+    'Centro costo : ' + datos.centro_costo + (datos.ubicacion ? ' · Ubicación: ' + datos.ubicacion : '') + '\n' +
+    'Uso          : ' + (datos.uso || '') + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : '') + '\n' +
+    'Imputación   : ' + imputacion + '\n' +
+    'Observaciones: ' + (datos.observaciones || '') + '\n' +
+    repetir_('-', 62) + '\n' + lineas + '\n' + repetir_('-', 62) + '\n' +
+    'Total: ' + items.length + ' ítem(s) · ' + cantidadTexto_(total) + '\n' +
+    'Pendiente de despacho por el encargado de suministro.\n';
+
+  enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
+              norm_(datos.obra).slice(0, 8), cuerpo, destinatarios_(legajosDelPedido_(datos)));
+}
+
+function enviarMailEntrega_(datos) {
+  var items = datos.items || [];
+  var entregado = 0;
+  var pedido = 0;
+  var pendiente = 0;
+  var lineas = items.map(function (it, i) {
+    var cant = Number(String(it.cantidad || 0).replace(',', '.')) || 0;
+    var ped = Number(String(it.pedido || cant).replace(',', '.')) || cant;
+    var pend = Math.max(0, ped - cant);
+    entregado += cant;
+    pedido += ped;
+    pendiente += pend;
+    var fila = prefijo_(i + 1) + it.matricula + ' · ' + (it.descripcion || '') + ' · ' + (it.um || '') +
+               ' · pedido ' + cantidadTexto_(ped) + ' · entregado ' + cantidadTexto_(cant) +
+               ' · pendiente ' + cantidadTexto_(pend);
+    if (pend > 0 && it.causa) fila += ' · causa: ' + it.causa;
+    return fila;
+  }).join('\n');
+
+  var cuerpo =
+    'ENTREGA DE MATERIALES · PEDIDO ' + (datos.nro_pedido || '') + ' · REMITO ' + numeroRemito_(datos.nro_pedido) + '\n' +
+    NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
+    'Solicitante  : ' + (datos.usuario_pedido || '') + '\n' +
+    'Obra         : ' + norm_(datos.obra || '').slice(0, 8) + '\n' +
+    'Imputación   : ' + (datos.imputacion || '') + '\n' +
+    'Despachó     : ' + (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo) + '\n' +
+    'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
+    'Observaciones del despacho: ' + (datos.observaciones || '') + '\n' +
+    repetir_('-', 62) + '\n' + lineas + '\n' + repetir_('-', 62) + '\n' +
+    'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
+    ' · Pendiente ' + cantidadTexto_(pendiente) + '\n';
+
+  enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
+              cuerpo, destinatarios_(legajosDelPedido_(datos)));
+}
+
+function enviarMailAnulacion_(datos) {
+  var cuerpo =
+    'PEDIDO ANULADO ' + (datos.nro_pedido || '') + '\n' + NOMBRE_ALMACEN + '\n' +
+    repetir_('-', 62) + '\n' +
+    'Anulado por  : Leg. ' + norm_(datos.legajo) + '\n' +
+    'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
+    'Observaciones: ' + (datos.observaciones || '') + '\n';
+  enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpo, destinatarios_(legajosDelPedido_(datos)));
+}
+
+function numeroRemito_(nro) {
+  return 'R-' + String(nro || '').toUpperCase().replace(/^P-/, '');
+}
+
+function prefijo_(i) {
+  return (i < 10 ? '  ' : ' ') + i + '. ';
+}
+
+function repetir_(texto, veces) {
+  var salida = '';
+  for (var i = 0; i < veces; i++) salida += texto;
+  return salida;
+}
+
+/** Formatea la cantidad sin decimales innecesarios (80, 2.5, ...). */
+function cantidadTexto_(n) {
+  var num = Number(String(n === undefined ? 0 : n).replace(',', '.'));
+  if (!isFinite(num)) return '0';
+  return (Math.round(num * 100) / 100).toString().replace('.', ',');
+}
+
+/* =========================================================================
+ * LOGIN Y PIN
+ * ========================================================================= */
+
+/** Normaliza un legajo: solo letras y números, en mayúscula. */
+function norm_(v) {
+  return String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+}
+
+/**
+ * Valida LEGAJO + PIN contra la hoja "Empleados" de la planilla de Google.
+ * Columnas: A legajo · B nombre · C pin (SAL$HASH | hash | texto) · D activo.
+ * Devuelve {ok:true, nombre} o {ok:false, motivo}.
+ */
+function validarLogin_(legajo, pin) {
+  if (!SPREADSHEET_ID) {
+    return { ok: false, motivo: 'metodo_no_soportado' };
+  }
+  var legajoNorm = norm_(legajo);
+  var pinNorm = String(pin || '').trim();
+  if (!legajoNorm || !pinNorm) return { ok: false, motivo: 'credenciales' };
+
+  var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+  var hoja = ss.getSheetByName('Empleados');
+  if (!hoja) return { ok: false, motivo: 'metodo_no_soportado' };
+
+  var filas = hoja.getDataRange().getValues();
+  for (var i = 1; i < filas.length; i++) {
+    var f = filas[i];
+    if (norm_(f[0]) !== legajoNorm) continue;
+
+    var activo = String(f[3] === undefined || f[3] === '' ? 'SI' : f[3]).trim().toUpperCase();
+    if (activo === 'NO' || activo === 'FALSE' || activo === '0') {
+      return { ok: false, motivo: 'inactivo' };
+    }
+
+    var guardado = String(f[2] === undefined || f[2] === null ? '' : f[2]).trim();
+    var valido = false;
+    if (guardado.indexOf('$') > 0) {
+      var partes = guardado.split('$');
+      valido = (hashSha256_(partes[0] + '|' + legajoNorm + '|' + pinNorm) === String(partes[1]).toLowerCase());
+    } else if (/^[a-f0-9]{64}$/i.test(guardado)) {
+      valido = (hashSha256_(pinNorm) === guardado.toLowerCase());
+    } else if (guardado) {
+      valido = (guardado === pinNorm) || (Number(guardado) === Number(pinNorm));
+    }
+    return valido ? { ok: true, nombre: String(f[1] || '').trim() } : { ok: false, motivo: 'credenciales' };
+  }
+  return { ok: false, motivo: 'credenciales' };
+}
+
+function hashSha256_(texto) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, texto, Utilities.Charset.UTF_8);
+  return bytes.map(function (b) {
+    return ('0' + (b & 0xFF).toString(16)).slice(-2);
+  }).join('');
+}
+
+/* =========================================================================
+ * RESPALDO EN GOOGLE SHEETS (opcional)
+ * ========================================================================= */
+
+/**
+ * Respaldo del pedido en la planilla de Google (no afecta el Excel del repo).
+ * Hojas: Pedidos + Detalle (mismas columnas que el Excel, versión 2).
+ */
+function guardarRespaldo_(datos) {
+  if (!SPREADSHEET_ID) return;
+  try {
+    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);
+    var hp = ss.getSheetByName('Pedidos') || ss.insertSheet('Pedidos');
+    if (hp.getLastRow() === 0) {
+      hp.appendRow(['N° PEDIDO', 'FECHA', 'LEGAJO', 'EMPLEADO', 'CÓDIGO DE OBRA', 'CUENTA',
+                    'CENTRO DE COSTO', 'USO', 'IMPUTACIÓN', 'OBSERVACIONES', 'ESTADO',
+                    'ÍTEMS', 'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FECHA ENTREGA',
+                    'ENTREGADO POR', 'DISPOSITIVO', 'HUELLA']);
+    }
+    var d = datos.dispositivo || {};
+    var total = 0;
+    (datos.items || []).forEach(function (it) { total += Number(it.cantidad) || 0; });
+    hp.appendRow([
+      datos.nro_pedido || '', datos.fecha || new Date().toString(), norm_(datos.legajo),
+      datos.usuario || '', norm_(datos.obra).slice(0, 8),
+      String(datos.cuenta || '').replace(/[^0-9]/g, ''),
+      String(datos.centro_costo || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
+      String(datos.uso || '').replace(/[^0-9]/g, ''),
+      datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra),
+      datos.observaciones || '', 'PENDIENTE', (datos.items || []).length, total, 0, '', '',
+      d.id || datos.dispositivo_id || '', d.huella || datos.dispositivo_huella || ''
+    ]);
+
+    var hd = ss.getSheetByName('Detalle') || ss.insertSheet('Detalle');
+    if (hd.getLastRow() === 0) {
+      hd.appendRow(['N° PEDIDO', 'FECHA', 'LEGAJO', 'CÓDIGO DE OBRA', 'MATRÍCULA',
+                    'DESCRIPCIÓN', 'UM', 'CANTIDAD', 'CANTIDAD ENTREGADA', 'PENDIENTE',
+                    'CAUSA', 'ESTADO']);
+    }
+    (datos.items || []).forEach(function (it) {
+      var cant = Number(it.cantidad) || 0;
+      hd.appendRow([
+        datos.nro_pedido || '', datos.fecha || new Date().toString(), norm_(datos.legajo),
+        norm_(datos.obra).slice(0, 8), it.matricula || '', it.descripcion || '',
+        it.um || '', cant, 0, cant, '', 'PENDIENTE'
+      ]);
+    });
+  } catch (err) {
+    Logger.log('No se pudo guardar el respaldo: ' + err);
+  }
+}
+
+/* =========================================================================
+ * GITHUB
+ * ========================================================================= */
+
+/**
+ * Dispara la GitHub Action "Actualizar Pedidos".
+ * IMPORTANTE: repository_dispatch acepta como máximo 10 propiedades en
+ * client_payload; si agregás campos, no pases de 10 claves de primer nivel.
+ */
+function dispararGitHub_(datos) {
+  var url = 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/dispatches';
+
+  var dispositivo = (function () {
+    var d = datos.dispositivo || {};
+    return {
+      id: d.id || datos.dispositivo_id || '',
+      huella: d.huella || datos.dispositivo_huella || '',
+      resumen: d.resumen || datos.dispositivo_resumen || '',
+      ua: d.ua || datos.dispositivo_ua || '',
+      pantalla: d.pantalla || '',
+      zona: d.zona || datos.zona_horaria || '',
+      timestamp: d.timestamp || datos.timestamp_cliente || ''
+    };
+  })();
+
+  var payload;
+
+  if (datos.accion === 'pin_establecer' || datos.accion === 'pin_resetear') {
+    payload = {
+      event_type: 'actualizar_pedidos',
+      client_payload: {
+        accion: datos.accion,                          // 1
+        legajo: norm_(datos.legajo),                   // 2
+        sal: datos.sal || '',                          // 3
+        pin_hash: datos.pin_hash || '',                // 4
+        admin_legajo: norm_(datos.admin_legajo || ''), // 5
+        usuario: datos.usuario || '',                  // 6
+        fecha: datos.fecha || new Date().toString(),   // 7
+        nro_pedido: '',                                // 8
+        dispositivo: dispositivo                       // 9
+      }
+    };
+  } else if (datos.accion === 'pedido_entregar' || datos.accion === 'pedido_anular') {
+    payload = {
+      event_type: 'actualizar_pedidos',
+      client_payload: {
+        accion: datos.accion,                          // 1
+        nro_pedido: datos.nro_pedido || '',            // 2
+        legajo: norm_(datos.legajo),                   // 3
+        admin_legajo: norm_(datos.admin_legajo || datos.legajo), // 4
+        observaciones: datos.observaciones || '',      // 5
+        fecha: datos.fecha || new Date().toString(),   // 6
+        items: datos.items || [],                      // 7
+        encargado: datos.encargado || datos.usuario || '', // 8
+        dispositivo: dispositivo                       // 9
+      }
+    };
+  } else {
+    /* Pedido nuevo. repository_dispatch admite 10 claves de primer nivel, así
+       que obra/cuenta/centro de costo/uso/observaciones viajan agrupadas en
+       "pedido" y el script de la Action las aplana. */
+    payload = {
+      event_type: 'actualizar_pedidos',
+      client_payload: {
+        accion: 'pedido',                              // 1
+        nro_pedido: datos.nro_pedido || '',            // 2
+        fecha: datos.fecha || new Date().toString(),   // 3
+        legajo: norm_(datos.legajo),                   // 4
+        usuario: datos.usuario || '',                  // 5
+        pedido: {                                      // 6
+          obra: norm_(datos.obra).slice(0, 8),
+          cuenta: String(datos.cuenta || '').replace(/[^0-9]/g, ''),
+          centro_costo: String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
+          uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
+          ubicacion: norm_(datos.ubicacion || ''),
+          observaciones: datos.observaciones || ''
+        },
+        items: datos.items || [],                      // 7
+        dispositivo: dispositivo,                      // 8
+        origen: datos.origen || ''                     // 9
+      }
+    };
+  }
+
+  var res = UrlFetchApp.fetch(url, {
+    method: 'post',
+    contentType: 'application/json',
+    headers: {
+      Authorization: 'Bearer ' + GH_TOKEN,
+      Accept: 'application/vnd.github+json'
+    },
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+
+  var code = res.getResponseCode();
+  if (code !== 204 && code !== 200) {
+    Logger.log('GitHub respondió ' + code + ': ' + res.getContentText());
+    return false;
+  }
+  return true;
+}
+
+function json_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
