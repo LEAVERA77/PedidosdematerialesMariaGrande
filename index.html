@@ -7759,12 +7759,44 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function fechaDe(valor) { return String(valor || '').slice(0, 10); }
 
+    /**
+     * Todo el texto por el que se puede buscar un pedido.
+     * Se incluyen los NOMBRES de los planes (no solo los códigos) y la
+     * localización, que antes faltaba.
+     */
     function textoBuscablePedido(p) {
-        const partes = [p.nro, p.legajo, p.empleado, p.obra, p.cuenta, p.centroCosto, p.usoCodigo,
-                        nombreDeCuenta(p.cuenta), nombreDeUso(p.usoCodigo), p.imputacion,
-                        p.entregadoPor, p.observaciones, p.estado];
-        (p.detalle || []).forEach(function (d) { partes.push(d.matricula, d.descripcion); });
+        const partes = [
+            p.nro, p.fecha, p.legajo, p.empleado, p.obra,
+            p.cuenta, nombreDeCuenta(p.cuenta),
+            p.centroCosto, nombreDeCentro(p.centroCosto),
+            p.ubicacion, nombreDeUbicacion(p.ubicacion),
+            p.usoCodigo, nombreDeUso(p.usoCodigo),
+            p.imputacion, p.entregadoPor, p.observaciones, p.estado,
+            p.dispositivo
+        ];
+        (p.detalle || []).forEach(function (d) {
+            partes.push(d.matricula, d.descripcion, d.um, d.causa);
+        });
         return normalizarTexto(partes.join(' '));
+    }
+
+    /**
+     * Coincidencia por PALABRAS, no por frase exacta.
+     * Antes se buscaba la frase entera como subcadena: "vera 10246" no
+     * encontraba nada porque entre el nombre y el legajo hay otros datos
+     * (el número de pedido). Ahora alcanza con que aparezcan todas las
+     * palabras, en cualquier orden.
+     * Además, si se escribe solo el comienzo de la palabra ("ver", "1024"),
+     * también encuentra: se usa "empieza con".
+     */
+    function coincidePedido(texto, consulta) {
+        const palabras = normalizarTexto(consulta).split(' ').filter(Boolean);
+        if (!palabras.length) return true;
+        for (let i = 0; i < palabras.length; i++) {
+            const w = palabras[i];
+            if (texto.indexOf(w) < 0) return false;
+        }
+        return true;
     }
 
     function chipEstado(estado) {
@@ -7896,8 +7928,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function renderMisPedidos(lista) {
-        const q = normalizarTexto(misPedidosFiltro);
-        const filtrados = !q ? lista : lista.filter(function (p) { return textoBuscablePedido(p).indexOf(q) >= 0; });
+        const q = String(misPedidosFiltro || '').trim();
+        const filtrados = !q ? lista : lista.filter(function (p) {
+            return coincidePedido(textoBuscablePedido(p), q);
+        });
         if (!filtrados.length) {
             $('misPedidosBody').innerHTML = '<p class="tabla-vacia">' +
                 (lista.length ? 'Ningún pedido coincide con la búsqueda.' : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>') +
@@ -7993,17 +8027,20 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function pedidosFiltradosAlmacen() {
-        const q = normalizarTexto($('pedidosBuscar').value || '');
+        const q = String($('pedidosBuscar').value || '').trim();
         const estado = String($('pedidosEstado').value || '').toUpperCase();
         const rango = String($('pedidosFecha').value || '');
         const limite = haceDias(CONFIG.DIAS_REGISTRO);
         const hoy = fechaHoyLocal();
         const desde = rango === 'HOY' ? hoy : (rango === '7D' ? haceDias(7) : (rango === '30D' ? haceDias(30) : limite));
         return pedidosAgrupados.filter(function (p) {
+            // Con una búsqueda escrita, la fecha y el estado no esconden el
+            // resultado: si buscás "2696" querés verlo aunque sea viejo.
             const f = fechaDe(p.fecha);
-            if (f && f < desde) return false;
-            if (estado && p.estado !== estado) return false;
-            if (q && textoBuscablePedido(p).indexOf(q) < 0) return false;
+            if (!q && f && f < desde) return false;
+            if (!q && estado && p.estado !== estado) return false;
+            if (q && estado && p.estado !== estado) return false;
+            if (q && !coincidePedido(textoBuscablePedido(p), q)) return false;
             return true;
         });
     }
@@ -8019,7 +8056,19 @@ document.addEventListener('DOMContentLoaded', function () {
             '<span style="color:var(--text-muted);">' + lista.length + ' pedido(s) en los últimos ' + CONFIG.DIAS_REGISTRO + ' días</span>' +
             '</span>';
         if (!lista.length) {
-            $('pedidosBody').innerHTML = '<p class="tabla-vacia">No hay pedidos que coincidan con los filtros.</p>';
+            const q = String($('pedidosBuscar').value || '').trim();
+            const estado = $('pedidosEstado').value;
+            const rango = $('pedidosFecha').value;
+            const detalles = [];
+            if (q) detalles.push('búsqueda «' + escaparHTML(q) + '»');
+            if (estado) detalles.push('estado ' + escaparHTML(estado));
+            if (rango) detalles.push('fecha ' + escaparHTML(rango));
+            $('pedidosBody').innerHTML = '<p class="tabla-vacia">' +
+                (detalles.length
+                    ? 'Ningún pedido coincide con: ' + detalles.join(' · ') + '.<br>' +
+                      '<small>Probá borrando la búsqueda o eligiendo "Todos los estados".</small>'
+                    : 'No hay pedidos en los últimos ' + CONFIG.DIAS_REGISTRO + ' días.') +
+            '</p>';
             return;
         }
         $('pedidosBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: 'administracion' }); }).join('');

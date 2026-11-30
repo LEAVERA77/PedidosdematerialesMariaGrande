@@ -384,10 +384,35 @@ setTimeout(() => {
                                                 ok(window.__ultimaAccion === null,
                                                    'si se cancela el diálogo no se manda nada al backend');
 
-                                                console.log('\n──────────────────────────────────────────');
-                                                console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
-                                                if (falladas) process.exit(1);
-                                                console.log('✅ Todo OK');
+                                                grupo('Buscador del panel del almacén');
+                                                // El legajo de prueba (11188) no es administrador, así que
+                                                // se prueba el filtro por la función de "Mis pedidos", que
+                                                // usa el mismo coincidePedido() y textoBuscablePedido().
+                                                $('misPedidosModal').style.display = 'none';
+                                                $('misPedidosBuscar').value = 'vera';
+                                                $('misPedidosBuscar').dispatchEvent(new window.Event('input', { bubbles: true }));
+                                                setTimeout(function () {
+                                                    const vacio = $('misPedidosBody').textContent;
+                                                    ok(/Ningún pedido coincide/i.test(vacio),
+                                                       'buscar "vera" en los pedidos de CIARROCA no muestra sus pedidos: "' +
+                                                       vacio.trim().slice(0, 50) + '"');
+                                                    ok(!/no existe|error|undefined/i.test(vacio),
+                                                       'el mensaje de vacío es claro, sin errores');
+
+                                                    $('misPedidosBuscar').value = '';
+                                                    $('misPedidosBuscar').dispatchEvent(new window.Event('input', { bubbles: true }));
+                                                    setTimeout(function () {
+                                                        const tarjetasOtraVez = $('misPedidosBody').querySelectorAll('.pedido-card');
+                                                        ok(tarjetasOtraVez.length === 2,
+                                                           'al borrar la búsqueda vuelven los dos pedidos (' + tarjetasOtraVez.length + ')');
+
+                                                        console.log('\n──────────────────────────────────────────');
+                                                        console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
+                                                        if (falladas) process.exit(1);
+                                                        console.log('✅ Todo OK');
+                                                    }, 300);
+                                                }, 300);
+
                                             }, 300);
                                         }, 500);
                                     }, 500);
