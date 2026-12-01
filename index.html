@@ -525,6 +525,29 @@
         #remitoContent.receipt { max-width: 100%; }
         .receipt h3 { text-align: center; border-bottom: 1px dashed var(--border-color); padding-bottom: 0.9rem; margin-bottom: 1rem; font-weight: 600; font-size: 1.05rem; }
         .receipt .receipt-nro { text-align: center; font-family: var(--mono); font-weight: 700; color: var(--primary-color); margin-bottom: 1rem; letter-spacing: 0.03em; }
+        .receipt-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.15rem 1rem; margin-bottom: 0.9rem; }
+        .receipt-datos p { margin: 0; font-size: 0.85rem; display: block; }
+        .receipt-datos p > span { display: block; font-size: 0.7rem; color: var(--text-muted);
+            text-transform: uppercase; letter-spacing: 0.03em; }
+        .receipt-datos p > strong { display: block; text-align: left; overflow-wrap: anywhere; }
+        .receipt-datos p.ancho-total { grid-column: 1 / -1; }
+        .receipt-datos p.ancho-total > strong { font-family: var(--mono); font-size: 0.8rem; }
+
+        /* Observaciones: bloque propio, siempre completo */
+        .receipt-obs {
+            border: 1px solid var(--primary-color);
+            border-left: 4px solid var(--accent-color);
+            border-radius: var(--radius-sm);
+            background: var(--surface-alt);
+            padding: 0.6rem 0.75rem;
+            margin: 0 0 1rem;
+        }
+        .receipt-obs-rotulo { display: block; font-size: 0.68rem; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.05em; color: var(--primary-color); margin-bottom: 0.2rem; }
+        .receipt-obs-texto { font-size: 0.88rem; line-height: 1.45; white-space: pre-wrap;
+            overflow-wrap: anywhere; color: var(--text-main); }
+        .receipt-obs.vacia .receipt-obs-texto { color: var(--text-muted); font-style: italic; }
+
         .receipt p { margin-bottom: 0.45rem; font-size: 0.88rem; display: flex; justify-content: space-between; gap: 0.75rem; }
         .receipt p strong { text-align: right; overflow-wrap: anywhere; }
         .receipt-table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.82rem; table-layout: fixed; }
@@ -669,15 +692,86 @@
             #printArea table.cols-14 th:nth-child(13) { width: 6%;  }  /* Causa       */
             #printArea table.cols-14 th:nth-child(14) { width: 6%;  }  /* Estado      */
 
-            /* Remito y ticket: mismos límites que la hoja */
+            /* Listado con observaciones: 15 columnas, también suman 100 % */
+            #printArea table.cols-15 th:nth-child(1)  { width: 8%;  }  /* Pedido      */
+            #printArea table.cols-15 th:nth-child(2)  { width: 5.5%;}  /* Fecha       */
+            #printArea table.cols-15 th:nth-child(3)  { width: 3.5%;}  /* Legajo      */
+            #printArea table.cols-15 th:nth-child(4)  { width: 9.5%;}  /* Empleado    */
+            #printArea table.cols-15 th:nth-child(5)  { width: 4.5%;}  /* Obra        */
+            #printArea table.cols-15 th:nth-child(6)  { width: 10%; }  /* Imputación  */
+            #printArea table.cols-15 th:nth-child(7)  { width: 7%;  }  /* Matrícula   */
+            #printArea table.cols-15 th:nth-child(8)  { width: 14%; }  /* Material    */
+            #printArea table.cols-15 th:nth-child(9)  { width: 4%;  }  /* UM          */
+            #printArea table.cols-15 th:nth-child(10) { width: 4%;  }  /* Pedido      */
+            #printArea table.cols-15 th:nth-child(11) { width: 4%;  }  /* Entregado   */
+            #printArea table.cols-15 th:nth-child(12) { width: 4%;  }  /* Pendiente   */
+            #printArea table.cols-15 th:nth-child(13) { width: 7%;  }  /* Causa       */
+            #printArea table.cols-15 th:nth-child(14) { width: 5%;  }  /* Estado      */
+            #printArea table.cols-15 th:nth-child(15) { width: 10%; }  /* Observac.   */
+
+            /* Remito y ticket: ocupan el ancho útil de una A4 vertical */
             #printArea .receipt,
             #printArea .remito {
                 width: 100% !important; max-width: 100% !important;
                 border: none !important; box-shadow: none !important;
                 margin: 0 !important; padding: 0 !important;
+                font-size: 9.5pt;
                 break-inside: avoid;
             }
-            #printArea .receipt p { display: flex; gap: 6pt; flex-wrap: wrap; }
+            #printArea .receipt h3 { font-size: 12pt; }
+            #printArea .receipt .receipt-nro { font-size: 11pt; margin-bottom: 8pt; }
+
+            /* Datos en dos columnas: nada se apila ni se sale del margen */
+            #printArea .receipt-datos {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr;
+                gap: 2pt 14pt;
+                margin-bottom: 8pt;
+                break-inside: avoid;
+            }
+            #printArea .receipt-datos p {
+                display: block !important;
+                margin: 0 !important;
+                font-size: 8.5pt;
+                line-height: 1.35;
+            }
+            #printArea .receipt-datos p > span { display: block; color: #555; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.03em; }
+            #printArea .receipt-datos p > strong { display: block; text-align: left !important; }
+            #printArea .receipt-datos p.ancho-total { grid-column: 1 / -1; }
+            #printArea .receipt-datos p.ancho-total > strong { font-family: ui-monospace, Consolas, monospace; font-size: 8pt; }
+
+            /* LAS OBSERVACIONES SIEMPRE VISIBLES, enteras y sin perder líneas */
+            #printArea .receipt-obs {
+                display: block !important;
+                border: 1pt solid #14453d !important;
+                border-left: 3pt solid #b8621b !important;
+                padding: 5pt 7pt !important;
+                margin: 6pt 0 9pt 0 !important;
+                background: #f6f8f7 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            #printArea .receipt-obs-rotulo {
+                display: block;
+                font-size: 7pt; font-weight: 700; text-transform: uppercase;
+                letter-spacing: 0.06em; color: #14453d; margin-bottom: 2pt;
+            }
+            #printArea .receipt-obs-texto {
+                display: block !important;
+                font-size: 9pt; line-height: 1.4;
+                white-space: pre-wrap !important;
+                overflow: visible !important;
+                max-height: none !important;
+                word-break: break-word;
+                overflow-wrap: anywhere;
+            }
+            #printArea .receipt-obs.vacia .receipt-obs-texto { color: #777; font-style: italic; }
+
+            #printArea .receipt-table { font-size: 8pt; }
+            #printArea .receipt-table th, #printArea .receipt-table td { padding: 2.5pt 3pt !important; }
+            #printArea .receipt-footer { font-size: 7.5pt; margin-top: 10pt; }
             #printArea .pedido-card { border: 0.5pt solid #555 !important; break-inside: avoid; }
 
             /* La app y los modales no se imprimen */
@@ -1208,7 +1302,7 @@
         </div>
         <div class="modal-footer">
             <button type="button" class="btn btn-secondary" onclick="document.getElementById('receiptModal').style.display='none'">Cerrar</button>
-            <button type="button" class="btn btn-primary" onclick="imprimirComprobante()"><i class="fas fa-print"></i> Imprimir ticket</button>
+            <button type="button" class="btn btn-primary" onclick="imprimirComprobante()" title="Imprime en A4 vertical, con las observaciones"><i class="fas fa-print"></i> Imprimir en A4</button>
         </div>
     </div>
 </div>
@@ -7463,6 +7557,21 @@ document.addEventListener('DOMContentLoaded', function () {
 
     let comprobanteActual = null;
 
+    /**
+     * Observaciones como BLOQUE, no como fila "Rótulo ... valor".
+     * Antes iban en un <p> con justify-content:space-between: un texto largo
+     * quedaba apretado contra el margen derecho y se perdía al imprimir.
+     */
+    function bloqueObservaciones(texto, rotulo) {
+        const contenido = String(texto === undefined || texto === null ? '' : texto).trim();
+        return '<div class="receipt-obs' + (contenido ? '' : ' vacia') + '">' +
+            '<span class="receipt-obs-rotulo">' + escaparHTML(rotulo || 'Observaciones') + '</span>' +
+            '<div class="receipt-obs-texto">' +
+                (contenido ? escaparHTML(contenido) : 'Sin observaciones.') +
+            '</div>' +
+        '</div>';
+    }
+
     function mostrarComprobante(datos, nroPedido) {
         comprobanteActual = { datos: datos, nro: nroPedido, fechaHora: new Date().toLocaleString('es-AR') };
         const filas = datos.items.map(function (i) {
@@ -7474,12 +7583,14 @@ document.addEventListener('DOMContentLoaded', function () {
         $('receiptContent').innerHTML =
             '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
             '<div class="receipt-nro">Pedido N° ' + escaparHTML(nroPedido) + '</div>' +
-            '<p><span>Fecha:</span> <strong>' + escaparHTML(datos.fecha) + '</strong></p>' +
-            '<p><span>Empleado:</span> <strong>' + escaparHTML(sesion ? sesion.nombre : '') + '</strong></p>' +
-            '<p><span>Legajo:</span> <strong>' + escaparHTML(sesion ? sesion.legajo : '') + '</strong></p>' +
-            '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.obra) + '</strong></p>' +
-            '<p><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
-            '<p><span>Observaciones:</span> <strong>' + escaparHTML(datos.observaciones || '') + '</strong></p>' +
+            '<div class="receipt-datos">' +
+                '<p><span>Fecha:</span> <strong>' + escaparHTML(datos.fecha) + '</strong></p>' +
+                '<p><span>Empleado:</span> <strong>' + escaparHTML(sesion ? sesion.nombre : '') + '</strong></p>' +
+                '<p><span>Legajo:</span> <strong>' + escaparHTML(sesion ? sesion.legajo : '') + '</strong></p>' +
+                '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.obra) + '</strong></p>' +
+                '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
+            '</div>' +
+            bloqueObservaciones(datos.observaciones) +
             '<table class="receipt-table"><thead><tr><th>Material / Matrícula</th><th style="text-align:center;">Cant.</th><th>UM</th></tr></thead>' +
             '<tbody>' + filas + '</tbody></table>' +
             '<div class="receipt-footer">' +
@@ -7488,6 +7599,10 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<span class="receipt-dev">Dispositivo: ' + escaparHTML(DISPOSITIVO.id) + ' · Huella ' + escaparHTML(DISPOSITIVO.huellaCorta) + '<br>' + escaparHTML(DISPOSITIVO.resumen) + '</span>' +
                 '<p style="display:block; margin-top:0.5rem;">Comprobante generado automáticamente</p>' +
             '</div>';
+        // El comprobante se imprime SIEMPRE en A4 vertical: la orientación se
+        // deja preparada desde que se abre el modal, así "Imprimir ticket"
+        // no depende de la hoja que haya quedado de una impresión anterior.
+        prepararHoja('vertical');
         $('receiptModal').style.display = 'flex';
     }
 
@@ -8411,13 +8526,19 @@ document.addEventListener('DOMContentLoaded', function () {
         $('remitoContent').innerHTML =
             '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
             '<div class="receipt-nro">REMITO N° ' + escaparHTML(nro) + '</div>' +
-            '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
-            '<p><span>Fecha de entrega:</span> <strong>' + escaparHTML(p.fechaEntrega || fechaHoraLocal()) + '</strong></p>' +
-            '<p><span>Solicitante:</span> <strong>' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</strong></p>' +
-            '<p><span>Entrega:</span> <strong>' + escaparHTML(p.entregadoPor || (sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '')) + '</strong></p>' +
-            '<p><span>Código de Obra:</span> <strong>' + escaparHTML(p.obra) + '</strong></p>' +
-            '<p><span>Imputación:</span> <strong class="mono">' + escaparHTML(p.imputacion) + '</strong></p>' +
-            '<p><span>Observaciones:</span> <strong>' + escaparHTML(p.observacionesDespacho || p.observaciones || '') + '</strong></p>' +
+            '<div class="receipt-datos">' +
+                '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
+                '<p><span>Fecha de entrega:</span> <strong>' + escaparHTML(p.fechaEntrega || fechaHoraLocal()) + '</strong></p>' +
+                '<p><span>Solicitante:</span> <strong>' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</strong></p>' +
+                '<p><span>Entrega:</span> <strong>' + escaparHTML(p.entregadoPor || (sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '')) + '</strong></p>' +
+                '<p><span>Código de Obra:</span> <strong>' + escaparHTML(p.obra) + '</strong></p>' +
+                '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(p.imputacion) + '</strong></p>' +
+            '</div>' +
+            // Las dos observaciones, siempre: la del pedido y la del despacho.
+            bloqueObservaciones(p.observaciones, 'Observaciones del pedido') +
+            (String(p.observacionesDespacho || '').trim()
+                ? bloqueObservaciones(p.observacionesDespacho, 'Observaciones del despacho')
+                : '') +
             '<table class="receipt-table"><colgroup><col class="c-mat"><col class="c-desc"><col class="c-um">' +
                 '<col class="c-num"><col class="c-num"><col class="c-num"><col class="c-causa"></colgroup>' +
                 '<thead><tr><th>Matrícula</th><th>Material</th><th>UM</th>' +
@@ -8432,6 +8553,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<span class="receipt-dev">Dispositivo: ' + escaparHTML(DISPOSITIVO.id) + ' · Huella ' + escaparHTML(DISPOSITIVO.huellaCorta) + '<br>' + escaparHTML(DISPOSITIVO.resumen) + '</span>' +
                 '<p style="display:block; margin-top:0.5rem;">Documento generado automáticamente</p>' +
             '</div>';
+        prepararHoja('vertical');
         $('remitoModal').style.display = 'flex';
     }
 
@@ -8503,6 +8625,18 @@ document.addEventListener('DOMContentLoaded', function () {
         document.documentElement.classList.remove('hoja-apaisada');
     }
 
+    /** Observaciones del pedido, leídas de la ficha en pantalla. */
+    function observacionesDe(card) {
+        const spans = card.querySelectorAll('.pedido-meta span');
+        for (let i = 0; i < spans.length; i++) {
+            const t = spans[i].textContent || '';
+            if (/^Observaciones:/i.test(t.trim())) {
+                return t.replace(/^Observaciones:/i, '').trim();
+            }
+        }
+        return '';
+    }
+
     window.imprimirPedidos = function (contenedorId, titulo) {
         const contenedor = $(contenedorId);
         const cards = contenedor ? contenedor.querySelectorAll('.pedido-card') : [];
@@ -8512,10 +8646,11 @@ document.addEventListener('DOMContentLoaded', function () {
         printArea.id = 'printArea';
         // 14 columnas con table-layout:fixed y anchos declarados en el CSS de
         // impresión: la hoja entra siempre en A4 vertical, sin cortarse.
-        let html = '<table class="table-stock cols-14"><thead><tr>' +
+        let html = '<table class="table-stock cols-15"><thead><tr>' +
             '<th>Pedido</th><th>Fecha</th><th class="mono">Leg.</th><th>Empleado</th><th>Obra</th>' +
             '<th class="mono">Imputación</th><th class="mono">Matrícula</th><th>Material</th><th>UM</th>' +
-            '<th class="num">Pedido</th><th class="num">Entreg.</th><th class="num">Pend.</th><th>Causa</th><th>Estado</th>' +
+            '<th class="num">Pedido</th><th class="num">Entreg.</th><th class="num">Pend.</th><th>Causa</th>' +
+            '<th>Estado</th><th>Observaciones</th>' +
             '</tr></thead><tbody>';
         cards.forEach(function (card) {
             const nro = card.querySelector('.id') ? card.querySelector('.id').textContent : '';
@@ -8543,6 +8678,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<td class="num">' + escaparHTML(tds[5].textContent) + '</td>' +
                     '<td>' + escaparHTML(tds[7].textContent) + '</td>' +
                     '<td>' + escaparHTML(estadoEl) + '</td>' +
+                    '<td>' + escaparHTML(observacionesDe(card)) + '</td>' +
                 '</tr>';
             });
         });
@@ -8575,18 +8711,30 @@ document.addEventListener('DOMContentLoaded', function () {
         XLSX.writeFile(wb, 'Pedidos_MariaGrande_' + fechaHoyLocal() + '.xlsx');
     };
 
+    /**
+     * Imprime el comprobante (ticket) del pedido en A4 VERTICAL.
+     * Es lo que se usa al presionar "Enviar pedido": el ticket con los datos,
+     * la imputación, las OBSERVACIONES y el detalle de materiales.
+     */
     window.imprimirComprobante = function () {
+        const contenido = $('receiptContent');
+        if (!contenido || !contenido.innerHTML.trim()) {
+            showToast('Todavía no hay un comprobante para imprimir.', true);
+            return;
+        }
+        retirarHoja();
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        const ticket = $('receiptContent').cloneNode(true);
+        const ticket = contenido.cloneNode(true);
+        ticket.classList.add('ticket');
         ticket.style.width = '100%';
         ticket.style.maxWidth = '100%';
         printArea.innerHTML = '';
         printArea.appendChild(ticket);
         document.body.appendChild(printArea);
-        prepararHoja('vertical');
+        prepararHoja('vertical');       // A4 portrait
         window.print();
-        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
+        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1600);
     };
 
     // =========================================================================
