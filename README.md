@@ -22,6 +22,34 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## Impresión
+
+Todo se imprime en **A4 vertical**, con las **observaciones siempre visibles**.
+
+| Documento | Hoja | Observaciones |
+|---|---|---|
+| Comprobante del pedido (al presionar *Enviar pedido*) | A4 vertical | ✅ |
+| Remito de entrega | A4 vertical | ✅ del pedido **y** del despacho |
+| Listado de pedidos / Mis pedidos | A4 apaisado | ✅ columna propia |
+
+**Antes** el comprobante heredaba el `max-width: 470px` de la pantalla (quedaba
+una tira angosta en el medio de la hoja) y las observaciones iban en una línea
+`Rótulo … valor`, apretadas contra el margen derecho: un texto largo se
+recortaba o directamente no entraba.
+
+**Ahora:**
+
+- los datos van en una grilla de dos columnas y la imputación en una fila completa
+- las observaciones van en un **recuadro propio**, con `white-space: pre-wrap`
+  (respeta los saltos de línea), sin `max-height` ni `overflow`
+- el recuadro lleva `break-inside: avoid`: si no entra en la página, pasa
+  entero a la siguiente en vez de partirse
+- el listado suma la columna **Observaciones** (15 columnas, anchos que suman
+  100 % exacto)
+- la orientación se declara al abrir el documento, no al imprimir: no queda
+  colgada la hoja apaisada de una impresión anterior
+
+
 ## A quién le llegan los mails
 
 | Movimiento | Destinatarios |

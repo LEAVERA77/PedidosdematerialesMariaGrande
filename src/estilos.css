@@ -511,6 +511,29 @@
         #remitoContent.receipt { max-width: 100%; }
         .receipt h3 { text-align: center; border-bottom: 1px dashed var(--border-color); padding-bottom: 0.9rem; margin-bottom: 1rem; font-weight: 600; font-size: 1.05rem; }
         .receipt .receipt-nro { text-align: center; font-family: var(--mono); font-weight: 700; color: var(--primary-color); margin-bottom: 1rem; letter-spacing: 0.03em; }
+        .receipt-datos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.15rem 1rem; margin-bottom: 0.9rem; }
+        .receipt-datos p { margin: 0; font-size: 0.85rem; display: block; }
+        .receipt-datos p > span { display: block; font-size: 0.7rem; color: var(--text-muted);
+            text-transform: uppercase; letter-spacing: 0.03em; }
+        .receipt-datos p > strong { display: block; text-align: left; overflow-wrap: anywhere; }
+        .receipt-datos p.ancho-total { grid-column: 1 / -1; }
+        .receipt-datos p.ancho-total > strong { font-family: var(--mono); font-size: 0.8rem; }
+
+        /* Observaciones: bloque propio, siempre completo */
+        .receipt-obs {
+            border: 1px solid var(--primary-color);
+            border-left: 4px solid var(--accent-color);
+            border-radius: var(--radius-sm);
+            background: var(--surface-alt);
+            padding: 0.6rem 0.75rem;
+            margin: 0 0 1rem;
+        }
+        .receipt-obs-rotulo { display: block; font-size: 0.68rem; font-weight: 700;
+            text-transform: uppercase; letter-spacing: 0.05em; color: var(--primary-color); margin-bottom: 0.2rem; }
+        .receipt-obs-texto { font-size: 0.88rem; line-height: 1.45; white-space: pre-wrap;
+            overflow-wrap: anywhere; color: var(--text-main); }
+        .receipt-obs.vacia .receipt-obs-texto { color: var(--text-muted); font-style: italic; }
+
         .receipt p { margin-bottom: 0.45rem; font-size: 0.88rem; display: flex; justify-content: space-between; gap: 0.75rem; }
         .receipt p strong { text-align: right; overflow-wrap: anywhere; }
         .receipt-table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.82rem; table-layout: fixed; }
@@ -655,15 +678,86 @@
             #printArea table.cols-14 th:nth-child(13) { width: 6%;  }  /* Causa       */
             #printArea table.cols-14 th:nth-child(14) { width: 6%;  }  /* Estado      */
 
-            /* Remito y ticket: mismos límites que la hoja */
+            /* Listado con observaciones: 15 columnas, también suman 100 % */
+            #printArea table.cols-15 th:nth-child(1)  { width: 8%;  }  /* Pedido      */
+            #printArea table.cols-15 th:nth-child(2)  { width: 5.5%;}  /* Fecha       */
+            #printArea table.cols-15 th:nth-child(3)  { width: 3.5%;}  /* Legajo      */
+            #printArea table.cols-15 th:nth-child(4)  { width: 9.5%;}  /* Empleado    */
+            #printArea table.cols-15 th:nth-child(5)  { width: 4.5%;}  /* Obra        */
+            #printArea table.cols-15 th:nth-child(6)  { width: 10%; }  /* Imputación  */
+            #printArea table.cols-15 th:nth-child(7)  { width: 7%;  }  /* Matrícula   */
+            #printArea table.cols-15 th:nth-child(8)  { width: 14%; }  /* Material    */
+            #printArea table.cols-15 th:nth-child(9)  { width: 4%;  }  /* UM          */
+            #printArea table.cols-15 th:nth-child(10) { width: 4%;  }  /* Pedido      */
+            #printArea table.cols-15 th:nth-child(11) { width: 4%;  }  /* Entregado   */
+            #printArea table.cols-15 th:nth-child(12) { width: 4%;  }  /* Pendiente   */
+            #printArea table.cols-15 th:nth-child(13) { width: 7%;  }  /* Causa       */
+            #printArea table.cols-15 th:nth-child(14) { width: 5%;  }  /* Estado      */
+            #printArea table.cols-15 th:nth-child(15) { width: 10%; }  /* Observac.   */
+
+            /* Remito y ticket: ocupan el ancho útil de una A4 vertical */
             #printArea .receipt,
             #printArea .remito {
                 width: 100% !important; max-width: 100% !important;
                 border: none !important; box-shadow: none !important;
                 margin: 0 !important; padding: 0 !important;
+                font-size: 9.5pt;
                 break-inside: avoid;
             }
-            #printArea .receipt p { display: flex; gap: 6pt; flex-wrap: wrap; }
+            #printArea .receipt h3 { font-size: 12pt; }
+            #printArea .receipt .receipt-nro { font-size: 11pt; margin-bottom: 8pt; }
+
+            /* Datos en dos columnas: nada se apila ni se sale del margen */
+            #printArea .receipt-datos {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr;
+                gap: 2pt 14pt;
+                margin-bottom: 8pt;
+                break-inside: avoid;
+            }
+            #printArea .receipt-datos p {
+                display: block !important;
+                margin: 0 !important;
+                font-size: 8.5pt;
+                line-height: 1.35;
+            }
+            #printArea .receipt-datos p > span { display: block; color: #555; font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.03em; }
+            #printArea .receipt-datos p > strong { display: block; text-align: left !important; }
+            #printArea .receipt-datos p.ancho-total { grid-column: 1 / -1; }
+            #printArea .receipt-datos p.ancho-total > strong { font-family: ui-monospace, Consolas, monospace; font-size: 8pt; }
+
+            /* LAS OBSERVACIONES SIEMPRE VISIBLES, enteras y sin perder líneas */
+            #printArea .receipt-obs {
+                display: block !important;
+                border: 1pt solid #14453d !important;
+                border-left: 3pt solid #b8621b !important;
+                padding: 5pt 7pt !important;
+                margin: 6pt 0 9pt 0 !important;
+                background: #f6f8f7 !important;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            #printArea .receipt-obs-rotulo {
+                display: block;
+                font-size: 7pt; font-weight: 700; text-transform: uppercase;
+                letter-spacing: 0.06em; color: #14453d; margin-bottom: 2pt;
+            }
+            #printArea .receipt-obs-texto {
+                display: block !important;
+                font-size: 9pt; line-height: 1.4;
+                white-space: pre-wrap !important;
+                overflow: visible !important;
+                max-height: none !important;
+                word-break: break-word;
+                overflow-wrap: anywhere;
+            }
+            #printArea .receipt-obs.vacia .receipt-obs-texto { color: #777; font-style: italic; }
+
+            #printArea .receipt-table { font-size: 8pt; }
+            #printArea .receipt-table th, #printArea .receipt-table td { padding: 2.5pt 3pt !important; }
+            #printArea .receipt-footer { font-size: 7.5pt; margin-top: 10pt; }
             #printArea .pedido-card { border: 0.5pt solid #555 !important; break-inside: avoid; }
 
             /* La app y los modales no se imprimen */
