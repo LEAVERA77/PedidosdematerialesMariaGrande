@@ -159,5 +159,20 @@ console.log('\n• El almacenista es el único que despacha');
 ok(pedidoNuevo.indexOf('EECKERT@ENERSA.COM.AR') === 0, 'el almacenista está primero en la lista');
 
 console.log('\n──────────────────────────────────────────');
+console.log('\n• El SOLICITANTE recibe el aviso cuando se aprueba su pedido');
+ok(/function completarDatosEntrega_/.test(codigo), 'existe completarDatosEntrega_()');
+ok(/completarDatosEntrega_\(datos\)/.test(codigo), 'se llama antes de armar el mail de entrega');
+ok(/destinatarios_\(legajosDelPedido_\(datos\), 'entrega'\)/.test(codigo),
+   'la entrega avisa al solicitante + almacenista');
+ok(/function buscarSolicitante_/.test(codigo), 'hay respaldo para resolver el solicitante');
+ok(/getProperty\('pedido_' \+ nro\)/.test(codigo), 'lo busca en el índice de pedidos del script');
+ok(/function registrarIndicePedido_/.test(codigo), 'y lo anota al crear el pedido');
+ok(/registrarIndicePedido_\(datos.nro_pedido, datos.legajo, datos.usuario\)/.test(codigo),
+   'el alta del pedido deja el rastro de quién lo pidió');
+ok(/function nombreSolicitante_/.test(codigo), 'el mail muestra el nombre, no sólo el legajo');
+ok(/NOMBRES_POR_LEGAJO/.test(codigo), 'hay tabla de nombres por legajo');
+ok(/solicitante: \{/.test(codigo) && /avisado:/.test(codigo),
+   'la respuesta dice si el solicitante fue avisado');
+
 console.log('Pruebas de mails: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
 process.exit(falladas ? 1 : 0);

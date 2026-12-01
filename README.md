@@ -22,6 +22,55 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## Aprobación del pedido: el solicitante SIEMPRE recibe el aviso
+
+Cuando el almacenista aprueba un pedido (`pedido_entregar`), el mail con el
+detalle va **al solicitante y al almacenista**. El solicitante va primero.
+
+### El problema que hubo
+
+El pedido `P-20261201-053909-2508` de **MAIER, FERNANDO (12684)** se aprobó pero
+el aviso salió **sólo a `EECKERT@ENERSA.COM.AR`**. La causa no era la política
+de mails (esa estaba bien): la pantalla de despacho mandaba `legajo_pedido`
+**vacío**, así que el servidor no sabía a quién avisar.
+
+Además el mail de entrega viajaba con **obra e imputación en blanco**, porque
+esos datos tampoco se enviaban desde la pantalla de despacho.
+
+### Tres defensas, para que no vuelva a pasar
+
+1. **Índice de pedidos.** Al crear cada pedido, el script anota
+   `pedido_<nro> = <legajo>|<nombre>` en las propiedades del script. Es el único
+   almacén que funciona siempre: la planilla de respaldo (`SPREADSHEET_ID`) es
+   opcional y con el sistema andando en GitHub Actions está vacía.
+2. **Recuperación.** Si el payload llega sin legajo, `buscarSolicitante_()` lo
+   saca del índice (y si no está, de la planilla).
+3. **Freno en la app.** Sin legajo del solicitante **no se aprueba**: sale el
+   mensaje *"no se puede aprobar sin poder avisarle por mail"*.
+
+Además `completarDatosEntrega_()` rellena obra, imputación y nombre del
+solicitante antes de armar el mail, y la respuesta del servidor devuelve
+`mail.para` y `solicitante.avisado` para que la pantalla muestre a quién le llegó.
+
+### Cómo verificarlo sin despachar nada
+
+```
+…/exec?mailtest=12684
+```
+
+Devuelve `destinatarios` (el aviso de pedido nuevo) y `destinatarios_entrega`
+(la aprobación). Con Maier tiene que verse:
+
+```json
+"destinatarios": ["EECKERT@ENERSA.COM.AR"],
+"destinatarios_entrega": ["FMAIER@ENERSA.COM.AR", "EECKERT@ENERSA.COM.AR"],
+"el_solicitante_recibe_entrega": true
+```
+
+⚠ El índice se llena **desde que se publique esta versión**. Los pedidos
+cargados antes se resuelven por la planilla; si no hay planilla, la app pide el
+legajo en lugar de aprobar a ciegas.
+
 ## Impresión
 
 Todo se imprime en **A4 vertical**, con las **observaciones siempre visibles**.

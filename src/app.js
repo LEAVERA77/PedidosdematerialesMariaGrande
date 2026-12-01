@@ -2669,13 +2669,30 @@ document.addEventListener('DOMContentLoaded', function () {
         boton.disabled = true;
         boton.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Registrando...';
         try {
-            const resp = await enviarAlBackend({
+            // SIN SOLICITANTE NO SE APRUEBA: si no se sabe a quién avisarle, el
+        // pedido no puede quedar aprobado. Antes, cuando el registro no traía
+        // el legajo, se mandaba vacío y el solicitante nunca recibía el mail.
+        const legajoSolicitante = String(
+            despachoActual.legajo || legajoDelPedido(despachoActual.nro) || ''
+        ).trim();
+        if (!legajoSolicitante) {
+            showToast('No se pudo identificar al solicitante de ' + despachoActual.nro +
+                      ': no se puede aprobar sin poder avisarle por mail.', true);
+            return;
+        }
+
+        const resp = await enviarAlBackend({
                 accion: 'pedido_entregar',
                 nro_pedido: despachoActual.nro,
                 legajo: sesion.legajo,
                 admin_legajo: sesion.legajo,
                 encargado: sesion.nombre,
-                legajo_pedido: despachoActual.legajo || legajoDelPedido(despachoActual.nro),
+                legajo_pedido: legajoSolicitante,
+                solicitante_legajo: legajoSolicitante,
+                usuario_pedido: (despachoActual.empleado || '') +
+                    (legajoSolicitante ? ' · Leg. ' + legajoSolicitante : ''),
+                obra: despachoActual.obra || '',
+                imputacion: despachoActual.imputacion || '',
                 observaciones: obs,
                 items: items,
                 fecha: fechaHoraLocal(),
@@ -2690,7 +2707,21 @@ document.addEventListener('DOMContentLoaded', function () {
                 fechaEntrega: fechaHoraLocal(),
                 numeroRemito: numeroRemito
             });
-            showToast('✅ Entrega registrada · Remito ' + numeroRemito + '. Los mails salen al confirmar el Excel (1-2 min).');
+            // Confirmar a quién le llegó: si el solicitante no tiene casilla
+            // configurada, hay que decirlo en pantalla y no dejarlo pasar.
+            const destinatarios = (resp.mail && resp.mail.para) || [];
+            const avisado = resp.solicitante ? resp.solicitante.avisado : null;
+            if (avisado === false) {
+                showToast('⚠ Pedido aprobado y remito ' + numeroRemito + ' emitido, pero ' +
+                          (despachoActual.empleado || 'el solicitante') +
+                          ' NO tiene casilla de mail configurada: no se le pudo avisar.', true);
+            } else if (destinatarios.length) {
+                showToast('✅ Pedido aprobado · Remito ' + numeroRemito +
+                          '. Aviso enviado a ' + destinatarios.join(', ') + '.');
+            } else {
+                showToast('✅ Pedido aprobado · Remito ' + numeroRemito +
+                          '. El registro se actualiza en 1-2 min.');
+            }
             registroCache = null;
             despachoActual = null;
             mostrarRemito(remito);
