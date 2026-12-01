@@ -71,6 +71,23 @@ Devuelve `destinatarios` (el aviso de pedido nuevo) y `destinatarios_entrega`
 cargados antes se resuelven por la planilla; si no hay planilla, la app pide el
 legajo en lugar de aprobar a ciegas.
 
+## Quién ve los pedidos
+
+| Rol | Legajos | Ve | Puede operar |
+|---|---|---|---|
+| **Administrador** | 12684 · 16088 · 10246 | todos | sí: entregar, anular, PIN |
+| **Encargado de suministro** | 11123 | todos | sí: despachar |
+| **Consulta** | **10486** GRIMALDI · **13871** ESTEBENET · **13870** GIMENEZ | **todos, de cualquier usuario** | **no** |
+| Empleado | el resto | sólo los propios | sólo borrar los suyos pendientes |
+
+Los de **consulta** ven el nombre de quien pidió cada uno, su estado
+(PENDIENTE / ENTREGADO / ANULADO), el detalle y pueden sacar el remito de lo
+entregado. **No** ven los botones de entregar, anular, despachar ni borrar, y
+el servidor tampoco los dejaría.
+
+Para darle el permiso a otro legajo: agregarlo en `CONSULTA_PEDIDOS` de
+`src/app.js` y en `SUPERVISOR_LEGAJOS` del `Code.gs`.
+
 ## Tipo de pedido: cuatro radio buttons
 
 Al empezar el pedido se elige el **tipo**. La mitad de la imputación se
