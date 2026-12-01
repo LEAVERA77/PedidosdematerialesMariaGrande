@@ -15,7 +15,8 @@
     "test:backend": "python3 pruebas/backend.test.py",
     "demo": "python3 scripts/generar_demo.py",
     "test:borrado": "node pruebas/borrado.test.js",
-    "test:localizacion": "node pruebas/localizacion.test.js"
+    "test:localizacion": "node pruebas/localizacion.test.js",
+    "test:tipopedido": "node pruebas/tipopedido.test.js"
   },
   "devDependencies": {
     "jsdom": "^29.1.1"

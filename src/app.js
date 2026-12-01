@@ -73,6 +73,50 @@ document.addEventListener('DOMContentLoaded', function () {
      */
     const LOCALIZACION_FIJA = '1551';
 
+    /**
+     * TIPO DE PEDIDO
+     * ----------------------------------------------------------------------
+     * Al elegir el tipo, la mitad de la imputación se completa sola y queda
+     * bloqueada. Lo que dice `null` queda libre para que lo elija quien carga
+     * el pedido.
+     *
+     *                        cuenta      CC      uso     obra
+     *   Mantenimiento        5120100     0642    libre   00000000
+     *   Obras                1555111     0642    libre   libre
+     *   Cruces de calle      1555111     0642    3401    libre
+     *   Conexiones Nuevas    1555111     0643    5000    libre
+     *
+     * La localización NO depende del tipo: siempre 1551 (LOCALIZACION_FIJA).
+     */
+    const TIPOS_PEDIDO = {
+        mantenimiento: {
+            nombre: 'Mantenimiento',
+            detalle: 'Cuenta 5120100 · C. costo 0642 · Obra 00000000',
+            cuenta: '5120100', centroCosto: '0642', uso: null, obra: '00000000'
+        },
+        obras: {
+            nombre: 'Obras',
+            detalle: 'Cuenta 1555111 · C. costo 0642 · uso y obra a elección',
+            cuenta: '1555111', centroCosto: '0642', uso: null, obra: null
+        },
+        cruces: {
+            nombre: 'Cruces de calle',
+            detalle: 'Cuenta 1555111 · C. costo 0642 · Uso 3401 · obra a elección',
+            cuenta: '1555111', centroCosto: '0642', uso: '3401', obra: null
+        },
+        conexiones: {
+            nombre: 'Conexiones Nuevas',
+            detalle: 'Cuenta 1555111 · C. costo 0643 · Uso 5000 · obra a elección',
+            cuenta: '1555111', centroCosto: '0643', uso: '5000', obra: null
+        }
+    };
+
+    /** Valores que impone el tipo elegido. Lo llena aplicarTipoPedido(). */
+    const valoresFijos = { cuenta: '', centroCosto: '', uso: '', obra: '' };
+
+    /** Texto original de cada ayuda, para restaurarlo al liberar el campo. */
+    const HINTS_ORIGINALES = {};
+
     const ENCARGADO_SUMINISTRO = {
         '11123': { nombre: 'ECKERT, ENZO EMANUEL' }
     };
@@ -1226,6 +1270,14 @@ document.addEventListener('DOMContentLoaded', function () {
     const obraHint = $('obraHint');
 
     function evaluarObra() {
+        // La obra fija (Mantenimiento = 00000000) no depende de lo que haya en pantalla.
+        if (valoresFijos.obra) {
+            codigoObra.value = valoresFijos.obra;
+            codigoObra.classList.add('valido');
+            codigoObra.classList.remove('invalido');
+            codigoObra.setAttribute('aria-invalid', 'false');
+            return { ok: true, valor: valoresFijos.obra, mensaje: 'Obra fija ' + valoresFijos.obra + '.' };
+        }
         const valorOriginal = codigoObra.value;
         const limpio = N.normalizarObra(valorOriginal);
         if (codigoObra.value !== limpio) codigoObra.value = limpio;
@@ -1622,10 +1674,12 @@ document.addEventListener('DOMContentLoaded', function () {
         $('codigoObra').value = '';
         ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion'].forEach(function (campo) {
             if (campo === 'ubicacion' && LOCALIZACION_FIJA) return;   // la localización no se limpia
+            if (valoresFijos[campo]) return;                          // lo impone el tipo de pedido
             if (combos[campo]) combos[campo].limpiar();
             if ($(campo)) $(campo).value = '';
             if ($(campo + 'Valor')) $(campo + 'Valor').value = '';
         });
+        if (valoresFijos.obra) $('codigoObra').value = valoresFijos.obra;
         fijarLocalizacion();
         evaluarObra();
         actualizarImputacion();
@@ -1645,8 +1699,34 @@ document.addEventListener('DOMContentLoaded', function () {
             alElegir: actualizarImputacion, alEscribir: actualizarImputacion
         });
         cargarCatalogoCuentasUsos();
+        guardarHintsOriginales();
+        conectarTipoPedido();
         fijarLocalizacion();
         blindarLocalizacion();
+    }
+
+    /** Guarda el HTML de las ayudas para poder restaurarlas al liberar un campo. */
+    function guardarHintsOriginales() {
+        if (HINTS_ORIGINALES.listo) return;
+        ['cuenta', 'centroCosto', 'usoCodigo', 'obra'].forEach(function (campo) {
+            const id = campo === 'obra' ? 'obraHint' : (campo === 'centroCosto' ? 'centroCostoHint' : campo + 'Hint');
+            const nodo = $(id);
+            if (nodo) HINTS_ORIGINALES[campo] = nodo.innerHTML;
+        });
+        HINTS_ORIGINALES.listo = true;
+    }
+
+    /** Los radio buttons del tipo de pedido. */
+    function conectarTipoPedido() {
+        const radios = document.querySelectorAll('input[name="tipoPedido"]');
+        if (!radios.length) return;
+        radios.forEach(function (radio) {
+            radio.addEventListener('change', function () {
+                aplicarTipoPedido();
+                showToast('Tipo: ' + TIPOS_PEDIDO[tipoPedidoActual()].nombre + ' · imputación actualizada.');
+            });
+        });
+        aplicarTipoPedido();          // arranca con el que venga marcado
     }
 
     /**
@@ -1669,6 +1749,131 @@ document.addEventListener('DOMContentLoaded', function () {
      * campo bloqueado. Se vuelve a llamar después de cada limpiarFormulario(),
      * que es lo que pasa al terminar de cargar un pedido.
      */
+    /** Nombre legible de un código en el plan que corresponda. */
+    function nombreDeCampo(campo, codigo) {
+        const plan = campo === 'cuenta' ? CUENTAS : campo === 'centroCosto' ? CENTROS :
+                     campo === 'usoCodigo' ? USOS : UBICACIONES;
+        return nombreDePlan(plan, codigo);
+    }
+
+    /**
+     * Bloquea un combo con un valor fijo: lo escribe, lo deja de sólo lectura,
+     * esconde la flecha y explica por qué no se puede tocar.
+     */
+    function fijarCombo(campo, codigo, motivo) {
+        const nombre = nombreDeCampo(campo, codigo);
+        const entrada = $(campo);
+        const oculto = $(campo + 'Valor');
+        if (oculto) oculto.value = codigo;
+        if (entrada) {
+            entrada.value = codigo + (nombre ? ' — ' + nombre : '');
+            entrada.title = entrada.value;
+            entrada.readOnly = true;
+            entrada.setAttribute('aria-readonly', 'true');
+        }
+        const caja = $(CAJAS_COMBO[campo] || ('combo' + campo));
+        if (caja) {
+            caja.classList.add('existente', 'combo-fijo');
+            const flecha = caja.querySelector('.combo-flecha');
+            if (flecha) { flecha.disabled = true; flecha.style.display = 'none'; }
+        }
+        const hint = $(campo === 'centroCosto' ? 'centroCostoHint' : campo + 'Hint');
+        if (hint) {
+            hint.className = 'obra-hint ok';
+            hint.innerHTML = '<i class="fas fa-lock"></i> ' + escaparHTML(motivo || ('Fijo en ' + codigo));
+        }
+    }
+
+    /** Devuelve el combo a como estaba: editable y vacío. */
+    function liberarCombo(campo) {
+        const entrada = $(campo);
+        const oculto = $(campo + 'Valor');
+        if (oculto) oculto.value = '';
+        if (entrada) {
+            entrada.value = '';
+            entrada.title = '';
+            entrada.readOnly = false;
+            entrada.removeAttribute('aria-readonly');
+        }
+        const caja = $(CAJAS_COMBO[campo] || ('combo' + campo));
+        if (caja) {
+            caja.classList.remove('existente', 'combo-fijo');
+            const flecha = caja.querySelector('.combo-flecha');
+            if (flecha) { flecha.disabled = false; flecha.style.display = ''; }
+        }
+        const hint = $(campo === 'centroCosto' ? 'centroCostoHint' : campo + 'Hint');
+        if (hint) {
+            hint.className = 'obra-hint';
+            hint.innerHTML = HINTS_ORIGINALES[campo] || '';
+        }
+        if (combos[campo]) combos[campo].limpiar();
+    }
+
+    /** Bloquea el código de obra (es un input normal, no un combo). */
+    function fijarObra(codigo, motivo) {
+        const entrada = $('codigoObra');
+        if (!entrada) return;
+        entrada.value = codigo;
+        entrada.readOnly = true;
+        entrada.setAttribute('aria-readonly', 'true');
+        entrada.dataset.fija = codigo;
+        const hint = $('obraHint');
+        if (hint) {
+            hint.className = 'obra-hint ok';
+            hint.innerHTML = '<i class="fas fa-lock"></i> ' + escaparHTML(motivo || ('Fijo en ' + codigo));
+        }
+    }
+
+    /** Devuelve el código de obra a editable y vacío. */
+    function liberarObra() {
+        const entrada = $('codigoObra');
+        if (!entrada) return;
+        entrada.value = '';
+        entrada.readOnly = false;
+        entrada.removeAttribute('aria-readonly');
+        delete entrada.dataset.fija;
+        const hint = $('obraHint');
+        if (hint) {
+            hint.className = 'obra-hint';
+            hint.innerHTML = HINTS_ORIGINALES.obra || '<i class="fas fa-circle-info"></i> 8 caracteres alfanuméricos (letras y números).';
+        }
+    }
+
+    /** Clave del tipo elegido en los radio buttons. */
+    function tipoPedidoActual() {
+        const marcado = document.querySelector('input[name="tipoPedido"]:checked');
+        return marcado ? marcado.value : 'obras';
+    }
+
+    /**
+     * Aplica el tipo elegido: completa y bloquea lo que corresponde, libera el
+     * resto y vuelve a fijar la localización (siempre 1551).
+     */
+    function aplicarTipoPedido() {
+        const tipo = TIPOS_PEDIDO[tipoPedidoActual()] || TIPOS_PEDIDO.obras;
+
+        [['cuenta', 'cuenta'], ['centroCosto', 'centroCosto'], ['usoCodigo', 'uso']].forEach(function (par) {
+            const campo = par[0];
+            const clave = par[1];
+            const fijo = tipo[clave];
+            valoresFijos[campo] = fijo || '';
+            if (fijo) fijarCombo(campo, fijo, tipo.nombre + ': ' + fijo);
+            else liberarCombo(campo);
+        });
+
+        valoresFijos.obra = tipo.obra || '';
+        if (tipo.obra) fijarObra(tipo.obra, tipo.nombre + ': obra ' + tipo.obra);
+        else liberarObra();
+
+        // la leyenda del tipo elegido
+        const leyenda = $('tipoPedidoDetalle');
+        if (leyenda) leyenda.textContent = tipo.detalle;
+
+        fijarLocalizacion();
+        evaluarObra();
+        actualizarImputacion();
+    }
+
     function fijarLocalizacion() {
         if (!LOCALIZACION_FIJA) return;
         const nombre = nombreDePlan(UBICACIONES, LOCALIZACION_FIJA) || '';
@@ -1720,6 +1925,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function valorCombo(campo) {
         if (campo === 'ubicacion' && LOCALIZACION_FIJA) return LOCALIZACION_FIJA;
+        if (campo === 'obra') return valoresFijos.obra || '';
+        if (valoresFijos[campo]) return valoresFijos[campo];
         const c = combos[campo];
         if (c && c.valor()) return c.valor();
         // compatibilidad: si el campo se completó a mano y coincide con el plan

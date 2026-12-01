@@ -21,7 +21,8 @@ ok(/1551[\s\S]{0,60}Area María Grande/.test(NUCLEO) || /'1551', nombre: 'Area M
    '1551 existe en el plan de ubicaciones como Area María Grande');
 
 console.log('\n\u2022 Se fija al cargar y se vuelve a fijar al limpiar');
-ok(/cargarCatalogoCuentasUsos\(\);\s*\n\s*fijarLocalizacion\(\);/.test(APP), 'se fija al iniciar los combos');
+ok(/cargarCatalogoCuentasUsos\(\);[\s\S]{0,300}fijarLocalizacion\(\);/.test(APP),
+   'se fija al iniciar los combos (después de cargar los catálogos)');
 ok(/function fijarLocalizacion\(\)/.test(APP), 'existe fijarLocalizacion()');
 ok(/function limpiarFormulario[\s\S]{0,900}fijarLocalizacion\(\)/.test(APP),
    'limpiarFormulario() la vuelve a fijar');

@@ -175,6 +175,44 @@
         </div>
     </div>
 
+    <!-- ============================================================
+         TIPO DE PEDIDO: al elegir, completa y bloquea la imputación
+         ============================================================ -->
+    <fieldset class="tipo-pedido" id="tipoPedidoBox">
+        <legend>Tipo de pedido</legend>
+        <div class="tipo-opciones" role="radiogroup" aria-label="Tipo de pedido">
+            <label class="tipo-opcion">
+                <input type="radio" name="tipoPedido" value="mantenimiento">
+                <span class="tipo-cuerpo">
+                    <span class="tipo-nombre"><i class="fas fa-wrench"></i> Mantenimiento</span>
+                    <span class="tipo-detalle">5120100 · CC 0642 · Obra 00000000</span>
+                </span>
+            </label>
+            <label class="tipo-opcion">
+                <input type="radio" name="tipoPedido" value="obras" checked>
+                <span class="tipo-cuerpo">
+                    <span class="tipo-nombre"><i class="fas fa-hard-hat"></i> Obras</span>
+                    <span class="tipo-detalle">1555111 · CC 0642 · uso y obra libres</span>
+                </span>
+            </label>
+            <label class="tipo-opcion">
+                <input type="radio" name="tipoPedido" value="cruces">
+                <span class="tipo-cuerpo">
+                    <span class="tipo-nombre"><i class="fas fa-road"></i> Cruces de calle</span>
+                    <span class="tipo-detalle">1555111 · CC 0642 · Uso 3401</span>
+                </span>
+            </label>
+            <label class="tipo-opcion">
+                <input type="radio" name="tipoPedido" value="conexiones">
+                <span class="tipo-cuerpo">
+                    <span class="tipo-nombre"><i class="fas fa-plug"></i> Conexiones Nuevas</span>
+                    <span class="tipo-detalle">1555111 · CC 0643 · Uso 5000</span>
+                </span>
+            </label>
+        </div>
+        <p class="tipo-leyenda" id="tipoPedidoDetalle">Obras: cuenta 1555111 · C. costo 0642 · uso y obra a elección</p>
+    </fieldset>
+
     <div class="form-grid">
         <div class="field-group">
             <label for="cuenta">Cuenta contable <span class="required"></span></label>

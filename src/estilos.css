@@ -554,6 +554,95 @@
         .receipt .receipt-dev { font-size: 0.66rem; color: var(--text-muted); text-align: center; line-height: 1.5; display: block; }
 
 
+        /* ---- Tipo de pedido: radio buttons grandes, cuatro opciones ---- */
+        .tipo-pedido {
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            background: var(--surface);
+            padding: 0.9rem 1rem 0.75rem;
+            margin: 1.25rem 0 0;
+        }
+        .tipo-pedido legend {
+            font-size: 0.78rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--primary-color);
+            padding: 0 0.4rem;
+        }
+        .tipo-opciones {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.6rem;
+        }
+        .tipo-opcion {
+            position: relative;
+            display: flex;
+            align-items: flex-start;
+            gap: 0.55rem;
+            padding: 0.7rem 0.75rem;
+            border: 1.5px solid var(--border-color);
+            border-radius: var(--radius-sm);
+            background: var(--bg-color);
+            cursor: pointer;
+            transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+            margin: 0;
+        }
+        .tipo-opcion:hover { border-color: var(--accent-color); background: #fff; }
+        .tipo-opcion input[type="radio"] {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            min-width: 18px;
+            margin: 0.12rem 0 0;
+            border: 2px solid var(--border-color);
+            border-radius: 50%;
+            background: #fff;
+            cursor: pointer;
+            flex: none;
+        }
+        .tipo-opcion input[type="radio"]:checked {
+            border-color: var(--primary-color);
+            background: var(--primary-color);
+            box-shadow: inset 0 0 0 3px #fff;
+        }
+        .tipo-opcion:has(input:checked) {
+            border-color: var(--primary-color);
+            background: #fff;
+            box-shadow: 0 0 0 2px rgba(20, 69, 61, 0.12);
+        }
+        .tipo-cuerpo { display: flex; flex-direction: column; gap: 0.15rem; min-width: 0; }
+        .tipo-nombre {
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+        .tipo-nombre i { color: var(--accent-color); font-size: 0.8rem; }
+        .tipo-detalle {
+            font-size: 0.7rem;
+            line-height: 1.3;
+            color: var(--text-muted);
+            font-family: var(--mono);
+        }
+        .tipo-leyenda {
+            margin: 0.7rem 0 0;
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            text-align: center;
+        }
+
+        @media screen and (max-width: 900px) {
+            .tipo-opciones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media screen and (max-width: 480px) {
+            .tipo-opciones { grid-template-columns: 1fr; }
+            .tipo-opcion { padding: 0.8rem; }
+        }
+
         /* ---- Campo fijo (Localización 1551): se lee como dato, no como selector ---- */
         .combo-fijo input[type="text"] {
             background: var(--surface-alt);
