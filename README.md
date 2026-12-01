@@ -71,6 +71,32 @@ Devuelve `destinatarios` (el aviso de pedido nuevo) y `destinatarios_entrega`
 cargados antes se resuelven por la planilla; si no hay planilla, la app pide el
 legajo en lugar de aprobar a ciegas.
 
+## Tipo de pedido: cuatro radio buttons
+
+Al empezar el pedido se elige el **tipo**. La mitad de la imputación se
+completa sola y queda **bloqueada**; lo que dice *libre* lo elige quien carga.
+
+| Tipo | Cuenta | C. de costo | Uso | Obra |
+|---|---|---|---|---|
+| **Mantenimiento** | `5120100` | `0642` | libre | `00000000` |
+| **Obras** | `1555111` | `0642` | libre | libre |
+| **Cruces de calle** | `1555111` | `0642` | `3401` | libre |
+| **Conexiones Nuevas** | `1555111` | `0643` | `5000` | libre |
+
+**La localización es 1551 en los cuatro casos** (ver más abajo: no depende del tipo).
+
+- La tabla está en `src/app.js`: `const TIPOS_PEDIDO = {…}`. Cambiar un valor es
+  tocar esa tabla.
+- Los campos bloqueados se ven con candado y no se pueden escribir ni elegir.
+  `valorCombo()` devuelve el valor de la tabla, no lo que haya en pantalla:
+  aunque se habilite el campo con F12, el pedido sale con el código correcto.
+- Al cambiar de tipo, lo que estaba fijo se **libera** y lo que estaba libre se
+  **vacía**, para no arrastrar datos del tipo anterior.
+- `limpiarFormulario()` (lo que corre al terminar de cargar un pedido) respeta
+  lo que impone el tipo.
+- Todos los códigos usados existen en los planes oficiales (cuentas, centros de
+  costo y usos); está comprobado en `pruebas/tipopedido.test.js`.
+
 ## Localización fija: siempre 1551
 
 El campo **Localización** no se elige: está fijo en **1551 · Area María Grande**
