@@ -71,6 +71,20 @@ Devuelve `destinatarios` (el aviso de pedido nuevo) y `destinatarios_entrega`
 cargados antes se resuelven por la planilla; si no hay planilla, la app pide el
 legajo en lugar de aprobar a ciegas.
 
+## Localización fija: siempre 1551
+
+El campo **Localización** no se elige: está fijo en **1551 · Area María Grande**
+y bloqueado. Así ningún pedido puede salir con otra localización en la
+imputación.
+
+- La constante está en `src/app.js`: `const LOCALIZACION_FIJA = '1551';`
+- Para volver a elegirla entre las cuatro del plan: `LOCALIZACION_FIJA = null`.
+- `limpiarFormulario()` (lo que corre al terminar de cargar un pedido) la
+  saltea y la vuelve a fijar en vez de vaciarla.
+- `valorCombo('ubicacion')` devuelve la constante, no lo que haya en pantalla:
+  aunque alguien habilite el campo desde las herramientas del navegador, el
+  pedido sale con 1551.
+
 ## Borrar pedidos del registro (sin mails)
 
 ```powershell

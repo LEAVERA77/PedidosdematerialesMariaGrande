@@ -218,14 +218,15 @@
         <div class="field-group ancho-completo">
             <label for="ubicacion">Localización <span class="requerido">*</span></label>
             <div class="combo" id="comboUbicacion">
+                <!-- Fija en 1551 · Área María Grande: ver LOCALIZACION_FIJA en app.js -->
                 <input type="text" id="ubicacion" autocomplete="off" spellcheck="false"
-                       placeholder="Ej.: 3320 · S.E.T. María Grande" aria-autocomplete="list"
+                       placeholder="1551 · Area María Grande" readonly aria-readonly="true"
                        aria-controls="ubicacionLista" role="combobox" aria-expanded="false">
                 <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver ubicaciones"><i class="fas fa-chevron-down"></i></button>
-                <input type="hidden" id="ubicacionValor">
+                <input type="hidden" id="ubicacionValor" value="1551">
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
-            <span class="obra-hint" id="ubicacionHint"><i class="fas fa-circle-info"></i> Localización geográfica: forma parte de la imputación.</span>
+            <span class="obra-hint ok" id="ubicacionHint"><i class="fas fa-lock"></i> Fija en 1551 · Area María Grande. Forma parte de la imputación y no se puede cambiar.</span>
             <span class="etiqueta-elegida" id="ubicacionEtiqueta" style="display:none;"></span>
         </div>
     </div>
