@@ -82,9 +82,11 @@ console.log('\n\u2022 Datos del pedido en el mail');
   ok(html.indexOf(par[0]) >= 0, 'aparece ' + par[1]);
 });
 
-console.log('\n\u2022 Siguen los 7 destinatarios');
-ok(r.para.split(',').length === 7, 'el mail va a 7 casillas (' + r.para.split(',').length + ')');
-ok(r.para.indexOf('LVERA@ENERSA.COM.AR') >= 0, 'incluye al solicitante VERA');
+console.log('\n\u2022 Un solo destinatario: el almacenista');
+ok(r.para.split(',').length === 1, 'el mail del pedido va a una casilla (' + r.para.split(',').length + ')');
+ok(r.para.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'va al encargado de suministro (Leg. 11123)');
+ok(r.para.indexOf('LVERA@ENERSA.COM.AR') < 0, 'NO se copia al solicitante');
+ok(r.para.indexOf('GGRIMALDI@ENERSA.COM.AR') < 0, 'NO se copia al resto de la lista');
 
 console.log('\n\u2022 Mail de entrega: tabla con pedido / entregado / pendiente');
 r = ejecutar('enviarMailEntrega_(__datos)', {

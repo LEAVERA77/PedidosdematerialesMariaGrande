@@ -22,6 +22,25 @@ el usuario elige el material mientras busca por nombre.
 
 ---
 
+## A quién le llegan los mails
+
+| Movimiento | Destinatarios |
+|---|---|
+| **Pedido nuevo** | **solo el almacenista** (EECKERT · Leg. 11123) |
+| Entrega / remito | solicitante del pedido + almacenista |
+| Anulación | solicitante + almacenista + administradores |
+
+Un pedido nuevo genera **un único correo, del solicitante al almacén**. No se
+copia a los administradores, ni al resto de la lista, ni al propio solicitante.
+
+Antes de este cambio cada pedido salía a **7 casillas** y también llegaba a
+quien lo cargaba, así que un pedido generaba correos para gente que no tenía
+nada que despachar.
+
+> Si mañana el almacén lo atiende otra persona, se cambia **una sola línea**
+> en `Code.gs`: el arreglo `CASILLAS_ALMACEN`.
+
+
 ## Buscador de pedidos
 
 El buscador del panel del almacén (y el de *Mis pedidos*) busca **por palabras,

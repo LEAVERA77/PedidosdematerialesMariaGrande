@@ -55,14 +55,13 @@ vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido nuevo de VERA (10246)');
 let mail = enviados.pop();
 ok(!!mail, 'envía el mail del pedido');
-ok(mail && mail.to.includes('LVERA@ENERSA.COM.AR'), 'incluye al solicitante LVERA@ENERSA.COM.AR (¡el bug reportado!)');
-ok(mail && mail.to.includes('FMAIER@ENERSA.COM.AR'), 'incluye al admin FMAIER');
-ok(mail && mail.to.includes('LMATEO@ENERSA.COM.AR'), 'incluye al admin LMATEO');
-ok(mail && mail.to.includes('EECKERT@ENERSA.COM.AR'), 'incluye al encargado EECKERT');
-ok(mail && mail.to.includes('GGRIMALDI@ENERSA.COM.AR'), 'incluye a GGRIMALDI');
-ok(mail && mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'incluye a RGIMENEZ');
-ok(mail && mail.to.includes('JESTEBEN@ENERSA.COM.AR'), 'incluye a JESTEBEN (ESTEBENET)');
-ok(mail && new Set(mail.to.split(',')).size === mail.to.split(',').length, 'sin casillas repetidas');
+ok(mail && mail.to === 'EECKERT@ENERSA.COM.AR', 'va SOLO al almacenista: ' + (mail && mail.to));
+ok(mail && !mail.to.includes('LVERA@ENERSA.COM.AR'), 'no se copia al solicitante en su propio pedido');
+ok(mail && !mail.to.includes('FMAIER@ENERSA.COM.AR'), 'no se copia al admin FMAIER');
+ok(mail && !mail.to.includes('LMATEO@ENERSA.COM.AR'), 'no se copia al admin LMATEO');
+ok(mail && !mail.to.includes('GGRIMALDI@ENERSA.COM.AR'), 'no se copia a GGRIMALDI');
+ok(mail && !mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'no se copia a RGIMENEZ');
+ok(mail && !mail.to.includes('JESTEBEN@ENERSA.COM.AR'), 'no se copia a ESTEBENET');
 
 // ---------- PEDIDO NUEVO de Giménez (13870) ----------
 ctx = contexto();
@@ -75,8 +74,9 @@ ctx.datos = Object.assign({}, JSON.parse(JSON.stringify({
 vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido nuevo de GIMENEZ (13870)');
 mail = enviados.pop();
-ok(mail && mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'el solicitante GIMENEZ recibe su propio mail');
-ok(mail && mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores también reciben');
+ok(mail && mail.to === 'EECKERT@ENERSA.COM.AR', 'el pedido de GIMENEZ también va solo al almacenista');
+ok(mail && !mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'GIMENEZ no recibe copia de su propio pedido');
+ok(mail && !mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores no reciben el pedido nuevo');
 
 // ---------- Pedido de GRIMALDI (10486) y de ESTEBENET (13871) ----------
 ['10486|GRIMALDI, GABRIEL|GGRIMALDI', '13871|ESTEBENET, JONATHAN|JESTEBEN'].forEach(function (caso) {
@@ -91,7 +91,7 @@ ok(mail && mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores tambié
   vm.runInContext('enviarMailPedido_(datos)', c);
   console.log('\n• Pedido nuevo de ' + nombre + ' (' + legajo + ')');
   const m = enviados.pop();
-  ok(m && m.to.includes(casilla + '@ENERSA.COM.AR'), 'su casilla ' + casilla + ' está entre los destinatarios');
+  ok(m && m.to === 'EECKERT@ENERSA.COM.AR', 'va solo al almacenista, no a ' + casilla);
   ok(m && !/undefined/.test(m.to), 'sin casillas vacías');
 });
 
@@ -123,8 +123,40 @@ ctx.datos = {
 vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido de un legajo sin mail cargado (11188)');
 mail = enviados.pop();
-ok(mail && mail.to.split(',').length === 7, 'igual salen los 7 destinatarios fijos (' + (mail && mail.to.split(',').length) + ')');
+ok(mail && mail.to.split(',').length === 1, 'el pedido va a una sola casilla (' + (mail && mail.to.split(',').length) + ')');
 ok(mail && !mail.to.includes('undefined'), 'no se cuela ningún "undefined"');
+
+// ---------- POLÍTICA DE DESTINATARIOS POR TIPO DE AVISO ----------
+console.log('\n• Política: un mail del solicitante al almacenista');
+ctx = contexto();
+vm.runInContext(codigo, ctx);
+const destinatariosDe = (tipo, legajos) =>
+  vm.runInContext('destinatarios_(' + JSON.stringify(legajos) + ", '" + tipo + "')", ctx);
+
+const pedidoNuevo = destinatariosDe('pedido', ['10246']);
+ok(pedidoNuevo.length === 1, 'PEDIDO NUEVO → 1 destinatario (' + pedidoNuevo.length + ')');
+ok(pedidoNuevo[0] === 'EECKERT@ENERSA.COM.AR', 'PEDIDO NUEVO → el almacenista (Leg. 11123)');
+
+const entrega = destinatariosDe('entrega', ['10246']);
+ok(entrega.indexOf('LVERA@ENERSA.COM.AR') >= 0, 'ENTREGA → avisa al solicitante del pedido');
+ok(entrega.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'ENTREGA → avisa al almacenista');
+ok(entrega.length === 2, 'ENTREGA → 2 destinatarios, sin administradores (' + entrega.length + ')');
+
+const anulacion = destinatariosDe('anulacion', ['10246']);
+ok(anulacion.indexOf('LVERA@ENERSA.COM.AR') >= 0, 'ANULACIÓN → al solicitante');
+ok(anulacion.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'ANULACIÓN → al almacenista');
+ok(anulacion.indexOf('FMAIER@ENERSA.COM.AR') >= 0 && anulacion.indexOf('LMATEO@ENERSA.COM.AR') >= 0,
+   'ANULACIÓN → suma a los administradores (trazabilidad)');
+
+console.log('\n• Sin repetidos ni vacíos');
+['pedido', 'entrega', 'anulacion'].forEach(function (tipo) {
+  const l = destinatariosDe(tipo, ['10246', '10246', '11188', '']);
+  ok(l.length === new Set(l).size, tipo + ': sin casillas repetidas');
+  ok(l.every(function (m) { return m.indexOf('@') > 0; }), tipo + ': todas son casillas válidas');
+});
+
+console.log('\n• El almacenista es el único que despacha');
+ok(pedidoNuevo.indexOf('EECKERT@ENERSA.COM.AR') === 0, 'el almacenista está primero en la lista');
 
 console.log('\n──────────────────────────────────────────');
 console.log('Pruebas de mails: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
