@@ -121,6 +121,21 @@ document.addEventListener('DOMContentLoaded', function () {
         '11123': { nombre: 'ECKERT, ENZO EMANUEL' }
     };
 
+    /**
+     * CONSULTA DE PEDIDOS
+     * ----------------------------------------------------------------------
+     * Estos legajos pueden ver TODOS los pedidos del almacén —los de cualquier
+     * persona— y su estado: pendiente, entregado o anulado. Solo miran: no
+     * despachan, no anulan, no entregan y no borran nada. Para darle el mismo
+     * permiso a otro legajo alcanza con agregarlo acá (y en SUPERVISORES del
+     * Apps Script, solo si tiene que recibir avisos por mail).
+     */
+    const CONSULTA_PEDIDOS = {
+        '10486': { nombre: 'GRIMALDI, GABRIEL' },
+        '13871': { nombre: 'ESTEBENET, JONATHAN' },
+        '13870': { nombre: 'GIMENEZ, ROSENDO EMANUEL' }
+    };
+
     const ADMIN_PINES = {
         '12684': { nombre: 'MAIER, FERNANDO',          alcance: 'todos',  protegidos: [] },
         '16088': { nombre: 'MATEO, LUCAS JUAN MARCOS', alcance: 'todos',  protegidos: [] },
@@ -803,6 +818,16 @@ document.addEventListener('DOMContentLoaded', function () {
         return esEncargado(legajo) || esAdmin(legajo);
     }
 
+    /** Consulta: ve todos los pedidos, pero no opera sobre ellos. */
+    function esConsulta(legajo) {
+        return Object.prototype.hasOwnProperty.call(CONSULTA_PEDIDOS, normalizarLegajo(legajo));
+    }
+
+    /** Quién puede VER todos los pedidos (los de cualquier usuario). */
+    function puedeVerTodos(legajo) {
+        return puedeDespachar(legajo) || esConsulta(legajo);
+    }
+
     function puedeResetearPin(adminLegajo, legajoObjetivo) {
         const admin = ADMIN_PINES[normalizarLegajo(adminLegajo)];
         if (!admin) return false;
@@ -1237,10 +1262,27 @@ document.addEventListener('DOMContentLoaded', function () {
         $('usuarioDisplay').value = sesion.nombre + ' — Leg. ' + sesion.legajo;
         $('deviceChipText').textContent = DISPOSITIVO.id + ' · ' + DISPOSITIVO.huellaCorta;
         $('adminPinBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
+        // "Mis pedidos" se llama distinto si además puede ver los de todos.
         $('verMisPedidosBtn').style.display = 'inline-flex';
+        $('verMisPedidosBtn').innerHTML = puedeVerTodos(sesion.legajo)
+            ? '<i class="fas fa-list-check"></i> Pedidos y estados'
+            : '<i class="fas fa-list-check"></i> Mis pedidos';
+        $('verMisPedidosBtn').title = puedeVerTodos(sesion.legajo)
+            ? 'Todos los pedidos del almacén, de cualquier usuario'
+            : 'Los pedidos que cargaste vos';
         $('verDespachoBtn').style.display = puedeDespachar(sesion.legajo) ? 'inline-flex' : 'none';
-        $('verPedidosBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
-        if (!esAdmin(sesion.legajo)) $('pedidosModal').style.display = 'none';
+        // "Pedidos del almacén": los administradores ven y operan; Grimaldi,
+        // Estebenet y Giménez ven todo en modo consulta (sin botones de acción).
+        $('verPedidosBtn').style.display = puedeVerTodos(sesion.legajo) ? 'inline-flex' : 'none';
+        if ($('verPedidosBtn')) {
+            $('verPedidosBtn').innerHTML = puedeDespachar(sesion.legajo)
+                ? '<i class="fas fa-history"></i> Pedidos del almacén'
+                : '<i class="fas fa-list-check"></i> Todos los pedidos';
+            $('verPedidosBtn').title = puedeDespachar(sesion.legajo)
+                ? 'Ver todos los pedidos y operar sobre ellos'
+                : 'Ver todos los pedidos y su estado (solo consulta)';
+        }
+        if (!puedeVerTodos(sesion.legajo)) $('pedidosModal').style.display = 'none';
         if (!puedeDespachar(sesion.legajo)) $('despachoModal').style.display = 'none';
         $('despachoTitulo').textContent = esEncargado(sesion.legajo) ? 'Despacho · Encargado de suministro' : 'Despacho de pedidos';
         modeBadge.textContent = 'Listo para cargar el pedido';
@@ -2486,6 +2528,13 @@ document.addEventListener('DOMContentLoaded', function () {
             return '<div class="pedido-acciones">' + remito + '</div>';
         }
 
+        // Consulta: mirar y nada más. El remito sólo aparece si se entregó algo.
+        if (opts.acciones === 'consulta') {
+            const entregado = p.estado === 'ENTREGADO' ||
+                (p.detalle || []).some(function (d) { return (d.cantidadEntregada || 0) > 0; });
+            return entregado ? '<div class="pedido-acciones">' + remito + '</div>' : '';
+        }
+
         // Despacho y administración: solo con el pedido vivo
         if (p.estado === 'ANULADO' || p.estado === 'ENTREGADO') {
             return '<div class="pedido-acciones">' + remito + '</div>';
@@ -2507,30 +2556,41 @@ document.addEventListener('DOMContentLoaded', function () {
         $('misPedidosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
         try {
             const pedidos = await obtenerPedidos(true);
-            const mios = pedidos.filter(function (p) { return p.legajo === sesion.legajo; });
-            renderMisPedidos(mios);
+            // Con permiso de consulta (Grimaldi, Estebenet, Giménez) se ven todos
+            // los pedidos de todos los usuarios; el resto ve sólo los propios.
+            const todos = puedeVerTodos(sesion.legajo);
+            const lista = todos ? pedidos : pedidos.filter(function (p) { return p.legajo === sesion.legajo; });
+            renderMisPedidos(lista, todos);
             $('misPedidosUpdatedAt').textContent = 'Datos al ' + new Date().toLocaleTimeString('es-AR');
         } catch (e) {
             $('misPedidosBody').innerHTML = '<p class="tabla-vacia">No se pudo leer el registro de pedidos.<br><small>' + escaparHTML(e.message) + '</small><br><br>Si es el primer pedido del almacén, el archivo todavía no existe: enviá un pedido y esperá 1-2 minutos.</p>';
         }
     }
 
-    function renderMisPedidos(lista) {
+    function renderMisPedidos(lista, todos) {
         const q = String(misPedidosFiltro || '').trim();
         const filtrados = !q ? lista : lista.filter(function (p) {
             return coincidePedido(textoBuscablePedido(p), q);
         });
+        // Con el permiso de consulta se ve el nombre de quien pidió cada uno.
+        const comoConsulta = todos && puedeVerTodos(sesion.legajo);
+        const ajeno = function (p) { return comoConsulta && p.legajo !== sesion.legajo; };
         if (!filtrados.length) {
             $('misPedidosBody').innerHTML = '<p class="tabla-vacia">' +
-                (lista.length ? 'Ningún pedido coincide con la búsqueda.' : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>') +
+                (lista.length ? 'Ningún pedido coincide con la búsqueda.'
+                    : (comoConsulta ? 'Todavía no hay pedidos en el registro.'
+                                    : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>')) +
             '</p>';
             return;
         }
         $('misPedidosBody').innerHTML = filtrados.map(function (p) {
             // En "Mis pedidos" el solicitante puede borrar los suyos mientras
-            // sigan PENDIENTES (una vez despachados ya no).
-            const opciones = { mostrarEmpleado: false };
-            if (p.estado === 'PENDIENTE') {
+            // sigan PENDIENTES (una vez despachados ya no). En consulta no se
+            // borra nunca: son pedidos de otros.
+            const opciones = { mostrarEmpleado: comoConsulta };
+            if (ajeno(p)) {
+                opciones.acciones = 'consulta';
+            } else if (p.estado === 'PENDIENTE') {
                 opciones.acciones = 'mis-pedidos';
             } else {
                 opciones.acciones = 'solo-remito';
@@ -2602,7 +2662,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ---- Pedidos del almacén (administradores) ----
     async function mostrarPedidosAlmacen() {
-        if (!sesion || !puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro y los administradores pueden ver todos los pedidos.', true); return; }
+        if (!sesion || !puedeVerTodos(sesion.legajo)) {
+            showToast('No estás autorizado para ver los pedidos de otros usuarios.', true);
+            return;
+        }
         $('pedidosModal').style.display = 'flex';
         $('pedidosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
         try {
@@ -2659,7 +2722,10 @@ document.addEventListener('DOMContentLoaded', function () {
             '</p>';
             return;
         }
-        $('pedidosBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: 'administracion' }); }).join('');
+        // En consulta no hay botones de operación: sólo el remito de los pedidos
+        // que llegaron a entregarse.
+        const modo = puedeDespachar(sesion.legajo) ? 'administracion' : 'consulta';
+        $('pedidosBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: modo }); }).join('');
         $('pedidosBody').querySelectorAll('[data-entregar]').forEach(function (b) {
             b.addEventListener('click', function () { cambiarEstadoPedido(b.dataset.entregar, 'ENTREGADO'); });
         });

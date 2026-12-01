@@ -33,6 +33,15 @@ const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del
 
 const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
 const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro
+
+/**
+ * SUPERVISORES (solo consulta)
+ * ---------------------------------------------------------------------------
+ * Ven todos los pedidos y su estado, de cualquier usuario, pero NO despachan,
+ * NO entregan, NO anulan y NO borran: puedenVerTodos_ los deja mirar, y las
+ * acciones siguen pasando por puedeDespachar_ (que no los incluye).
+ */
+const SUPERVISOR_LEGAJOS = ['10486', '13871', '13870']; // GRIMALDI · ESTEBENET · GIMENEZ
 const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
 
 /**
@@ -337,6 +346,7 @@ function doGet(e) {
     version: '2.0',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
+    supervisores: SUPERVISOR_LEGAJOS.join(','),
     destinatarios_pedido: CASILLAS_ALMACEN.join(', '),
     destinatarios_fijos: CASILLAS_ALMACEN.join(', '),
     destinatarios_admin: CASILLAS_ADMIN.join(', '),
@@ -356,6 +366,16 @@ function doGet(e) {
 
 function esAdmin_(legajo) {
   return ADMIN_LEGAJOS.indexOf(norm_(legajo)) >= 0;
+}
+
+/** Consulta: ve todo, no opera nada. */
+function esSupervisor_(legajo) {
+  return SUPERVISOR_LEGAJOS.indexOf(norm_(legajo)) >= 0;
+}
+
+/** Quién puede ver los pedidos de cualquier usuario (operadores + supervisores). */
+function puedeVerTodos_(legajo) {
+  return puedeDespachar_(legajo) || esSupervisor_(legajo);
 }
 
 function puedeDespachar_(legajo) {
