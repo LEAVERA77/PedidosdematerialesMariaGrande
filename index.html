@@ -7532,8 +7532,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 showToast('⚠ Pedido ' + nroPedido + ' registrado, pero los mails NO salieron: ' +
                           (estadoMail.error || 'error de Gmail'), true);
             } else if (estadoMail && estadoMail.enviado === true) {
-                showToast('✅ Pedido ' + nroPedido + ' enviado · mail a ' +
-                          estadoMail.para.length + ' casillas.');
+                const cuantas = estadoMail.para.length;
+                showToast('✅ Pedido ' + nroPedido + ' enviado al almacén' +
+                          (cuantas === 1 ? ' · aviso al encargado de suministro.' : ' · mail a ' + cuantas + ' casillas.'));
             } else {
                 showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.');
             }

@@ -38,10 +38,12 @@ const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
 /**
  * MAILS POR LEGAJO
  * ---------------------------------------------------------------------------
- * Cada movimiento se le avisa a:
- *   1) todas las CASILLAS_FIJAS (administradores y encargado de suministro, para
- *      que quede el respaldo en sus cuentas), y
- *   2) el mail del empleado que hizo el pedido, buscado por su legajo acá abajo.
+ * A quién se le avisa cada movimiento:
+ *   · PEDIDO NUEVO          → SOLO al almacenista (CASILLAS_ALMACEN).
+ *   · ENTREGA / ANULACIÓN   → al solicitante del pedido y al almacenista
+ *                             (+ los administradores, para la trazabilidad).
+ * El solicitante no recibe copia de su propio pedido: el aviso va del
+ * solicitante al almacén, en una sola dirección.
  *
  * Si alguien cambia de casilla, se actualiza SOLO esta lista y no hay que tocar
  * el código. Para sumar un legajo nuevo: 'LEGAJO': 'MAIL@ENERSA.COM.AR',
@@ -77,15 +79,19 @@ const MAILS_POR_LEGAJO = {
 };
 
 /** A quién se le avisa SIEMPRE cada movimiento (administradores y encargado). */
-const CASILLAS_FIJAS = [
-  'LVERA@ENERSA.COM.AR',      // VERA, LEANDRO FEDERICO      · Leg. 10246 · admin
-  'FMAIER@ENERSA.COM.AR',     // MAIER, FERNANDO             · Leg. 12684 · admin
-  'LMATEO@ENERSA.COM.AR',     // MATEO, LUCAS JUAN MARCOS    · Leg. 16088 · admin
-  'EECKERT@ENERSA.COM.AR',    // ECKERT, ENZO EMANUEL        · Leg. 11123 · encargado
-  'GGRIMALDI@ENERSA.COM.AR',  // GRIMALDI, GABRIEL           · Leg. 10486
-  'RGIMENEZ@ENERSA.COM.AR',   // GIMENEZ, ROSENDO EMANUEL    · Leg. 13870
-  'JESTEBEN@ENERSA.COM.AR'    // ESTEBENET, JONATHAN         · Leg. 13871
+/**
+ * A QUIÉN LE LLEGA EL PEDIDO
+ * ---------------------------------------------------------------------------
+ * Solo al almacenista. El pedido va del solicitante al almacén: NO se copia a
+ * los administradores ni al resto de la lista, para no llenar de correos a
+ * gente que no tiene que despachar nada.
+ */
+const CASILLAS_ALMACEN = [
+  'EECKERT@ENERSA.COM.AR'     // ECKERT, ENZO EMANUEL · Leg. 11123 · encargado de suministro
 ];
+
+/** Se mantiene el nombre viejo apuntando al nuevo, por compatibilidad. */
+const CASILLAS_FIJAS = CASILLAS_ALMACEN;
 
 /** Solo los administradores (para los avisos de permiso). */
 const CASILLAS_ADMIN = [
@@ -235,7 +241,9 @@ function doGet(e) {
      Se abre en el navegador: así se ve si Gmail está bloqueando el envío. */
   if (e && e.parameter && e.parameter.mailtest) {
     var legajoPrueba = norm_(e.parameter.mailtest);
-    var paraPrueba = destinatarios_([legajoPrueba]);
+    // El diagnóstico muestra exactamente lo mismo que un pedido real:
+    // una sola casilla, la del almacenista.
+    var paraPrueba = destinatarios_([legajoPrueba], 'pedido');
     var resultado = enviarMail_(
       'PRUEBA DE ENVÍO · Pedido de Materiales',
       'Mail de prueba del Almacén María Grande.' + '\n\n' +
@@ -266,7 +274,8 @@ function doGet(e) {
     version: '2.0',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
-    destinatarios_fijos: CASILLAS_FIJAS.join(', '),
+    destinatarios_pedido: CASILLAS_ALMACEN.join(', '),
+    destinatarios_fijos: CASILLAS_ALMACEN.join(', '),
     destinatarios_admin: CASILLAS_ADMIN.join(', '),
     mails_por_legajo: Object.keys(MAILS_POR_LEGAJO).filter(function (l) {
       return !!MAILS_POR_LEGAJO[l];
@@ -370,19 +379,43 @@ function nombreUso_(codigo) {
  * A qué casillas se manda cada aviso: SIEMPRE a las fijas y además al mail del
  * empleado que corresponde (por legajo). Sin repetidos.
  */
-function destinatarios_(legajos) {
-  var lista = CASILLAS_FIJAS.slice();
-  (legajos || []).forEach(function (legajo) {
-    var mail = mailDeLegajo_(legajo);
-    if (mail) lista.push(mail);
-  });
+/**
+ * Destinatarios según el tipo de aviso.
+ *
+ *   'pedido'    → solo el almacenista (el pedido va del solicitante al almacén)
+ *   'entrega'   → el solicitante del pedido + el almacenista
+ *   'anulacion' → el solicitante + el almacenista + los administradores
+ *
+ * El solicitante NUNCA recibe copia de su propio pedido.
+ */
+function destinatarios_(legajos, tipo) {
+  var clase = String(tipo || 'pedido');
+  var lista = [];
+
+  if (clase === 'pedido') {
+    lista = CASILLAS_ALMACEN.slice();
+  } else {
+    // el solicitante primero: es a quien le interesa saber que se despachó
+    (legajos || []).forEach(function (legajo) {
+      var mail = mailDeLegajo_(legajo);
+      if (mail) lista.push(mail);
+    });
+    lista = lista.concat(CASILLAS_ALMACEN);
+    if (clase === 'anulacion') lista = lista.concat(CASILLAS_ADMIN);
+  }
+
   var vistos = {};
   return lista.filter(function (m) {
-    var clave = String(m).toUpperCase();
-    if (vistos[clave]) return false;
+    var clave = String(m).toUpperCase().trim();
+    if (!clave || vistos[clave]) return false;
     vistos[clave] = true;
     return true;
   });
+}
+
+/** Compatibilidad: lista combinada (solicitante + almacenista + admin). */
+function destinatariosTodos_(legajos) {
+  return destinatarios_(legajos, 'anulacion');
 }
 
 function mailDeLegajo_(legajo) {
@@ -413,7 +446,7 @@ function legajosDelPedido_(datos) {
  * quede con el permiso.
  */
 function autorizarMails() {
-  var destino = CASILLAS_FIJAS[0];
+  var destino = CASILLAS_ALMACEN[0];
   MailApp.sendEmail(destino, 'Almacen Maria Grande - permiso de envio habilitado',
       'Si recibis este mail, el script ya tiene permiso para enviar correos.' +
       '\n\nCuota diaria disponible: ' + MailApp.getRemainingDailyQuota() + ' mails.');
@@ -610,7 +643,7 @@ function enviarMailPedido_(datos) {
     (datos.usuario || '') + ' · ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
 
   return enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
-              norm_(datos.obra).slice(0, 8), cuerpoTexto, destinatarios_(legajosDelPedido_(datos)), '', html);
+              norm_(datos.obra).slice(0, 8), cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'pedido'), '', html);
 }
 
 function enviarMailEntrega_(datos) {
@@ -690,7 +723,7 @@ function enviarMailEntrega_(datos) {
     ' · Pedido ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
 
   return enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
-              cuerpoTexto, destinatarios_(legajosDelPedido_(datos)), '', html);
+              cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'entrega'), '', html);
 }
 
 function enviarMailAnulacion_(datos) {
@@ -739,7 +772,7 @@ function enviarMailAnulacion_(datos) {
   }
 
   return enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpoTexto,
-              destinatarios_(legajosDelPedido_(datos)), '', html);
+              destinatarios_(legajosDelPedido_(datos), 'anulacion'), '', html);
 }
 
 function numeroRemito_(nro) {

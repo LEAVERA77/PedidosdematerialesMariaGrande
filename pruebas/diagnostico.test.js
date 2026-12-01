@@ -32,10 +32,12 @@ const pedido = {accion:'pedido', nro_pedido:'P-20261130-220000-0001', legajo:'10
 console.log('\n• Pedido de GRIMALDI (10486): la respuesta dice a quién se envió');
 let r = correr(pedido);
 ok(r.resp.mail && r.resp.mail.enviado === true, 'la respuesta informa enviado: true');
-ok(r.resp.mail && r.resp.mail.para.length === 7, 'informa los 7 destinatarios: ' + (r.resp.mail && r.resp.mail.para.length));
-ok(r.resp.mail && r.resp.mail.para.indexOf('GGRIMALDI@ENERSA.COM.AR') >= 0, 'incluye la casilla del solicitante');
+ok(r.resp.mail && r.resp.mail.para.length === 1, 'el pedido avisa SOLO al almacenista: ' + (r.resp.mail && JSON.stringify(r.resp.mail.para)));
+ok(r.resp.mail && r.resp.mail.para.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'incluye al encargado de suministro');
+ok(r.resp.mail && r.resp.mail.para.indexOf('GGRIMALDI@ENERSA.COM.AR') < 0, 'NO copia al solicitante en su propio pedido');
+ok(r.resp.mail && r.resp.mail.para.indexOf('LVERA@ENERSA.COM.AR') < 0, 'NO copia a los administradores');
 ok(r.enviados.length === 1, 'se llamó a MailApp una sola vez (un mail para todos)');
-ok(r.enviados[0].to.split(',').length === 7, 'el campo Para tiene 7 casillas');
+ok(r.enviados[0].to === 'EECKERT@ENERSA.COM.AR', 'el campo Para tiene una sola casilla');
 
 console.log('\n• Si MailApp falla, ahora se VE el error');
 r = correr(pedido, {fallaEmail:true});
@@ -50,7 +52,7 @@ ctxD.globalThis=ctxD; const cd=vm.createContext(ctxD); vm.runInContext(codigo,cd
 const salida = JSON.parse(vm.runInContext("doGet({parameter:{mailtest:'10486'}})", cd));
 ok(salida.ok === true, 'mailtest envía el mail de prueba');
 ok(salida.mail_del_legajo === 'GGRIMALDI@ENERSA.COM.AR', 'informa la casilla del legajo');
-ok(salida.destinatarios.length === 7, 'lista los 7 destinatarios');
+ok(salida.destinatarios.length === 1, 'lista el único destinatario del pedido');
 ok(salida.cuota_restante === 1500, 'informa la cuota de mails disponible');
 
 console.log('\n──────────────────────────────────────────');
