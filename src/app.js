@@ -62,6 +62,17 @@ document.addEventListener('DOMContentLoaded', function () {
     // =========================================================================
     // Encargado de suministro: es quien entrega el material y completa el
     // despacho (cantidad entregada por línea + causa de lo no entregado).
+    /**
+     * LOCALIZACIÓN FIJA
+     * ----------------------------------------------------------------------
+     * Todos los pedidos del Almacén María Grande se imputan a la localización
+     * 1551 · "Área María Grande" (bloque 5 de la imputación). El campo ya no se
+     * elige: queda fijo, bloqueado y no se puede vaciar ni cambiar.
+     * Si algún día hay que volver a elegirla, alcanza con poner
+     * LOCALIZACION_FIJA = null.
+     */
+    const LOCALIZACION_FIJA = '1551';
+
     const ENCARGADO_SUMINISTRO = {
         '11123': { nombre: 'ECKERT, ENZO EMANUEL' }
     };
@@ -1593,6 +1604,7 @@ document.addEventListener('DOMContentLoaded', function () {
             return estado;
         };
         estado.limpiar = function () {
+            if (campo === 'ubicacion' && LOCALIZACION_FIJA) { fijarLocalizacion(); return; }
             entrada.value = '';
             entrada.title = '';
             oculto.value = '';
@@ -1609,10 +1621,12 @@ document.addEventListener('DOMContentLoaded', function () {
         $('observacionesPedido').value = '';
         $('codigoObra').value = '';
         ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion'].forEach(function (campo) {
+            if (campo === 'ubicacion' && LOCALIZACION_FIJA) return;   // la localización no se limpia
             if (combos[campo]) combos[campo].limpiar();
             if ($(campo)) $(campo).value = '';
             if ($(campo + 'Valor')) $(campo + 'Valor').value = '';
         });
+        fijarLocalizacion();
         evaluarObra();
         actualizarImputacion();
     }
@@ -1631,6 +1645,58 @@ document.addEventListener('DOMContentLoaded', function () {
             alElegir: actualizarImputacion, alEscribir: actualizarImputacion
         });
         cargarCatalogoCuentasUsos();
+        fijarLocalizacion();
+        blindarLocalizacion();
+    }
+
+    /**
+     * Aunque alguien habilite el campo desde las herramientas del navegador,
+     * lo que se envía —y lo que se ve— sigue siendo 1551: el valor se recompone
+     * al tipear y al salir del campo.
+     */
+    function blindarLocalizacion() {
+        if (!LOCALIZACION_FIJA) return;
+        const campo = $('ubicacion');
+        if (!campo || campo.dataset.blindada === LOCALIZACION_FIJA) return;
+        campo.dataset.blindada = LOCALIZACION_FIJA;
+        ['input', 'change', 'blur'].forEach(function (evento) {
+            campo.addEventListener(evento, function () { fijarLocalizacion(); });
+        });
+    }
+
+    /**
+     * Deja la Localización en LOCALIZACION_FIJA: valor, nombre a la vista y
+     * campo bloqueado. Se vuelve a llamar después de cada limpiarFormulario(),
+     * que es lo que pasa al terminar de cargar un pedido.
+     */
+    function fijarLocalizacion() {
+        if (!LOCALIZACION_FIJA) return;
+        const nombre = nombreDePlan(UBICACIONES, LOCALIZACION_FIJA) || '';
+        const campo = $('ubicacion');
+        const oculto = $('ubicacionValor');
+        if (oculto) oculto.value = LOCALIZACION_FIJA;
+        if (campo) {
+            campo.value = LOCALIZACION_FIJA + (nombre ? ' — ' + nombre : '');
+            campo.title = campo.value;
+            campo.readOnly = true;                 // no se puede escribir
+            campo.setAttribute('aria-readonly', 'true');
+            campo.dataset.fija = LOCALIZACION_FIJA;
+        }
+        const caja = $('comboUbicacion');
+        if (caja) {
+            caja.classList.add('existente', 'combo-fijo');
+            // la flecha y la lista no tienen sentido con un único valor
+            const flecha = caja.querySelector('.combo-flecha');
+            if (flecha) { flecha.disabled = true; flecha.setAttribute('aria-hidden', 'true'); flecha.style.display = 'none'; }
+        }
+        const hint = $('ubicacionHint');
+        if (hint) {
+            hint.className = 'obra-hint ok';
+            hint.innerHTML = '<i class="fas fa-lock"></i> Fija en ' + escaparHTML(LOCALIZACION_FIJA) +
+                             (nombre ? ' · ' + escaparHTML(nombre) : '') +
+                             '. Forma parte de la imputación y no se puede cambiar.';
+        }
+        pintarEtiquetaElegida('ubicacionEtiqueta', 'Localización', LOCALIZACION_FIJA, function () { return nombre; });
     }
 
     function etiquetaCuenta(codigo) {
@@ -1653,6 +1719,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function valorCombo(campo) {
+        if (campo === 'ubicacion' && LOCALIZACION_FIJA) return LOCALIZACION_FIJA;
         const c = combos[campo];
         if (c && c.valor()) return c.valor();
         // compatibilidad: si el campo se completó a mano y coincide con el plan

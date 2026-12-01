@@ -554,6 +554,16 @@
         .receipt .receipt-dev { font-size: 0.66rem; color: var(--text-muted); text-align: center; line-height: 1.5; display: block; }
 
 
+        /* ---- Campo fijo (Localización 1551): se lee como dato, no como selector ---- */
+        .combo-fijo input[type="text"] {
+            background: var(--surface-alt);
+            color: var(--text-main);
+            font-weight: 600;
+            cursor: default;
+            padding-right: 0.85rem;
+        }
+        .combo-fijo input[type="text"]:focus { outline: none; box-shadow: var(--shadow-sm); }
+
         /* ---- Selector con búsqueda (cuenta, centro de costo, uso, ubicación) ---- */
         .combo { position: relative; }
         .combo input[type="text"] { width: 100%; padding-right: 2.4rem; }
