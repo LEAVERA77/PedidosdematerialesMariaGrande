@@ -86,6 +86,40 @@ const MAILS_POR_LEGAJO = {
  * los administradores ni al resto de la lista, para no llenar de correos a
  * gente que no tiene que despachar nada.
  */
+/**
+ * Nombre de cada legajo, para los mails cuando sólo llega el número.
+ * Se arma con la misma lista de MAILS_POR_LEGAJO.
+ */
+const NOMBRES_POR_LEGAJO = {
+  '10246': 'VERA, LEANDRO FEDERICO',
+  '10486': 'GRIMALDI, GABRIEL',
+  '11123': 'ECKERT, ENZO EMANUEL',
+  '11166': 'OLGIATTI, DUILIO JOAQUIN',
+  '11188': 'CIARROCA, ENZO SIMON',
+  '11339': 'CESARIO, LEANDRO IVAN',
+  '11422': 'CIARROCCA, MANUEL SANTIAGO',
+  '11440': 'GRILLE, EMILIANO GABRIEL',
+  '12065': 'NARVAEZ, RAUL JORGE',
+  '12318': 'VALLE, ROBERTO OMAR',
+  '12320': 'GOMEZ, ALEJANDRO DAVID',
+  '12322': 'ALTAMIRANO, RODOLFO HERNAN',
+  '12323': 'GOMEZ, GERARDO ISIDORO',
+  '12324': 'RETAMAR, CARLOS HERNAN',
+  '12325': 'NUÑEZ, HECTOR EDUARDO',
+  '12663': 'MONZÓN, HUGO CESAR',
+  '12684': 'MAIER, FERNANDO',
+  '13810': 'ISAAC, LEANDRO',
+  '13870': 'GIMENEZ, ROSENDO EMANUEL',
+  '13871': 'ESTEBENET, JONATHAN',
+  '16088': 'MATEO, LUCAS JUAN MARCOS',
+  '17902': 'ALBARENQUE, FERNANDO',
+  '18286': 'MIGNOLA, LUIS GABRIEL',
+  '18287': 'FERNANDEZ, ARIEL ROBERTO FABIAN',
+  '18288': 'BATTISTI, ELIAS IMANOL',
+  '18289': 'VARELA, LUIS ALBERTO',
+  '18406': 'LARA, DIEGO VALENTIN'
+};
+
 const CASILLAS_ALMACEN = [
   'EECKERT@ENERSA.COM.AR'     // ECKERT, ENZO EMANUEL · Leg. 11123 · encargado de suministro
 ];
@@ -159,15 +193,32 @@ function doPost(e) {
       if (!control.ok) return json_(control);
 
       var okEstado = dispararGitHub_(datos);
+      var estadoMailEstado = { enviado: false, para: [], error: '' };
       if (okEstado) {
+        datos = completarDatosEntrega_(datos);
         try {
-          if (accion === 'pedido_entregar') enviarMailEntrega_(datos);
-          else enviarMailAnulacion_(datos);
+          estadoMailEstado = (accion === 'pedido_entregar')
+            ? enviarMailEntrega_(datos)
+            : enviarMailAnulacion_(datos);
         } catch (errMail) {
+          estadoMailEstado = { enviado: false, para: [], error: String(errMail) };
           Logger.log('El pedido se registró pero el mail falló: ' + errMail);
         }
       }
-      return json_({ ok: okEstado, accion: accion, nro_pedido: datos.nro_pedido, remito: numeroRemito_(datos.nro_pedido) });
+      return json_({
+        ok: okEstado,
+        accion: accion,
+        nro_pedido: datos.nro_pedido,
+        remito: numeroRemito_(datos.nro_pedido),
+        // Para que la pantalla pueda mostrar —y uno pueda verificar— a quién
+        // le llegó el aviso de la aprobación.
+        mail: estadoMailEstado,
+        solicitante: {
+          legajo: norm_(datos.legajo_pedido || datos.solicitante_legajo || ''),
+          casilla: mailDeLegajo_(datos.legajo_pedido || datos.solicitante_legajo || ''),
+          avisado: !!mailDeLegajo_(datos.legajo_pedido || datos.solicitante_legajo || '')
+        }
+      });
     }
 
     // --- 4. Pedido nuevo ---
@@ -178,6 +229,9 @@ function doPost(e) {
     if (!controlPedido.ok) return json_(controlPedido);
 
     guardarRespaldo_(datos);          // copia de respaldo en la planilla (si está configurada)
+    // Deja anotado quién pidió: es lo que permite avisarle cuando se apruebe,
+    // aunque la pantalla de despacho no mande el legajo.
+    registrarIndicePedido_(datos.nro_pedido, datos.legajo, datos.usuario);
     var okPedido = dispararGitHub_(datos);
 
     var estadoMail = { enviado: false, para: [], error: '' };
@@ -253,11 +307,20 @@ function doGet(e) {
       'Si recibís este mail, el envío en general funciona.\n' +
       'Si este llegó pero los otros no, el problema es del filtro del destinatario.',
       paraPrueba);
+    // Simulación de una ENTREGA (la aprobación del almacenista): acá SÍ tiene
+    // que estar el solicitante. Sirve para confirmar, sin despachar nada, que
+    // Fernando Maier recibiría el aviso de su propio pedido aprobado.
+    var simulado = { nro_pedido: String((e.parameter && e.parameter.pedido) || ''), legajo: '11123',
+                     legajo_pedido: legajoPrueba, solicitante_legajo: legajoPrueba };
+    var paraEntrega = destinatarios_(legajosDelPedido_(simulado), 'entrega');
     return json_({
       ok: resultado.enviado,
       legajo: legajoPrueba,
       mail_del_legajo: mailDeLegajo_(legajoPrueba) || '(sin casilla configurada)',
       destinatarios: paraPrueba,
+      destinatarios_entrega: paraEntrega,
+      el_solicitante_recibe_entrega: paraEntrega.indexOf(mailDeLegajo_(legajoPrueba)) >= 0 ||
+                                     !mailDeLegajo_(legajoPrueba),
       error: resultado.error,
       ejecuta_como: (function () {
         try { return Session.getEffectiveUser().getEmail() || '(anonimo)'; }
@@ -367,6 +430,115 @@ function validarEntrega_(datos, accion) {
  * MAILS
  * ========================================================================= */
 
+/**
+ * "MAIER, FERNANDO · Leg. 12684": el nombre del solicitante a partir de lo que
+ * haya en el payload. Si sólo vino el legajo, se busca el nombre en LEGAJOS.
+ */
+function nombreSolicitante_(datos) {
+  var legajo = norm_(datos.legajo_pedido || datos.solicitante_legajo || '');
+  var crudo = String(datos.usuario_pedido === undefined || datos.usuario_pedido === null ? '' : datos.usuario_pedido).trim();
+  if (crudo && crudo.toLowerCase() !== 'undefined') {
+    // ya viene con nombre: se le agrega el legajo si le falta
+    var texto = crudo;
+    if (legajo && texto.indexOf(legajo) < 0) return texto + ' · Leg. ' + legajo;
+    return texto;
+  }
+  if (!legajo) return '(sin identificar)';
+  var nombre = NOMBRES_POR_LEGAJO[legajo] || '';
+  return (nombre ? nombre + ' · Leg. ' + legajo : 'Leg. ' + legajo);
+}
+
+/**
+ * Completa el payload de una entrega/anulación con los datos del pedido que
+ * la pantalla no envía. No pisa nada de lo que ya venga.
+ */
+function completarDatosEntrega_(datos) {
+  if (!datos) return datos;
+  var p = (datos.nro_pedido ? datosDelPedido_(datos.nro_pedido) : {}) || {};
+  if (!datos.legajo_pedido && !datos.solicitante_legajo) {
+    var delIndice = buscarSolicitante_(datos.nro_pedido);
+    if (delIndice) datos.legajo_pedido = delIndice;
+  }
+  if (!p.legajo && !p.empleado && !datos.legajo_pedido) return datos;
+
+  if (!datos.legajo_pedido && !datos.solicitante_legajo) {
+    // 1º el índice del script (siempre disponible), 2º la planilla
+    var delIndice = buscarSolicitante_(datos.nro_pedido);
+    if (delIndice) datos.legajo_pedido = delIndice;
+    else if (p.legajo) datos.legajo_pedido = p.legajo;   // ← el mail depende de esto
+  }
+  if (!datos.usuario_pedido && p.empleado) {
+    datos.usuario_pedido = p.empleado + (p.legajo ? ' · Leg. ' + p.legajo : '');
+  }
+  if (!datos.obra) datos.obra = p.obra;
+  if (!datos.imputacion) datos.imputacion = p.imputacion;
+  if (!datos.cuenta) datos.cuenta = p.cuenta;
+  if (!datos.centro_costo) datos.centro_costo = p.centro_costo;
+  if (!datos.ubicacion) datos.ubicacion = p.ubicacion;
+  if (!datos.uso) datos.uso = p.uso;
+  return datos;
+}
+
+/**
+ * Datos del pedido (obra, imputación, solicitante) leídos de la planilla.
+ * La pantalla de despacho manda items + observaciones, pero NO la obra ni la
+ * imputación: sin esto el mail de entrega salía con "Obra:" e "Imputación:"
+ * vacías. Devuelve {} si no hay planilla o si el pedido no aparece.
+ */
+function datosDelPedido_(nroPedido) {
+  var vacio = {};
+  try {
+    var hoja = hojaDePedidos_();
+    if (!hoja || !nroPedido) return vacio;
+    var datos = hoja.getDataRange().getValues();
+    if (datos.length < 2) return vacio;
+    var cab = datos[0].map(function (c) { return String(c).toUpperCase().trim(); });
+    var col = function (nombre) {
+      for (var i = 0; i < cab.length; i++) {
+        if (cab[i] === nombre) return i;
+      }
+      return -1;
+    };
+    var cNro = -1;
+    for (var j = 0; j < cab.length; j++) {
+      if (cNro < 0 && cab[j].indexOf('PEDIDO') >= 0) cNro = j;
+    }
+    if (cNro < 0) return vacio;
+    var cLeg = col('LEGAJO'), cEmp = col('EMPLEADO'), cObra = col('CÓDIGO DE OBRA'),
+        cImp = col('IMPUTACIÓN'), cObs = col('OBSERVACIONES'),
+        cCta = col('CUENTA'), cCc = col('CENTRO DE COSTO'),
+        cLoc = col('LOCALIZACIÓN'), cUso = col('USO');
+    var buscado = String(nroPedido).trim().toUpperCase();
+    for (var f = datos.length - 1; f >= 1; f--) {
+      if (String(datos[f][cNro]).trim().toUpperCase() !== buscado) continue;
+      var v = function (i) { return i >= 0 ? String(datos[f][i] === null || datos[f][i] === undefined ? '' : datos[f][i]).trim() : ''; };
+      return {
+        legajo: norm_(v(cLeg)),
+        empleado: v(cEmp),
+        obra: v(cObra),
+        imputacion: v(cImp),
+        observaciones: v(cObs),
+        cuenta: v(cCta),
+        centro_costo: v(cCc),
+        ubicacion: v(cLoc),
+        uso: v(cUso)
+      };
+    }
+  } catch (e) {
+    Logger.log('No se pudieron leer los datos del pedido: ' + e);
+  }
+  return vacio;
+}
+
+/** Hoja "Pedidos" de la planilla de respaldo, o null si no está configurada. */
+function hojaDePedidos_() {
+  if (!SPREADSHEET_ID) return null;
+  var libro = SpreadsheetApp.openById(SPREADSHEET_ID);
+  if (!libro) return null;
+  var hoja = libro.getSheetByName('Pedidos');
+  return hoja || libro.getSheets()[0];
+}
+
 function nombreCuenta_(codigo) {
   return (CUENTAS && CUENTAS[String(codigo || '').replace(/[^0-9]/g, '')]) || '';
 }
@@ -423,11 +595,94 @@ function mailDeLegajo_(legajo) {
   return l && MAILS_POR_LEGAJO[l] ? String(MAILS_POR_LEGAJO[l]).toUpperCase().trim() : '';
 }
 
-/** Junta los legajos de un pedido y de su despacho para saber a quién avisar. */
+/**
+ * Junta los legajos de un pedido y de su despacho para saber a quién avisar.
+ *
+ * El SOLICITANTE va primero: si el navegador no manda legajo_pedido, se usa
+ * solicitante_legajo; y si tampoco viene, se busca el legajo en la planilla
+ * por número de pedido (buscarSolicitante_). Antes, cuando faltaban los dos,
+ * la entrega salía sólo al almacenista y el solicitante NUNCA recibía aviso.
+ */
 function legajosDelPedido_(datos) {
-  return [datos.legajo, datos.legajo_pedido, datos.solicitante_legajo]
+  var lista = [datos.legajo_pedido, datos.solicitante_legajo]
     .map(norm_)
     .filter(function (l) { return !!l; });
+  if (!lista.length && datos.nro_pedido) {
+    var enPlanilla = buscarSolicitante_(datos.nro_pedido);
+    if (enPlanilla) lista.push(enPlanilla);
+  }
+  // el que ejecuta la operación (almacenista/admin) va al final
+  lista.push(norm_(datos.legajo));
+  var vistos = {};
+  return lista.filter(function (l) {
+    if (!l || vistos[l]) return false;
+    vistos[l] = true;
+    return true;
+  });
+}
+
+/**
+ * Legajo del solicitante.
+ *
+ * Primero busca en el ÍNDICE del script (PropertiesService): al crear cada
+ * pedido se anota "quién lo pidió". Es el único almacén que funciona siempre,
+ * porque la planilla de respaldo (SPREADSHEET_ID) es opcional y con el sistema
+ * andando en GitHub Actions puede estar vacía.
+ *
+ * Devuelve '' si no lo encuentra por ningún lado.
+ */
+function buscarSolicitante_(nroPedido) {
+  var nro = String(nroPedido || '').trim().toUpperCase();
+  if (!nro) return '';
+  try {
+    var guardado = PropertiesService.getScriptProperties().getProperty('pedido_' + nro);
+    if (guardado) {
+      var partes = String(guardado).split('|');
+      if (partes[0]) return norm_(partes[0]);
+    }
+  } catch (e) {
+    Logger.log('No se pudo leer el índice de pedidos: ' + e);
+  }
+  return buscarSolicitanteEnPlanilla_(nro);
+}
+
+/** Anota en el índice quién pidió cada pedido. Se llama al crear el pedido. */
+function registrarIndicePedido_(nroPedido, legajo, empleado) {
+  var nro = String(nroPedido || '').trim().toUpperCase();
+  var leg = norm_(legajo);
+  if (!nro || !leg) return;
+  try {
+    PropertiesService.getScriptProperties()
+      .setProperty('pedido_' + nro, leg + '|' + String(empleado || ''));
+  } catch (e) {
+    Logger.log('No se pudo anotar el pedido en el índice: ' + e);
+  }
+}
+
+/** Igual que antes: lee el legajo de la planilla de respaldo, si existe. */
+function buscarSolicitanteEnPlanilla_(nroPedido) {
+  try {
+    var hoja = hojaDePedidos_();
+    if (!hoja) return '';
+    var datos = hoja.getDataRange().getValues();
+    if (!datos.length) return '';
+    var cab = datos[0].map(function (c) { return String(c).toUpperCase().trim(); });
+    var colNro = -1, colLeg = -1;
+    for (var i = 0; i < cab.length; i++) {
+      if (colNro < 0 && cab[i].indexOf('PEDIDO') >= 0) colNro = i;
+      if (colLeg < 0 && (cab[i] === 'LEGAJO' || cab[i].indexOf('LEGAJO') === 0)) colLeg = i;
+    }
+    if (colNro < 0 || colLeg < 0) return '';
+    var buscado = String(nroPedido).trim().toUpperCase();
+    for (var f = datos.length - 1; f >= 1; f--) {
+      if (String(datos[f][colNro]).trim().toUpperCase() === buscado) {
+        return norm_(datos[f][colLeg]);
+      }
+    }
+  } catch (e) {
+    Logger.log('No se pudo leer el solicitante de la planilla: ' + e);
+  }
+  return '';
 }
 
 /**
@@ -683,7 +938,7 @@ function enviarMailEntrega_(datos) {
   var cuerpoTexto =
     'ENTREGA DE MATERIALES · PEDIDO ' + (datos.nro_pedido || '') + ' · REMITO ' + numeroRemito_(datos.nro_pedido) + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
-    'Solicitante  : ' + (datos.usuario_pedido || '') + '\n' +
+    'Solicitante  : ' + nombreSolicitante_(datos) + '\n' +
     'Obra         : ' + norm_(datos.obra || '').slice(0, 8) + '\n' +
     'Imputación   : ' + (datos.imputacion || '') + '\n' +
     'Despachó     : ' + (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo) + '\n' +
@@ -707,7 +962,7 @@ function enviarMailEntrega_(datos) {
   var datosCab = datosHtml_([
     ['Remito', numeroRemito_(datos.nro_pedido)],
     ['Pedido', datos.nro_pedido || ''],
-    ['Solicitante', datos.usuario_pedido || ''],
+    ['Solicitante', nombreSolicitante_(datos)],
     ['Despachó', (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo)],
     ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
     ['Obra', norm_(datos.obra || '').slice(0, 8)],
