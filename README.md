@@ -71,6 +71,24 @@ Devuelve `destinatarios` (el aviso de pedido nuevo) y `destinatarios_entrega`
 cargados antes se resuelven por la planilla; si no hay planilla, la app pide el
 legajo en lugar de aprobar a ciegas.
 
+## Borrar pedidos del registro (sin mails)
+
+```powershell
+# ver qué borraría, sin tocar nada
+python scripts\borrar_pedidos.py --legajo 10246
+
+# borrar de verdad
+python scripts\borrar_pedidos.py --legajo 10246 --estados PENDIENTE ANULADO --aplicar
+```
+
+- **No envía ningún mail** y no pasa por el Apps Script: escribe directo el Excel.
+- **No borra la bitácora.** Deja una entrada `BORRADO` por pedido y una `LIMPIEZA`
+  con el resumen. Un pedido puede dejar de existir, pero no el hecho de que existió.
+- Saca una copia `<registro>_antes_de_borrar.xlsx` antes de tocar nada.
+- **No borra pedidos con entregas** (ENTREGADO o parcial), salvo `--forzar`.
+- Sin `--aplicar` sólo simula.
+- Lee las columnas por encabezado, no por posición.
+
 ## Impresión
 
 Todo se imprime en **A4 vertical**, con las **observaciones siempre visibles**.
