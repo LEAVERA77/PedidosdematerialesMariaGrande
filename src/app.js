@@ -2754,6 +2754,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const nro = p.numeroRemito || ('R-' + String(p.nro || '').replace('P-', ''));
         $('remitoContent').innerHTML =
             '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
+            '<div class="remito-leyenda">ORIGINAL Y DUPLICADO</div>' +
             '<div class="receipt-nro">REMITO N° ' + escaparHTML(nro) + '</div>' +
             '<div class="receipt-datos">' +
                 '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
@@ -2792,19 +2793,51 @@ document.addEventListener('DOMContentLoaded', function () {
         mostrarRemito(pedido);
     }
 
+    /** El remito va por duplicado: una hoja ORIGINAL y otra DUPLICADO. */
+    const COPIAS_REMITO = ['ORIGINAL', 'DUPLICADO'];
+    /** Escala de impresión del remito. 99 % evita que el pie se corra a otra hoja. */
+    const ESCALA_REMITO = 0.99;
+
+    /**
+     * "Imprimir remito": A4 VERTICAL, ESCALA 99 %, y las dos copias
+     * (ORIGINAL y DUPLICADO) en la misma impresión, una por hoja.
+     */
     window.imprimirRemitoModal = function () {
+        const contenido = $('remitoContent');
+        if (!contenido || !contenido.innerHTML.trim()) {
+            showToast('Todavía no hay un remito para imprimir.', true);
+            return;
+        }
+        retirarHoja();
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
-        const remito = $('remitoContent').cloneNode(true);
-        remito.classList.add('remito');
-        remito.style.width = '100%';
-        remito.style.maxWidth = '100%';
-        printArea.innerHTML = '';
-        printArea.appendChild(remito);
+
+        COPIAS_REMITO.forEach(function (sello, i) {
+            const copia = contenido.cloneNode(true);
+            copia.classList.add('remito', 'copia-remito');
+            copia.style.width = '100%';
+            copia.style.maxWidth = '100%';
+            copia.setAttribute('data-copia', sello);
+            // sello de la copia, arriba a la derecha
+            const marca = document.createElement('div');
+            marca.className = 'sello-copia';
+            marca.textContent = sello;
+            copia.insertBefore(marca, copia.firstChild);
+            // separa ORIGINAL de DUPLICADO
+            if (i < COPIAS_REMITO.length - 1) copia.classList.add('salto-hoja');
+            printArea.appendChild(copia);
+        });
+
         document.body.appendChild(printArea);
-        prepararHoja('vertical');
+        document.documentElement.classList.add('hoja-remito');
+        document.documentElement.style.setProperty('--escala-remito', String(ESCALA_REMITO));
+        prepararHoja('vertical');       // A4 portrait
         window.print();
-        setTimeout(function () { printArea.remove(); retirarHoja(); }, 1500);
+        setTimeout(function () {
+            printArea.remove();
+            document.documentElement.classList.remove('hoja-remito');
+            retirarHoja();
+        }, 1600);
     };
 
     // =========================================================================

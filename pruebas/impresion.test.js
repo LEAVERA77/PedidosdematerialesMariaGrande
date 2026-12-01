@@ -69,6 +69,22 @@ ok(/#printArea \.receipt,[\s\S]{0,300}max-width: 100% !important/.test(CSS),
 ok(/\.receipt-datos \{[\s\S]{0,200}grid-template-columns: 1fr 1fr/.test(CSS),
    'los datos van en dos columnas, sin apilarse');
 
+console.log('\n• Remito: A4 vertical, escala 99 %, ORIGINAL y DUPLICADO');
+ok(/const COPIAS_REMITO = \['ORIGINAL', 'DUPLICADO'\]/.test(APP), 'define las dos copias');
+ok(/const ESCALA_REMITO = 0\.99/.test(APP), 'la escala es 99 %');
+ok(/COPIAS_REMITO\.forEach/.test(APP), 'imprime una copia por cada sello');
+ok(/copia\.setAttribute\('data-copia', sello\)/.test(APP), 'cada copia queda identificada');
+ok(/classList\.add\('remito', 'copia-remito'\)/.test(APP), 'y marcada para el CSS de impresión');
+ok(/classList\.add\('salto-hoja'\)/.test(APP), 'separa ORIGINAL de DUPLICADO');
+ok(/documentElement\.classList\.add\('hoja-remito'\)/.test(APP), 'activa el modo remito al imprimir');
+ok(/#printArea \.sello-copia \{[\s\S]{0,400}text-transform: uppercase/.test(CSS), 'el sello va en mayúsculas');
+ok(/html\.hoja-remito #printArea \.salto-hoja \{[\s\S]{0,160}page-break-after: always/.test(CSS),
+   'el salto de página funciona también en navegadores viejos');
+ok(/html\.hoja-remito #printArea \.copia-remito:last-child \{[\s\S]{0,120}break-after: auto/.test(CSS),
+   'la última copia no deja una hoja en blanco');
+ok(/ORIGINAL Y DUPLICADO/.test(APP), 'la leyenda ORIGINAL Y DUPLICADO está en el remito');
+ok(/zoom: var\(--escala-remito, 0\.99\)/.test(CSS), 'el CSS aplica la escala del 99 %');
+
 console.log('\n\u2022 El botón del comprobante');
 ok(/Imprimir en A4/.test(HTML), 'el botón dice "Imprimir en A4"');
 ok(/imprimirComprobante\(\)/.test(HTML), 'sigue llamando a imprimirComprobante()');
