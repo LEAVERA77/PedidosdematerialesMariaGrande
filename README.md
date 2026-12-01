@@ -75,11 +75,23 @@ legajo en lugar de aprobar a ciegas.
 
 Todo se imprime en **A4 vertical**, con las **observaciones siempre visibles**.
 
-| Documento | Hoja | Observaciones |
-|---|---|---|
-| Comprobante del pedido (al presionar *Enviar pedido*) | A4 vertical | ✅ |
-| Remito de entrega | A4 vertical | ✅ del pedido **y** del despacho |
-| Listado de pedidos / Mis pedidos | A4 apaisado | ✅ columna propia |
+| Documento | Hoja | Escala | Copias | Observaciones |
+|---|---|---|---|---|
+| Comprobante del pedido (al presionar *Enviar pedido*) | A4 vertical | normal | 1 | ✅ |
+| Remito de entrega (*Imprimir remito*) | A4 vertical | **99 %** | **ORIGINAL y DUPLICADO** | ✅ del pedido **y** del despacho |
+| Listado de pedidos / Mis pedidos | A4 apaisado | normal | 1 | ✅ columna propia |
+
+### El remito va por duplicado
+
+Al presionar **Imprimir remito** salen **dos hojas A4 verticales**:
+
+1. **ORIGINAL** — para el almacén
+2. **DUPLICADO** — para quien recibe el material
+
+Cada hoja lleva su sello arriba a la derecha y la leyenda `ORIGINAL Y DUPLICADO`
+debajo del encabezado. La escala es **99 %**: ese 1 % de aire evita que el pie
+con las firmas se corra a una segunda hoja. La última copia no lleva salto de
+página, así no queda una hoja en blanco al final.
 
 **Antes** el comprobante heredaba el `max-width: 470px` de la pantalla (quedaba
 una tira angosta en el medio de la hoja) y las observaciones iban en una línea
