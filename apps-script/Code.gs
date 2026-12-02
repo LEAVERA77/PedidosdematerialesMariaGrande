@@ -28,7 +28,7 @@
 
 const GH_OWNER = 'LEAVERA77';
 const GH_REPO = 'PedidosdematerialesMariaGrande';
-const GH_TOKEN = '';   // ← pegar acá el fine-grained PAT con "Contents: Read and write"
+const GH_TOKEN = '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';   // ← pegar acá el fine-grained PAT con "Contents: Read and write"
 const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del servidor)
 
 const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
