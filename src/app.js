@@ -1556,7 +1556,11 @@ document.addEventListener('DOMContentLoaded', function () {
         function pintar() {
             const crudo = String(entrada.value || '').trim();
             const q = N.palabrasClave(crudo);
-            const terminos = q ? q.split(' ') : [];
+            // El "mostrar todo" vale SÓLO para la primera pintada tras abrir:
+            // en cuanto se escribe o se borra, manda el texto del campo.
+            const sinFiltro = !!estado.recienAbierto && !estado.tocado;
+            estado.recienAbierto = false;
+            const terminos = sinFiltro ? [] : (q ? q.split(' ') : []);
             let filtrados = estado.plan;
             if (terminos.length) {
                 filtrados = estado.plan
@@ -1590,6 +1594,13 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function abrir() {
             estado.abierto = true;
+            // Si se entra al campo con un valor ya elegido, la primera pintada
+            // muestra el plan completo (si no, filtraría por el propio texto y
+            // se vería una sola fila). El flag se consume en pintar().
+            if (entrada.dataset.abriendo === '1') {
+                delete entrada.dataset.abriendo;
+                estado.recienAbierto = true;
+            }
             // Si lo que quedó escrito no es un código del plan (p. ej. "9999" que
             // no existe), se descarta al volver a abrir el combo: así no se
             // concatena con lo que se escriba después ("99993320").
@@ -1622,6 +1633,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function cerrar() {
             estado.abierto = false;
+            estado.tocado = false;
+            estado.recienAbierto = false;
             lista.classList.remove('abierta');
             entrada.setAttribute('aria-expanded', 'false');
         }
@@ -1663,8 +1676,17 @@ document.addEventListener('DOMContentLoaded', function () {
             if (opts.alElegir) opts.alElegir(it.codigo, it.nombre);
         }
 
-        entrada.addEventListener('focus', function () { abrir(); });
+        entrada.addEventListener('focus', function () {
+            // Con un valor ya elegido ("1551 — Area María Grande") abrir la lista
+            // filtrada por ese texto mostraría una sola fila. Al entrar al campo
+            // se muestra el plan completo para poder elegir otra.
+            if (valorCombo(campo) && String(entrada.value || '').trim()) {
+                entrada.dataset.abriendo = '1';
+            }
+            abrir();
+        });
         entrada.addEventListener('input', function () {
+            estado.tocado = true;          // ya escribió: se filtra por el texto
             oculto.value = '';
             caja.classList.remove('existente', 'invalido');
             abrir();
@@ -1764,8 +1786,12 @@ document.addEventListener('DOMContentLoaded', function () {
         combos.usoCodigo = prepararCombo('usoCodigo', null, {
             alElegir: actualizarImputacion, alEscribir: actualizarImputacion
         });
+        // El plan de ubicaciones tiene 169 filas: con el tope genérico de 60
+        // la lista quedaba cortada y no se veía todo el plan oficial. Se
+        // muestran las 169 y el buscador sigue afinando al escribir.
         combos.ubicacion = prepararCombo('ubicacion', null, {
-            alElegir: actualizarImputacion, alEscribir: actualizarImputacion
+            alElegir: actualizarImputacion, alEscribir: actualizarImputacion,
+            limite: 200
         });
         cargarCatalogoCuentasUsos();
         guardarHintsOriginales();

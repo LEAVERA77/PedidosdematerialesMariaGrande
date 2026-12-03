@@ -1594,13 +1594,24 @@
         {"codigo": "3348", "nombre": "S.E.T.Feliciano"},
         {"codigo": "3349", "nombre": "E.T. COLON"},
         {"codigo": "3350", "nombre": "S.E.T. Conscripto Bernardi"},
+        {"codigo": "S", "nombre": "Sumaria Sin Distrito y Mantenimiento"},
+        {"codigo": "S000", "nombre": "Sumaria No Aplica"},
+        {"codigo": "S151", "nombre": "Paraná"},
+        {"codigo": "S152", "nombre": "Uruguay"},
+        {"codigo": "S153", "nombre": "Nogoyá"},
+        {"codigo": "S154", "nombre": "Gualeguay"},
+        {"codigo": "S155", "nombre": "María Grande"},
+        {"codigo": "S158", "nombre": "San Salvador"},
+        {"codigo": "S159", "nombre": "Chajarí"},
+        {"codigo": "S210", "nombre": "General Zona Este"},
+        {"codigo": "S310", "nombre": "General Zona Oeste"},
     ];
 
-    const META = {'generado': '2026-11-30', 'detalle': [
+    const META = {'generado': '2026-12-03', 'detalle': [
         {'clave': 'cuentas', 'archivo': "Plan_de_Cuentas.xlsx", 'registros': 815, 'activos': 815, 'reporte': "22-AUG-2023 10:24"},
         {'clave': 'centros', 'archivo': "Plan de Centros de Costos.xlsx", 'registros': 197, 'activos': 197, 'reporte': "04-AUG-2023 07:59"},
         {'clave': 'usos', 'archivo': "Plan_de_Usos.xls", 'registros': 402, 'activos': 395, 'reporte': ""},
-        {'clave': 'ubicaciones', 'archivo': "Plan de Ubicaciones Geograficas.xls", 'registros': 158, 'activos': 158, 'reporte': ""},
+        {'clave': 'ubicaciones', 'archivo': "Plan de Ubicaciones Geograficas.xls", 'registros': 169, 'activos': 169, 'reporte': ""},
     ]};
 
     global.CATALOGO_CUENTAS = CATALOGO_CUENTAS;

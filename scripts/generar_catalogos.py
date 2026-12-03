@@ -135,8 +135,20 @@ def leer_plan(clave: str):
             continue
         if sin_acentos(nombre) in alias or codigo.lower() == 'cuenta':
             continue
-        # códigos reales: 4 dígitos (centros, usos, ubicaciones) o 7 (cuentas, o 7 con S)
-        patron = r'[0-9]{7}' if clave == 'cuentas' else r'[0-9]{4,5}'
+        # Códigos reales del plan oficial:
+        #   cuentas      → 7 dígitos (5120100)
+        #   centros/usos → 4 o 5 dígitos (0642, 3401)
+        #   ubicaciones  → 4 o 5 dígitos, y además los que llevan prefijo S
+        #                  (S, S000, S151…S310) que son las ubicaciones de
+        #                  sumaria. Ese prefijo es parte del código: si se
+        #                  descarta por "no ser numérico" se pierden 11
+        #                  ubicaciones del plan oficial.
+        if clave == 'cuentas':
+            patron = r'[0-9]{7}'
+        elif clave == 'ubicaciones':
+            patron = r'[0-9]{4,5}|S[0-9]{0,3}'
+        else:
+            patron = r'[0-9]{4,5}'
         if not re.fullmatch(patron, codigo):
             continue
         activo = 'SI'
