@@ -1,4 +1,4 @@
-// Localización fija del Almacén María Grande: SIEMPRE 1551.
+// Localización del Almacén María Grande: viene en 1551 y se puede cambiar.
 //   node pruebas/localizacion.test.js
 'use strict';
 const fs = require('fs');
@@ -20,47 +20,73 @@ ok(/LOCALIZACION_FIJA = null/.test(APP), 'se documenta cómo desactivarla (null)
 ok(/1551[\s\S]{0,60}Area María Grande/.test(NUCLEO) || /'1551', nombre: 'Area María Grande'/.test(NUCLEO),
    '1551 existe en el plan de ubicaciones como Area María Grande');
 
-console.log('\n\u2022 Se fija al cargar y se vuelve a fijar al limpiar');
+console.log('\n\u2022 Viene puesta al cargar y vuelve al limpiar');
 ok(/cargarCatalogoCuentasUsos\(\);[\s\S]{0,300}fijarLocalizacion\(\);/.test(APP),
    'se fija al iniciar los combos (después de cargar los catálogos)');
 ok(/function fijarLocalizacion\(\)/.test(APP), 'existe fijarLocalizacion()');
 ok(/function limpiarFormulario[\s\S]{0,900}fijarLocalizacion\(\)/.test(APP),
    'limpiarFormulario() la vuelve a fijar');
-ok(/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return;\s+\/\/ la localización no se limpia/.test(APP),
-   'el bucle de limpieza la saltea');
+ok(!/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return;/.test(APP),
+   'el bucle de limpieza ya no la saltea (se limpia como los demás)');
 
-console.log('\n\u2022 El valor enviado no depende de ningún otro campo');
-ok(/function valorCombo\(campo\) \{\s*\n\s*if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return LOCALIZACION_FIJA;/.test(APP),
-   'valorCombo("ubicacion") devuelve siempre 1551');
-ok(/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) \{ fijarLocalizacion\(\); return; \}/.test(APP),
-   'el combo se niega a limpiarla');
+console.log('\n\u2022 Lo que se envía es la localización que quedó elegida');
+ok(!/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return LOCALIZACION_FIJA;/.test(APP),
+   'valorCombo ya no fuerza 1551: devuelve lo elegido');
+ok(/const ubicacion = valorCombo\('ubicacion'\);[\s\S]{0,4000}armarImputacion\(cuenta, cc\.valor, ubicacionCodigo/.test(APP),
+   'la imputación se arma con esa localización');
+ok(!/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) \{ fijarLocalizacion\(\); return; \}/.test(APP),
+   'el combo ya no se niega a limpiarla');
+ok(/N\.validarUbicacion\(ubicacion, UBICACIONES\)/.test(APP),
+   'se valida contra el plan de ubicaciones al enviar');
 
-console.log('\n\u2022 El campo está bloqueado');
-ok(/campo\.readOnly = true/.test(APP), 'se pone readOnly por código');
-ok(/campo\.setAttribute\('aria-readonly', 'true'\)/.test(APP), 'y se anuncia como sólo lectura');
-ok(/readonly aria-readonly="true"/.test(HTML), 'el HTML ya lo trae bloqueado');
+console.log('\n\u2022 El campo es EDITABLE (se puede cambiar la localización)');
+ok(/campo\.readOnly = false/.test(APP), 'se le quita el readOnly');
+ok(/campo\.removeAttribute\('readonly'\)/.test(APP), 'y el atributo del HTML');
+ok(!/readonly aria-readonly="true"/.test(HTML), 'el HTML ya NO lo trae bloqueado');
 ok(/id="ubicacionValor" value="1551"/.test(HTML), 'el valor oculto arranca en 1551');
-ok(/flecha\.disabled = true/.test(APP), 'se desactiva la flecha del combo');
-ok(/classList\.add\('existente', 'combo-fijo'\)/.test(APP), 'se marca la caja como fija');
-ok(/\.combo-fijo input\[type="text"\]/.test(CSS), 'hay estilo propio para el campo fijo');
+ok(/flecha\.disabled = false/.test(APP), 'la flecha del combo queda habilitada');
+ok(/classList\.remove\('combo-fijo'\)/.test(APP), 'se saca la marca de campo fijo');
+ok(/\.combo-fijo input\[type="text"\]/.test(CSS), 'el estilo de campo fijo sigue existiendo (por si se usa en otro lado)');
 
-console.log('\n\u2022 No se puede forzar desde el navegador');
+console.log('\n\u2022 Lo que elige el usuario se respeta');
 ok(/function blindarLocalizacion\(\)/.test(APP), 'existe blindarLocalizacion()');
-ok(/\['input', 'change', 'blur'\]\.forEach/.test(APP),
-   'escucha input, change y blur: se recompone sola');
-ok(/blindarLocalizacion\(\);\s*\n\s*\}/.test(APP), 'se activa al iniciar los combos');
-ok(/if \(!campo \|\| campo\.dataset\.blindada === LOCALIZACION_FIJA\) return;/.test(APP),
+ok(!/\['input', 'change', 'blur'\]\.forEach/.test(APP),
+   'ya NO revierte lo escrito en cada tecla');
+ok(/addEventListener\('blur', function \(\) \{[\s\S]{0,200}fijarLocalizacion\(\)/.test(APP),
+   'al salir del campo vacío vuelve al 1551 por defecto');
+ok(/if \(!valorCombo\('ubicacion'\) && LOCALIZACION_FIJA\)/.test(APP),
+   'sólo actúa si el campo quedó sin valor válido');
+ok(/campo\.dataset\.vigilada === '1'/.test(APP),
    'no se enganchan los listeners dos veces');
+ok(/const texto = String\(\(campo && campo\.value\) \|\| ''\)\.trim\(\);[\s\S]{0,120}if \(!texto && LOCALIZACION_FIJA\)/.test(APP),
+   'fijarLocalizacion sólo completa si el campo está sin texto (no pisa lo elegido)');
 
-console.log('\n\u2022 Se ve como dato, no como selector');
-ok(/fas fa-lock/.test(HTML) && /no se puede cambiar/.test(HTML), 'el texto de ayuda lo explica');
-ok(/Fija en/.test(APP), 'el hint se reescribe al fijarla');
-ok(/pintarEtiquetaElegida\('ubicacionEtiqueta', 'Localización', LOCALIZACION_FIJA/.test(APP),
-   'la etiqueta de abajo muestra la localización fija');
+console.log('\n\u2022 Se explica que viene puesta y que se puede cambiar');
+ok(/Viene en 1551/.test(HTML), 'el texto de ayuda lo dice');
+ok(/cambiala desde la lista/.test(HTML), 'y explica cómo cambiarla');
+ok(!/no se puede cambiar/.test(HTML), 'ya no dice que no se puede cambiar');
+ok(/function pintarEtiquetaLocalizacion/.test(APP),
+   'la etiqueta de abajo sigue mostrando el nombre de la localización');
+ok(/pintarEtiquetaElegida\('ubicacionEtiqueta', 'Localización', codigo/.test(APP),
+   'y se actualiza con el código elegido');
 
-console.log('\n\u2022 La imputación usa 1551');
+console.log('\n\u2022 La imputación arranca con 1551');
 ok(/1551/.test(BUILT) && /LOCALIZACION_FIJA/.test(BUILT), 'index.html compilado trae la constante');
-ok(!/placeholder="Ej\.: 3320/.test(HTML), 'ya no invita a elegir otra localización');
+ok(/LOCALIZACION_OBLIGATORIA = true/.test(APP), 'la localización es obligatoria');
+
+console.log('\n\u2022 El código escrito a mano también cuenta');
+ok(/if \(!codigo && texto\) \{[\s\S]{0,200}const escrito = buscarEnPlan\(estado\.plan, texto\)/.test(APP),
+   'si se escribe un código del plan sin elegirlo, se completa el valor oculto');
+ok(/if \(campo === 'ubicacion'\) \{[\s\S]{0,300}buscarEnPlan\(UBICACIONES/.test(APP),
+   'valorCombo("ubicacion") resuelve el texto escrito contra el plan');
+ok(!/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return LOCALIZACION_FIJA;/.test(APP),
+   'no se fuerza 1551 cuando el usuario eligió otra');
+
+console.log('\n\u2022 1551 figura en los cuatro tipos de pedido');
+['Mantenimiento', 'Obras', 'Cruces de calle', 'Conexiones Nuevas'].forEach(function (tipo) {
+  const re = new RegExp(tipo + ': [^"]*localización 1551');
+  ok(re.test(APP), tipo + ' menciona la localización 1551');
+});
 
 console.log('\n\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500');
 console.log('Pruebas de localización: ' + pasan + ' correctas, ' + fallan + ' fallidas');
