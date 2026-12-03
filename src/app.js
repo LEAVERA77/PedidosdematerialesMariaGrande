@@ -1820,6 +1820,20 @@ document.addEventListener('DOMContentLoaded', function () {
                 aplicarTipoPedido();
                 showToast('Tipo: ' + TIPOS_PEDIDO[tipoPedidoActual()].nombre + ' · imputación actualizada.');
             });
+            // Presionar el tipo que YA está marcado no dispara "change" (el
+            // valor no cambió), pero el usuario igual espera que la
+            // localización vuelva a 1551. Por eso se escucha el clic en la
+            // opción y, si ya era la elegida, se repone la localización.
+            const opcion = radio.closest('label.tipo-opcion');
+            if (opcion) {
+                opcion.addEventListener('click', function () {
+                    if (radio.checked && !opcion.dataset.reponiendo) {
+                        // el clic en la opción ya marcada: se repone igual
+                        reponerLocalizacion();
+                        actualizarImputacion();
+                    }
+                });
+            }
         });
         aplicarTipoPedido();          // arranca con el que venga marcado
     }
@@ -1967,9 +1981,43 @@ document.addEventListener('DOMContentLoaded', function () {
         const leyenda = $('tipoPedidoDetalle');
         if (leyenda) leyenda.textContent = tipo.detalle;
 
-        fijarLocalizacion();
+        // Cada vez que se elige un tipo de pedido (los cuatro: Mantenimiento,
+        // Obras, Cruces de calle y Conexiones Nuevas) la localización vuelve a
+        // 1551. Después el usuario la puede cambiar a la que necesite: esto no
+        // la bloquea, sólo la repone al cambiar de tipo.
+        reponerLocalizacion();
         evaluarObra();
         actualizarImputacion();
+    }
+
+    /**
+     * Pone la Localización en LOCALIZACION_FIJA (1551) SIEMPRE, pise lo que
+     * hubiera. Se usa al elegir un tipo de pedido. El campo sigue editable:
+     * el usuario puede cambiarlo después y no se le vuelve a tocar hasta que
+     * presione otro tipo.
+     */
+    function reponerLocalizacion() {
+        const campo = $('ubicacion');
+        const oculto = $('ubicacionValor');
+        const caja = $('comboUbicacion');
+        if (!LOCALIZACION_FIJA) {
+            // sin valor por defecto: se deja el campo como esté
+            return;
+        }
+        const nombre = nombreDePlan(UBICACIONES, LOCALIZACION_FIJA) || '';
+        if (campo) {
+            campo.value = LOCALIZACION_FIJA + (nombre ? ' — ' + nombre : '');
+            campo.title = campo.value;
+        }
+        if (oculto) oculto.value = LOCALIZACION_FIJA;
+        if (caja) {
+            caja.classList.add('existente');
+            caja.classList.remove('invalido');
+        }
+        // el combo también tiene que quedar apuntando a 1551 (su estado interno
+        // es el que usa valorCombo para armar la imputación)
+        if (combos.ubicacion && combos.ubicacion.valor) combos.ubicacion.valor();
+        pintarEtiquetaLocalizacion();
     }
 
     /**

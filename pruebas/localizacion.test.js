@@ -82,6 +82,37 @@ ok(/if \(campo === 'ubicacion'\) \{[\s\S]{0,300}buscarEnPlan\(UBICACIONES/.test(
 ok(!/if \(campo === 'ubicacion' && LOCALIZACION_FIJA\) return LOCALIZACION_FIJA;/.test(APP),
    'no se fuerza 1551 cuando el usuario eligió otra');
 
+console.log('\n\u2022 Elegir un tipo de pedido vuelve a poner 1551');
+ok(/function reponerLocalizacion\(\)/.test(APP), 'existe reponerLocalizacion()');
+const rep = (function () {
+  const i = APP.indexOf('function reponerLocalizacion');
+  let p = 0, ab = false;
+  for (let j = i; j < APP.length; j++) {
+    if (APP[j] === '{') { p++; ab = true; }
+    else if (APP[j] === '}') { p--; if (ab && p === 0) return APP.slice(i, j + 1); }
+  }
+  return '';
+})();
+ok(/campo\.value = LOCALIZACION_FIJA/.test(rep), 'escribe 1551 en el campo');
+ok(/oculto\) oculto\.value = LOCALIZACION_FIJA/.test(rep), 'y en el valor oculto');
+ok(!/if \(!texto/.test(rep), 'repone aunque el campo ya tenga otra localización (no pregunta)');
+const aplicar = (function () {
+  const i = APP.indexOf('function aplicarTipoPedido');
+  let p = 0, ab = false;
+  for (let j = i; j < APP.length; j++) {
+    if (APP[j] === '{') { p++; ab = true; }
+    else if (APP[j] === '}') { p--; if (ab && p === 0) return APP.slice(i, j + 1); }
+  }
+  return '';
+})();
+ok(/reponerLocalizacion\(\)/.test(aplicar),
+   'aplicarTipoPedido() la repone: vale para los cuatro tipos');
+ok(/radio\.addEventListener\('change'/.test(APP), 'el cambio de tipo dispara el reseteo');
+ok(/opcion\.addEventListener\('click'/.test(APP),
+   'presionar el tipo que YA estaba marcado también repone (no dispara change)');
+ok(!/campo\.readOnly = true/.test(rep) && !/setAttribute\('readonly'/.test(rep),
+   'repone sin volver a bloquear el campo: después se puede cambiar');
+
 console.log('\n\u2022 1551 figura en los cuatro tipos de pedido');
 ['Mantenimiento', 'Obras', 'Cruces de calle', 'Conexiones Nuevas'].forEach(function (tipo) {
   const re = new RegExp(tipo + ': [^"]*localización 1551');
