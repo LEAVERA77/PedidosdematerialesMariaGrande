@@ -185,32 +185,32 @@
                 <input type="radio" name="tipoPedido" value="mantenimiento">
                 <span class="tipo-cuerpo">
                     <span class="tipo-nombre"><i class="fas fa-wrench"></i> Mantenimiento</span>
-                    <span class="tipo-detalle">5120100 · CC 0642 · Obra 00000000</span>
+                    <span class="tipo-detalle">5120100 · CC 0642 · Loc. 1551 · Obra 00000000</span>
                 </span>
             </label>
             <label class="tipo-opcion">
                 <input type="radio" name="tipoPedido" value="obras" checked>
                 <span class="tipo-cuerpo">
                     <span class="tipo-nombre"><i class="fas fa-hard-hat"></i> Obras</span>
-                    <span class="tipo-detalle">1555111 · CC 0642 · uso y obra libres</span>
+                    <span class="tipo-detalle">1555111 · CC 0642 · Loc. 1551 · uso y obra libres</span>
                 </span>
             </label>
             <label class="tipo-opcion">
                 <input type="radio" name="tipoPedido" value="cruces">
                 <span class="tipo-cuerpo">
                     <span class="tipo-nombre"><i class="fas fa-road"></i> Cruces de calle</span>
-                    <span class="tipo-detalle">1555111 · CC 0642 · Uso 3401</span>
+                    <span class="tipo-detalle">1555111 · CC 0642 · Loc. 1551 · Uso 3401</span>
                 </span>
             </label>
             <label class="tipo-opcion">
                 <input type="radio" name="tipoPedido" value="conexiones">
                 <span class="tipo-cuerpo">
                     <span class="tipo-nombre"><i class="fas fa-plug"></i> Conexiones Nuevas</span>
-                    <span class="tipo-detalle">1555111 · CC 0643 · Uso 5000</span>
+                    <span class="tipo-detalle">1555111 · CC 0643 · Loc. 1551 · Uso 5000</span>
                 </span>
             </label>
         </div>
-        <p class="tipo-leyenda" id="tipoPedidoDetalle">Obras: cuenta 1555111 · C. costo 0642 · uso y obra a elección</p>
+        <p class="tipo-leyenda" id="tipoPedidoDetalle">Obras: cuenta 1555111 · C. costo 0642 · localización 1551 · uso y obra a elección</p>
     </fieldset>
 
     <div class="form-grid">
@@ -256,15 +256,16 @@
         <div class="field-group ancho-completo">
             <label for="ubicacion">Localización <span class="requerido">*</span></label>
             <div class="combo" id="comboUbicacion">
-                <!-- Fija en 1551 · Área María Grande: ver LOCALIZACION_FIJA en app.js -->
+                <!-- Viene en 1551 · Área María Grande, pero se puede cambiar.
+                     Ver LOCALIZACION_FIJA en app.js -->
                 <input type="text" id="ubicacion" autocomplete="off" spellcheck="false"
-                       placeholder="1551 · Area María Grande" readonly aria-readonly="true"
+                       placeholder="1551 · Area María Grande"
                        aria-controls="ubicacionLista" role="combobox" aria-expanded="false">
                 <button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver ubicaciones"><i class="fas fa-chevron-down"></i></button>
                 <input type="hidden" id="ubicacionValor" value="1551">
                 <ul class="combo-lista" id="ubicacionLista" role="listbox"></ul>
             </div>
-            <span class="obra-hint ok" id="ubicacionHint"><i class="fas fa-lock"></i> Fija en 1551 · Area María Grande. Forma parte de la imputación y no se puede cambiar.</span>
+            <span class="obra-hint ok" id="ubicacionHint"><i class="fas fa-location-dot"></i> Viene en 1551. Es obligatoria: si el pedido es de otra localización, cambiala desde la lista o escribiendo el código.</span>
             <span class="etiqueta-elegida" id="ubicacionEtiqueta" style="display:none;"></span>
         </div>
     </div>

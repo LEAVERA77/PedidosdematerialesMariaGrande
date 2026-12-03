@@ -63,15 +63,22 @@ document.addEventListener('DOMContentLoaded', function () {
     // Encargado de suministro: es quien entrega el material y completa el
     // despacho (cantidad entregada por línea + causa de lo no entregado).
     /**
-     * LOCALIZACIÓN FIJA
+     * LOCALIZACIÓN POR DEFECTO
      * ----------------------------------------------------------------------
      * Todos los pedidos del Almacén María Grande se imputan a la localización
-     * 1551 · "Área María Grande" (bloque 5 de la imputación). El campo ya no se
-     * elige: queda fijo, bloqueado y no se puede vaciar ni cambiar.
-     * Si algún día hay que volver a elegirla, alcanza con poner
-     * LOCALIZACION_FIJA = null.
+     * 1551 · "Área María Grande" (bloque 5 de la imputación). Viene puesta y
+     * no se puede vaciar, pero SÍ se puede cambiar: si el pedido corresponde a
+     * otra localización, se elige del plan como cualquier otro campo.
+     *
+     * Así se cumplen las dos cosas: el caso normal (1551) no obliga a elegir
+     * nada, y el raro (otra localización) no queda bloqueado.
+     *
+     * Con LOCALIZACION_FIJA = null y LOCALIZACION_OBLIGATORIA = false el campo
+     * arranca vacío.
      */
     const LOCALIZACION_FIJA = '1551';
+    /** La localización siempre tiene valor: sin ella no se arma la imputación. */
+    const LOCALIZACION_OBLIGATORIA = true;
 
     /**
      * TIPO DE PEDIDO
@@ -86,27 +93,28 @@ document.addEventListener('DOMContentLoaded', function () {
      *   Cruces de calle      1555111     0642    3401    libre
      *   Conexiones Nuevas    1555111     0643    5000    libre
      *
-     * La localización NO depende del tipo: siempre 1551 (LOCALIZACION_FIJA).
+     * La localización NO depende del tipo: en los cuatro viene 1551
+     * (LOCALIZACION_FIJA), y se puede cambiar si el pedido es de otra.
      */
     const TIPOS_PEDIDO = {
         mantenimiento: {
             nombre: 'Mantenimiento',
-            detalle: 'Cuenta 5120100 · C. costo 0642 · Obra 00000000',
+            detalle: 'Mantenimiento: cuenta 5120100 · C. costo 0642 · localización 1551 · obra 00000000',
             cuenta: '5120100', centroCosto: '0642', uso: null, obra: '00000000'
         },
         obras: {
             nombre: 'Obras',
-            detalle: 'Cuenta 1555111 · C. costo 0642 · uso y obra a elección',
+            detalle: 'Obras: cuenta 1555111 · C. costo 0642 · localización 1551 · uso y obra a elección',
             cuenta: '1555111', centroCosto: '0642', uso: null, obra: null
         },
         cruces: {
             nombre: 'Cruces de calle',
-            detalle: 'Cuenta 1555111 · C. costo 0642 · Uso 3401 · obra a elección',
+            detalle: 'Cruces de calle: cuenta 1555111 · C. costo 0642 · localización 1551 · uso 3401 · obra a elección',
             cuenta: '1555111', centroCosto: '0642', uso: '3401', obra: null
         },
         conexiones: {
             nombre: 'Conexiones Nuevas',
-            detalle: 'Cuenta 1555111 · C. costo 0643 · Uso 5000 · obra a elección',
+            detalle: 'Conexiones Nuevas: cuenta 1555111 · C. costo 0643 · localización 1551 · uso 5000 · obra a elección',
             cuenta: '1555111', centroCosto: '0643', uso: '5000', obra: null
         }
     };
@@ -1620,7 +1628,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function marcarValidez() {
             const texto = String(entrada.value || '').trim();
-            const codigo = String(oculto.value || '');
+            let codigo = String(oculto.value || '');
+            // Si se escribió un código del plan sin elegirlo de la lista, el
+            // oculto tiene que acompañar: si no, la imputación muestra el
+            // código pero el pedido viaja sin localización.
+            if (!codigo && texto) {
+                const escrito = buscarEnPlan(estado.plan, texto);
+                if (escrito) { codigo = escrito.codigo; oculto.value = codigo; }
+            }
             caja.classList.remove('existente', 'invalido');
             if (!texto && !codigo) return;
             // Ya hay algo elegido: se respeta tal cual y se pinta la caja en verde.
@@ -1680,7 +1695,20 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         });
         entrada.addEventListener('blur', function () {
-            setTimeout(function () { cerrar(); marcarValidez(); }, 120);
+            setTimeout(function () {
+                cerrar();
+                marcarValidez();
+                // La localización nunca queda vacía: si se escribió algo que no
+                // es del plan, el hint lo marca en rojo y al enviar se rechaza.
+                if (campo === 'ubicacion') {
+                    if (!String(entrada.value || '').trim() && String(oculto.value || '').trim()) {
+                        // quedó el valor pero no el texto: se recompone
+                        const nom = nombreDePlan(estado.plan, oculto.value) || '';
+                        entrada.value = oculto.value + (nom ? ' — ' + nom : '');
+                    }
+                    pintarEtiquetaLocalizacion();
+                }
+            }, 120);
         });
         caja.querySelector('.combo-flecha').addEventListener('click', function () {
             if (estado.abierto) { cerrar(); return; }
@@ -1698,7 +1726,6 @@ document.addEventListener('DOMContentLoaded', function () {
             return estado;
         };
         estado.limpiar = function () {
-            if (campo === 'ubicacion' && LOCALIZACION_FIJA) { fijarLocalizacion(); return; }
             entrada.value = '';
             entrada.title = '';
             oculto.value = '';
@@ -1715,13 +1742,13 @@ document.addEventListener('DOMContentLoaded', function () {
         $('observacionesPedido').value = '';
         $('codigoObra').value = '';
         ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion'].forEach(function (campo) {
-            if (campo === 'ubicacion' && LOCALIZACION_FIJA) return;   // la localización no se limpia
             if (valoresFijos[campo]) return;                          // lo impone el tipo de pedido
             if (combos[campo]) combos[campo].limpiar();
             if ($(campo)) $(campo).value = '';
             if ($(campo + 'Valor')) $(campo + 'Valor').value = '';
         });
         if (valoresFijos.obra) $('codigoObra').value = valoresFijos.obra;
+        // queda vacía y fijarLocalizacion() le vuelve a poner el 1551
         fijarLocalizacion();
         evaluarObra();
         actualizarImputacion();
@@ -1772,17 +1799,20 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Aunque alguien habilite el campo desde las herramientas del navegador,
-     * lo que se envía —y lo que se ve— sigue siendo 1551: el valor se recompone
-     * al tipear y al salir del campo.
+     * Ya NO se revierte lo que se escribe: la localización se puede cambiar a
+     * propósito. Lo único que se vigila es que no quede vacía, porque forma
+     * parte de la imputación (1-E-Cuenta-CC-Localización-Uso-Código).
      */
     function blindarLocalizacion() {
-        if (!LOCALIZACION_FIJA) return;
         const campo = $('ubicacion');
-        if (!campo || campo.dataset.blindada === LOCALIZACION_FIJA) return;
-        campo.dataset.blindada = LOCALIZACION_FIJA;
-        ['input', 'change', 'blur'].forEach(function (evento) {
-            campo.addEventListener(evento, function () { fijarLocalizacion(); });
+        if (!campo || campo.dataset.vigilada === '1') return;
+        campo.dataset.vigilada = '1';
+        // Al salir del campo sin valor válido se vuelve al 1551 por defecto.
+        campo.addEventListener('blur', function () {
+            if (!valorCombo('ubicacion') && LOCALIZACION_FIJA) {
+                if ($('ubicacionValor')) $('ubicacionValor').value = LOCALIZACION_FIJA;
+                fijarLocalizacion();
+            }
         });
     }
 
@@ -1916,34 +1946,64 @@ document.addEventListener('DOMContentLoaded', function () {
         actualizarImputacion();
     }
 
+    /**
+     * Deja la Localización en su valor por defecto (1551) y EDITABLE: el campo
+     * se puede cambiar como cualquier otro. Sólo se completa si está vacío, así
+     * limpiar el formulario no borra la localización que eligió el usuario.
+     * Se vuelve a llamar al cambiar el tipo de pedido y al terminar de cargar
+     * un pedido (limpiarFormulario).
+     */
     function fijarLocalizacion() {
-        if (!LOCALIZACION_FIJA) return;
-        const nombre = nombreDePlan(UBICACIONES, LOCALIZACION_FIJA) || '';
         const campo = $('ubicacion');
         const oculto = $('ubicacionValor');
-        if (oculto) oculto.value = LOCALIZACION_FIJA;
-        if (campo) {
-            campo.value = LOCALIZACION_FIJA + (nombre ? ' — ' + nombre : '');
-            campo.title = campo.value;
-            campo.readOnly = true;                 // no se puede escribir
-            campo.setAttribute('aria-readonly', 'true');
-            campo.dataset.fija = LOCALIZACION_FIJA;
-        }
         const caja = $('comboUbicacion');
-        if (caja) {
-            caja.classList.add('existente', 'combo-fijo');
-            // la flecha y la lista no tienen sentido con un único valor
-            const flecha = caja.querySelector('.combo-flecha');
-            if (flecha) { flecha.disabled = true; flecha.setAttribute('aria-hidden', 'true'); flecha.style.display = 'none'; }
-        }
         const hint = $('ubicacionHint');
+
+        // Campo editable: sin candado, sin readonly y con la flecha a la vista
+        // (si no se limpia, el CSS .combo-fijo lo dejaría gris y sin flecha).
+        if (campo) {
+            campo.readOnly = false;
+            campo.removeAttribute('readonly');
+            campo.removeAttribute('aria-readonly');
+            delete campo.dataset.fija;
+            delete campo.dataset.blindada;
+        }
+        if (caja) {
+            caja.classList.remove('combo-fijo');
+            const flecha = caja.querySelector('.combo-flecha');
+            if (flecha) { flecha.disabled = false; flecha.removeAttribute('aria-hidden'); flecha.style.display = ''; }
+        }
+
+        // Sólo se completa si el campo NO tiene texto: una elección del usuario
+        // (aunque ya haya quedado en el input oculto) no se toca nunca.
+        const texto = String((campo && campo.value) || '').trim();
+        if (!texto && LOCALIZACION_FIJA) {
+            // sólo se completa si está vacía: nunca pisa una elección del usuario
+            if (oculto) oculto.value = LOCALIZACION_FIJA;
+            const nombre = nombreDePlan(UBICACIONES, LOCALIZACION_FIJA) || '';
+            if (campo) {
+                campo.value = LOCALIZACION_FIJA + (nombre ? ' — ' + nombre : '');
+                campo.title = campo.value;
+            }
+            if (caja) caja.classList.add('existente');
+            if (oculto) oculto.value = LOCALIZACION_FIJA;
+        }
+
         if (hint) {
             hint.className = 'obra-hint ok';
-            hint.innerHTML = '<i class="fas fa-lock"></i> Fija en ' + escaparHTML(LOCALIZACION_FIJA) +
-                             (nombre ? ' · ' + escaparHTML(nombre) : '') +
-                             '. Forma parte de la imputación y no se puede cambiar.';
+            hint.innerHTML = '<i class="fas fa-location-dot"></i> Viene en ' + escaparHTML(LOCALIZACION_FIJA) +
+                             (LOCALIZACION_OBLIGATORIA ? '. Es obligatoria: si el pedido es de otra ' +
+                              'localización, cambiala desde la lista o escribiendo el código.' : '.');
         }
-        pintarEtiquetaElegida('ubicacionEtiqueta', 'Localización', LOCALIZACION_FIJA, function () { return nombre; });
+        pintarEtiquetaLocalizacion();
+    }
+
+    /** Etiqueta de abajo: muestra el nombre de la localización que quedó elegida. */
+    function pintarEtiquetaLocalizacion() {
+        const codigo = valorCombo('ubicacion');
+        pintarEtiquetaElegida('ubicacionEtiqueta', 'Localización', codigo, function (c) {
+            return nombreDePlan(UBICACIONES, c);
+        });
     }
 
     function etiquetaCuenta(codigo) {
@@ -1966,8 +2026,16 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function valorCombo(campo) {
-        if (campo === 'ubicacion' && LOCALIZACION_FIJA) return LOCALIZACION_FIJA;
         if (campo === 'obra') return valoresFijos.obra || '';
+        // La localización (y cualquier combo) puede quedar con el código escrito
+        // a mano: se resuelve contra el plan para no depender sólo del input
+        // oculto. Si no es un código del plan, NO se inventa nada.
+        if (campo === 'ubicacion') {
+            const c = combos.ubicacion;
+            if (c && c.valor()) return c.valor();
+            const directo = buscarEnPlan(UBICACIONES, $('ubicacion') ? $('ubicacion').value : '');
+            return directo ? directo.codigo : '';
+        }
         if (valoresFijos[campo]) return valoresFijos[campo];
         const c = combos[campo];
         if (c && c.valor()) return c.valor();
