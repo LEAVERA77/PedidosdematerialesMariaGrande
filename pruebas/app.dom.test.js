@@ -388,28 +388,54 @@ setTimeout(() => {
                                                 // El legajo de prueba (11188) no es administrador, así que
                                                 // se prueba el filtro por la función de "Mis pedidos", que
                                                 // usa el mismo coincidePedido() y textoBuscablePedido().
+                                                // OJO: antes esta prueba buscaba "vera" (que NO está en sus
+                                                // pedidos) y se conformaba con 0 resultados; así nunca
+                                                // detectó que la lista se perdía al filtrar. Ahora se busca
+                                                // algo que SÍ está y se verifica que la lista vuelva entera.
                                                 $('misPedidosModal').style.display = 'none';
-                                                $('misPedidosBuscar').value = 'vera';
-                                                $('misPedidosBuscar').dispatchEvent(new window.Event('input', { bubbles: true }));
-                                                setTimeout(function () {
-                                                    const vacio = $('misPedidosBody').textContent;
-                                                    ok(/Ningún pedido coincide/i.test(vacio),
-                                                       'buscar "vera" en los pedidos de CIARROCA no muestra sus pedidos: "' +
-                                                       vacio.trim().slice(0, 50) + '"');
-                                                    ok(!/no existe|error|undefined/i.test(vacio),
-                                                       'el mensaje de vacío es claro, sin errores');
-
-                                                    $('misPedidosBuscar').value = '';
+                                                const escribirBuscar = function (valor) {
+                                                    $('misPedidosBuscar').value = valor;
                                                     $('misPedidosBuscar').dispatchEvent(new window.Event('input', { bubbles: true }));
-                                                    setTimeout(function () {
-                                                        const tarjetasOtraVez = $('misPedidosBody').querySelectorAll('.pedido-card');
-                                                        ok(tarjetasOtraVez.length === 2,
-                                                           'al borrar la búsqueda vuelven los dos pedidos (' + tarjetasOtraVez.length + ')');
+                                                };
+                                                escribirBuscar('aceite');
+                                                setTimeout(function () {
+                                                    const conAceite = $('misPedidosBody').querySelectorAll('.pedido-card');
+                                                    ok(conAceite.length === 2,
+                                                       'buscar "aceite" (material de los dos pedidos) los sigue mostrando (' +
+                                                       conAceite.length + ')');
 
-                                                        console.log('\n──────────────────────────────────────────');
-                                                        console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
-                                                        if (falladas) process.exit(1);
-                                                        console.log('✅ Todo OK');
+                                                    escribirBuscar('zzzz');
+                                                    setTimeout(function () {
+                                                        const vacio = $('misPedidosBody').textContent;
+                                                        ok(/Ningún pedido coincide/i.test(vacio),
+                                                           'una búsqueda sin resultados avisa: "' +
+                                                           vacio.trim().slice(0, 50) + '"');
+                                                        ok(/«zzzz»/.test(vacio),
+                                                           'el aviso dice qué se buscó');
+                                                        ok(!/no existe|error|undefined/i.test(vacio),
+                                                           'el mensaje de vacío es claro, sin errores');
+
+                                                        escribirBuscar('');
+                                                        setTimeout(function () {
+                                                            const tarjetasOtraVez = $('misPedidosBody').querySelectorAll('.pedido-card');
+                                                            ok(tarjetasOtraVez.length === 2,
+                                                               'al borrar la búsqueda vuelven los dos pedidos (' + tarjetasOtraVez.length + ')');
+
+                                                            // La cruz del campo también tiene que restaurar la lista.
+                                                            escribirBuscar('aceite');
+                                                            $('misPedidosLimpiarBtn').click();
+                                                            setTimeout(function () {
+                                                                ok($('misPedidosBody').querySelectorAll('.pedido-card').length === 2,
+                                                                   'la cruz de limpiar restaura la lista completa');
+                                                                ok($('misPedidosBuscar').value === '',
+                                                                   'la cruz deja el campo vacío');
+
+                                                                console.log('\n──────────────────────────────────────────');
+                                                                console.log('Pruebas DOM: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
+                                                                if (falladas) process.exit(1);
+                                                                console.log('✅ Todo OK');
+                                                            }, 300);
+                                                        }, 300);
                                                     }, 300);
                                                 }, 300);
 

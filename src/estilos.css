@@ -400,6 +400,20 @@
         .modal-header button:hover { color: var(--danger-color); }
         .modal-search { padding: 0.9rem 1.5rem; background: var(--bg-color); border-bottom: 1px solid var(--border-color); display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
         .modal-search input, .modal-search select { flex: 1 1 220px; min-width: 0; }
+        /* Campo de búsqueda con la cruz para limpiar adentro del input:
+           el botón sólo aparece cuando hay texto escrito. */
+        .campo-buscar { position: relative; flex: 1 1 220px; min-width: 0; display: flex; }
+        .campo-buscar input { flex: 1 1 auto; min-width: 0; padding-right: 2.1rem !important; }
+        .limpiar-buscar {
+            position: absolute; right: 0.35rem; top: 50%; transform: translateY(-50%);
+            width: 1.5rem; height: 1.5rem; padding: 0; border: none; border-radius: 50%;
+            background: var(--border-color); color: var(--text-muted);
+            font-size: 0.7rem; line-height: 1; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            transition: background 0.15s, color 0.15s;
+        }
+        .limpiar-buscar:hover { background: var(--danger-color); color: #fff; }
+        .limpiar-buscar[hidden] { display: none; }
         .modal-body { padding: 1.25rem 1.5rem; overflow-y: auto; flex: 1; }
         .modal-footer { padding: 1rem 1.5rem; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 0.75rem; background: var(--bg-color); border-radius: 0 0 var(--radius-lg) var(--radius-lg); flex-wrap: wrap; }
 

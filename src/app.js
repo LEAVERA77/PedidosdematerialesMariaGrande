@@ -2551,10 +2551,35 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // ---- Mis pedidos ----
     let misPedidosFiltro = '';
+    // Última lista COMPLETA leída del registro (ya recortada por permisos).
+    // renderMisPedidos() sólo filtra sobre esto; así buscar y borrar la
+    // búsqueda nunca pierde pedidos.
+    let misPedidosLista = [];
+
+    /** true si la sesión puede ver los pedidos de todos (despacho o consulta). */
+    function pedidosVisiblesParaTodos() {
+        return !!sesion && puedeVerTodos(sesion.legajo);
+    }
+
+    /** Vacía el buscador de "Mis pedidos" y vuelve a mostrar la lista completa. */
+    function limpiarBusquedaMisPedidos() {
+        misPedidosFiltro = '';
+        const campo = $('misPedidosBuscar');
+        if (campo) campo.value = '';
+        const limpiar = $('misPedidosLimpiarBtn');
+        if (limpiar) limpiar.hidden = true;
+        renderMisPedidos(misPedidosLista, pedidosVisiblesParaTodos());
+        if (campo) campo.focus();
+    }
 
     async function mostrarMisPedidos() {
         if (!sesion) { abrirLogin('Identifícate para ver tus pedidos.'); return; }
         $('misPedidosModal').style.display = 'flex';
+        // Se abre siempre con la lista completa: el filtro de la vez anterior
+        // no tiene que quedar pegado (era parte del problema del buscador).
+        misPedidosFiltro = '';
+        if ($('misPedidosBuscar')) $('misPedidosBuscar').value = '';
+        if ($('misPedidosLimpiarBtn')) $('misPedidosLimpiarBtn').hidden = true;
         $('misPedidosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo el registro de pedidos...</p>';
         try {
             const pedidos = await obtenerPedidos(true);
@@ -2562,6 +2587,7 @@ document.addEventListener('DOMContentLoaded', function () {
             // los pedidos de todos los usuarios; el resto ve sólo los propios.
             const todos = puedeVerTodos(sesion.legajo);
             const lista = todos ? pedidos : pedidos.filter(function (p) { return p.legajo === sesion.legajo; });
+            misPedidosLista = lista;
             renderMisPedidos(lista, todos);
             $('misPedidosUpdatedAt').textContent = 'Datos al ' + new Date().toLocaleTimeString('es-AR');
         } catch (e) {
@@ -2570,19 +2596,31 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function renderMisPedidos(lista, todos) {
+        lista = Array.isArray(lista) ? lista : [];
         const q = String(misPedidosFiltro || '').trim();
         const filtrados = !q ? lista : lista.filter(function (p) {
             return coincidePedido(textoBuscablePedido(p), q);
         });
         // Con el permiso de consulta se ve el nombre de quien pidió cada uno.
-        const comoConsulta = todos && puedeVerTodos(sesion.legajo);
-        const ajeno = function (p) { return comoConsulta && p.legajo !== sesion.legajo; };
+        const miLegajo = sesion ? sesion.legajo : '';
+        const comoConsulta = !!todos && !!sesion && puedeVerTodos(sesion.legajo);
+        const ajeno = function (p) { return comoConsulta && p.legajo !== miLegajo; };
         if (!filtrados.length) {
-            $('misPedidosBody').innerHTML = '<p class="tabla-vacia">' +
-                (lista.length ? 'Ningún pedido coincide con la búsqueda.'
-                    : (comoConsulta ? 'Todavía no hay pedidos en el registro.'
-                                    : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>')) +
-            '</p>';
+            // Sin resultados por la búsqueda: se dice QUÉ se buscó y se ofrece
+            // limpiarlo, así no queda la sensación de que se perdieron pedidos.
+            const sinResultado = lista.length
+                ? 'Ningún pedido coincide con «' + escaparHTML(q) + '».' +
+                  '<br><small>Se buscó en el número de pedido, el legajo, el empleado, el código de obra, ' +
+                  'la imputación y los materiales. Probá con menos palabras.</small>' +
+                  '<br><br><button type="button" class="btn btn-secondary btn-sm" id="misPedidosLimpiar">' +
+                  '<i class="fas fa-eraser"></i> Limpiar búsqueda</button>'
+                : (comoConsulta ? 'Todavía no hay pedidos en el registro.'
+                                : 'Todavía no hiciste pedidos.<br><small>Cuando envíes el primero va a aparecer acá en 1-2 minutos.</small>');
+            $('misPedidosBody').innerHTML = '<p class="tabla-vacia">' + sinResultado + '</p>';
+            const limpiar = $('misPedidosBody').querySelector('#misPedidosLimpiar');
+            if (limpiar) {
+                limpiar.addEventListener('click', limpiarBusquedaMisPedidos);
+            }
             return;
         }
         $('misPedidosBody').innerHTML = filtrados.map(function (p) {
@@ -3531,12 +3569,24 @@ document.addEventListener('DOMContentLoaded', function () {
     $('closeMisPedidosBtn').addEventListener('click', function () { $('misPedidosModal').style.display = 'none'; });
     $('closeMisPedidosBtn2').addEventListener('click', function () { $('misPedidosModal').style.display = 'none'; });
     $('refreshMisPedidosBtn').addEventListener('click', mostrarMisPedidos);
+    // Buscar es SÓLO volver a dibujar con el filtro: nunca hay que recalcular
+    // ni recortar la lista acá. Antes se filtraba por sesion.legajo y se
+    // perdían los pedidos de los demás: al administrador que veía los 6
+    // pedidos, escribir una letra lo dejaba en 0, y al borrar la búsqueda la
+    // lista ya no volvía. La lista que corresponde la fija mostrarMisPedidos().
     $('misPedidosBuscar').addEventListener('input', function (e) {
         misPedidosFiltro = e.target.value;
-        if (!sesion) return;
-        const mios = pedidosAgrupados.filter(function (p) { return p.legajo === sesion.legajo; });
-        renderMisPedidos(mios);
+        const limpiar = $('misPedidosLimpiarBtn');
+        if (limpiar) limpiar.hidden = !misPedidosFiltro;
+        renderMisPedidos(misPedidosLista, pedidosVisiblesParaTodos());
     });
+    // Escape con foco en el campo: borra la búsqueda sin cerrar la ventana.
+    $('misPedidosBuscar').addEventListener('keydown', function (e) {
+        if (e.key !== 'Escape' || !$('misPedidosBuscar').value) return;
+        e.stopPropagation();
+        limpiarBusquedaMisPedidos();
+    });
+    $('misPedidosLimpiarBtn').addEventListener('click', limpiarBusquedaMisPedidos);
 
     // Despacho (encargado de suministro + administradores)
     $('verDespachoBtn').addEventListener('click', mostrarDespacho);

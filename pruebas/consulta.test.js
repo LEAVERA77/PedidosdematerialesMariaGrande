@@ -46,7 +46,8 @@ ok(/const entregado = p\.estado === 'ENTREGADO' \|\|/.test(APP), 'el remito solo
 console.log('\n\u2022 "Mis pedidos" también muestra todo');
 ok(/const todos = puedeVerTodos\(sesion\.legajo\);/.test(APP), 'usa puedeVerTodos');
 ok(/const lista = todos \? pedidos : pedidos\.filter/.test(APP), 'con permiso, no filtra por legajo');
-ok(/const ajeno = function \(p\) \{ return comoConsulta && p\.legajo !== sesion\.legajo; \}/.test(APP),
+ok(/const miLegajo = sesion \? sesion\.legajo : ''/.test(APP) &&
+   /const ajeno = function \(p\) \{ return comoConsulta && p\.legajo !== miLegajo; \}/.test(APP),
    'distingue los pedidos de otros');
 ok(/if \(ajeno\(p\)\) \{\s*opciones\.acciones = 'consulta';/.test(APP),
    'y los ajenos no se pueden borrar');
