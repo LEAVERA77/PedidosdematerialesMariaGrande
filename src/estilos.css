@@ -1053,3 +1053,66 @@
             .container { padding: 0.8rem; }
             .imputacion-valor { font-size: 0.78rem; }
         }
+
+        /* ------------------------------------------------------------------
+           AVISO DE VERSIÓN NUEVA
+           Franja arriba de todo, sólo cuando app.js detecta que el sitio
+           cambió (GitHub Pages deja el HTML en caché hasta 10 minutos).
+           Para ocultarla se usa [hidden]: sin !important, por eso va con
+           la clase y el atributo juntos.
+           ------------------------------------------------------------------ */
+        .aviso-version {
+            position: sticky;
+            top: 0;
+            z-index: 2000;
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.7rem 1rem;
+            background: var(--accent-suave);
+            border-bottom: 1px solid var(--acento-borde);
+            color: var(--text-main);
+            font-size: 0.92rem;
+            line-height: 1.35;
+            box-shadow: 0 2px 10px rgba(20, 69, 61, 0.12);
+        }
+        .aviso-version[hidden] { display: none !important; }
+        .aviso-version > i { color: var(--accent-color); font-size: 1.05rem; flex: 0 0 auto; }
+        .aviso-version-texto { flex: 1 1 auto; min-width: 0; }
+        .aviso-version-texto strong { color: var(--accent-color); }
+        .aviso-version-boton {
+            flex: 0 0 auto;
+            background: var(--accent-color);
+            color: #fff;
+            border: 1px solid var(--accent-color);
+            padding: 0.45rem 0.9rem;
+            border-radius: 8px;
+            font-weight: 600;
+            font-size: 0.88rem;
+            cursor: pointer;
+        }
+        .aviso-version-boton:hover { background: #a05515; border-color: #a05515; }
+        .aviso-version-boton[hidden], .aviso-version-cerrar[hidden] { display: none !important; }
+        .aviso-version-cerrar {
+            flex: 0 0 auto;
+            background: transparent;
+            border: none;
+            color: var(--text-muted);
+            font-size: 1.5rem;
+            line-height: 1;
+            padding: 0 0.2rem;
+            cursor: pointer;
+        }
+        .aviso-version-cerrar:hover { color: var(--text-main); }
+
+        @media screen and (max-width: 560px) {
+            .aviso-version {
+                flex-wrap: wrap;
+                gap: 0.5rem;
+                padding: 0.55rem 0.15rem 0.65rem 0.75rem;
+                align-items: flex-start;
+            }
+            .aviso-version-texto { flex: 1 1 0; min-width: 0; font-size: 0.88rem; }
+            .aviso-version-cerrar { flex: 0 0 auto; align-self: flex-start; margin-left: 0; }
+            .aviso-version-boton { flex: 1 1 100%; order: 3; padding: 0.6rem 0.9rem; }
+        }

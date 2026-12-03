@@ -54,7 +54,18 @@ document.addEventListener('DOMContentLoaded', function () {
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
         CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
-        CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1'
+        CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1',
+
+        // Cada cuánto se pregunta si hay una versión nueva del sitio.
+        MS_REVISION_VERSION: 120000,
+
+        // Marca (por pestaña, en sessionStorage) de que esta copia vieja ya se
+        // recargó una vez para buscar la versión nueva. Evita el bucle.
+        CLAVE_RESCATE_VERSION: 'pedidos_mg_rescate_version_v1',
+
+        // Si la página no se cargó como /index.html (otro nombre de archivo o
+        // abierta desde el disco), no hay contra qué comparar: no se revisa.
+        REVISAR_VERSION: /\/(index\.html)?$/.test(location.pathname)
     };
 
     // =========================================================================
@@ -3819,6 +3830,216 @@ document.addEventListener('DOMContentLoaded', function () {
     // =========================================================================
     // ARRANQUE
     // =========================================================================
+    // 20. VERSIÓN DE LA PÁGINA: actualizarse solo cuando el sitio cambió
+    // -------------------------------------------------------------------------
+    // GitHub Pages sirve el index.html con "cache-control: max-age=600": el
+    // navegador puede quedarse hasta diez minutos con la copia vieja, y mucho
+    // más si la página quedó abierta en una pestaña.
+    //
+    // Acá se guarda con qué versión se cargó esta pestaña y cada dos minutos
+    // (y al volver a la pestaña, y al enfocar la ventana) se pregunta si el
+    // servidor tiene otra. Si tiene otra, la página SE RECARGA SOLA: lo que el
+    // usuario ve es siempre lo último que se publicó, sin tener que acordarse
+    // de Ctrl+F5.
+    //
+    // Para no bajar los 580 KB cada vez se pide sólo el principio del archivo
+    // (Range), que es donde va el <meta app-version>. El servidor soporta 206.
+    // Una marca en sessionStorage impide que una recarga se repita en bucle.
+    // =========================================================================
+
+    /** Versión de la copia que está en esta pestaña. '' = no se puede comparar. */
+    let versionPropia = '';
+
+    /** Si ya se avisó en esta pestaña, no se repite en cada revisión. */
+    let avisoVersionMostrado = false;
+
+    /** Copias anteriores a este mecanismo (sin la franja): se actualizan igual. */
+    let rescateDeVersionHecho = false;
+
+    /** La recarga automática por versión nueva se hace una sola vez por carga. */
+    let recargaPorVersionHecha = false;
+
+    function esVersionReal(v) {
+        return typeof v === 'string' && v.length > 0 && v !== 'dev';
+    }
+
+    /** Saca la versión del HTML compilado (el <meta app-version> del <head>). */
+    function extraerVersionDeHTML(texto) {
+        if (typeof texto !== 'string') return '';
+        const m = texto.match(/<meta\s+name="app-version"\s+content="([^"]+)"/i);
+        return m ? m[1] : '';
+    }
+
+    /**
+     * Versión que tiene el servidor ahora mismo.
+     * Pide sólo los primeros 8 KB (HTTP Range), que es donde está el meta. Si
+     * el servidor ignorara el rango y mandara el archivo entero, también anda.
+     */
+    async function descargarVersionPublicada() {
+        const url = './index.html?ver=' + Date.now() + '-' + Math.random().toString(16).slice(2);
+        const ctrl = new AbortController();
+        const timer = setTimeout(function () { ctrl.abort(); }, 12000);
+        try {
+            const res = await fetch(url, {
+                cache: 'no-cache',
+                headers: { 'Range': 'bytes=0-8191' },
+                signal: ctrl.signal
+            });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const texto = await res.text();
+            // Si el recorte dejó el meta a mitad, no sirve: se descarta el
+            // último trozo en lugar de inventar una versión.
+            const completo = res.status === 206 ? texto.slice(0, texto.lastIndexOf('>') + 1) : texto;
+            return extraerVersionDeHTML(completo);
+        } finally {
+            clearTimeout(timer);
+        }
+    }
+
+    function mostrarAvisoVersion() {
+        const aviso = $('avisoVersion');
+        if (!aviso) return;
+        aviso.hidden = false;
+        aviso.setAttribute('aria-hidden', 'false');
+    }
+
+    function ocultarAvisoVersion() {
+        const aviso = $('avisoVersion');
+        if (!aviso) return;
+        aviso.hidden = true;
+        aviso.setAttribute('aria-hidden', 'true');
+    }
+
+    async function revisarVersion() {
+        if (!CONFIG.REVISAR_VERSION || avisoVersionMostrado || document.hidden) return;
+
+        let enServidor = '';
+        try {
+            enServidor = await descargarVersionPublicada();
+        } catch (e) {
+            return; // sin red o el servidor no responde: se reintenta más adelante
+        }
+        if (!esVersionReal(enServidor)) return;
+
+        // Si el servidor tiene la misma versión que esta pestaña, no hay nada
+        // que avisar ni que rescatar. (La copia que no sabe su versión también
+        // llega acá: se compara contra la que quedó grabada en el documento.)
+        const propia = esVersionReal(versionPropia) ? versionPropia : versionDelDocumento();
+        if (esVersionReal(propia) && enServidor === propia) return;
+
+        // Hay versión nueva en el servidor: se recarga sola. Las copias
+        // anteriores a este mecanismo (sin cartel) hacen lo mismo, pero con el
+        // tope de una recarga por pestaña que evita cualquier bucle.
+        if (!tieneCartelDeVersion()) {
+            rescatarVersionVieja();
+            return;
+        }
+
+        recargarPorVersionNueva();
+    }
+
+    /**
+     * Recarga automática cuando el servidor tiene una versión más nueva.
+     * Primero se muestra la franja («Actualizando la página…») para que el
+     * usuario entienda qué pasa, y la recarga va en el siguiente turno para
+     * que alcance a pintarse.
+     */
+    function recargarPorVersionNueva() {
+        if (recargaPorVersionHecha) return;
+        if (yaRecargoHacePoco()) return;
+        recargaPorVersionHecha = true;
+        marcarRecarga();
+        pidiendoRecarga();
+        mostrarAvisoVersion();
+        setTimeout(function () {
+            try {
+                location.reload();
+            } catch (e) {
+                avisoVersionMostrado = false; // si no pudo, que quede el cartel
+            }
+        }, 900);
+    }
+
+    /** Deja la franja avisando que la página se está actualizando. */
+    function pidiendoRecarga() {
+        const texto = document.querySelector('#avisoVersion .aviso-version-texto');
+        if (texto) {
+            texto.innerHTML = '<strong>Actualizando la página…</strong> Hay una versión nueva, esperá un momento.';
+        }
+        const boton = $('avisoVersionBoton');
+        if (boton) boton.hidden = true;
+        const cerrar = $('avisoVersionCerrar');
+        if (cerrar) cerrar.hidden = true;
+    }
+
+    /** El cartel existe en esta copia del HTML. */
+    function tieneCartelDeVersion() {
+        return !!$('avisoVersion');
+    }
+
+    /** La versión que quedó grabada en el documento que está en esta pestaña. */
+    function versionDelDocumento() {
+        const meta = document.querySelector('meta[name="app-version"]');
+        return meta ? String(meta.getAttribute('content') || '') : '';
+    }
+
+    /**
+     * La página que está abierta es anterior a este mecanismo: no tiene cartel,
+     * así que no hay a quién avisarle. Se recarga una vez para que el usuario
+     * quede en la versión nueva; si hay un pedido a medio llenar, no se toca.
+     */
+    function rescatarVersionVieja() {
+        if (rescateDeVersionHecho) return;
+        if (yaRecargoHacePoco()) return; // ya se recargó hace poco: no insiste
+        rescateDeVersionHecho = true;
+        marcarRecarga();
+        location.reload();
+    }
+
+    /**
+     * Marca de "ya me recargué por una versión nueva", por pestaña
+     * (sessionStorage; en localStorage valdría para siempre).
+     *
+     * Es la red que impide un bucle si por algún motivo el servidor sigue
+     * sirviendo la versión vieja después de recargar (un caché de más arriba en
+     * el camino, por ejemplo). Después de dos minutos se vuelve a permitir, así
+     * una página abierta todo el día se sigue actualizando.
+     */
+    function yaRecargoHacePoco() {
+        try {
+            const cuando = parseInt(sessionStorage.getItem(CONFIG.CLAVE_RESCATE_VERSION) || '0', 10);
+            if (!cuando) return false;
+            return (Date.now() - cuando) < 120000;
+        } catch (e) { return false; }
+    }
+
+    function marcarRecarga() {
+        try { sessionStorage.setItem(CONFIG.CLAVE_RESCATE_VERSION, String(Date.now())); } catch (e) { /* nada */ }
+    }
+
+    function prepararRevisionDeVersion() {
+        if (!CONFIG.REVISAR_VERSION) return;
+
+        // Con qué versión se cargó esta pestaña. Si el archivo no se compiló
+        // (el build no lo reemplazó), o la página no es /index.html (por
+        // ejemplo abierta desde el disco), no hay contra qué comparar.
+        versionPropia = versionDelDocumento();
+
+        const boton = $('avisoVersionBoton');
+        if (boton) boton.addEventListener('click', function () { location.reload(); });
+
+        const cerrar = $('avisoVersionCerrar');
+        if (cerrar) cerrar.addEventListener('click', ocultarAvisoVersion);
+
+        revisarVersion();
+        setInterval(revisarVersion, CONFIG.MS_REVISION_VERSION);
+        document.addEventListener('visibilitychange', function () {
+            if (!document.hidden) revisarVersion();
+        });
+        window.addEventListener('focus', revisarVersion);
+    }
+
+    // =========================================================================
     $('fecha').value = fechaHoyLocal();
     $('loginDeviceId').textContent = DISPOSITIVO.id;
     $('loginDeviceFp').textContent = DISPOSITIVO.huellaCorta;
@@ -3843,6 +4064,10 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // Maestro de materiales: índice instantáneo + actualización en segundo plano.
     inicializarIndice().then(function () { renderEstadoBuscador(); });
+
+    // Aviso de versión nueva: GitHub Pages deja el HTML en caché hasta 10
+    // minutos, así que la página misma controla si el sitio cambió.
+    prepararRevisionDeVersion();
 
     // Legajos y PIN administrados desde la hoja "Empleados" del registro
     cargaEmpleados = cargarEmpleadosDesdeRegistro();
