@@ -96,6 +96,28 @@ document.addEventListener('DOMContentLoaded', function () {
      * La localización NO depende del tipo: en los cuatro viene 1551
      * (LOCALIZACION_FIJA), y se puede cambiar si el pedido es de otra.
      */
+    /**
+     * OBRAS AUTOMÁTICAS POR TIPO
+     * ----------------------------------------------------------------------
+     * Cruces de calle y Conexiones Nuevas no eligen el código de obra: lo
+     * arma el sistema con el AÑO CORRIENTE en los dos primeros dígitos.
+     *
+     *   Cruces de calle    →  XXP01M01   (2026 → 26P01M01)
+     *   Conexiones Nuevas  →  XXP02M01   (2026 → 26P02M01)
+     *
+     * Si el año cambia, el código cambia solo: no hay que tocar código.
+     */
+    const OBRA_ANIO = {
+        cruces: 'P01M01',
+        conexiones: 'P02M01'
+    };
+
+    /** Código de obra de un tipo que usa el año corriente (armarObraDelAnio). */
+    function armarObraDelAnio(sufijo, anio) {
+        const aa = String((anio === undefined ? new Date().getFullYear() : anio)).slice(-2).padStart(2, '0');
+        return aa + sufijo;
+    }
+
     const TIPOS_PEDIDO = {
         mantenimiento: {
             nombre: 'Mantenimiento',
@@ -109,12 +131,12 @@ document.addEventListener('DOMContentLoaded', function () {
         },
         cruces: {
             nombre: 'Cruces de calle',
-            detalle: 'Cruces de calle: cuenta 1555111 · C. costo 0642 · localización 1551 · uso 3401 · obra a elección',
+            detalle: 'Cruces de calle: cuenta 1555111 · C. costo 0642 · localización 1551 · uso 3401 · obra ' + armarObraDelAnio(OBRA_ANIO.cruces),
             cuenta: '1555111', centroCosto: '0642', uso: '3401', obra: null
         },
         conexiones: {
             nombre: 'Conexiones Nuevas',
-            detalle: 'Conexiones Nuevas: cuenta 1555111 · C. costo 0643 · localización 1551 · uso 5000 · obra a elección',
+            detalle: 'Conexiones Nuevas: cuenta 1555111 · C. costo 0643 · localización 1551 · uso 5000 · obra ' + armarObraDelAnio(OBRA_ANIO.conexiones),
             cuenta: '1555111', centroCosto: '0643', uso: '5000', obra: null
         }
     };
@@ -1951,6 +1973,20 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    /**
+     * Reescribe en las tarjetas el código de obra que depende del año
+     * (Cruces 26P01M01 · Conexiones 26P02M01). El HTML trae un valor de
+     * referencia; acá se calcula con el año real.
+     */
+    function actualizarDetalleObraAnio() {
+        document.querySelectorAll('[data-obra-anio]').forEach(function (nodo) {
+            const sufijo = OBRA_ANIO[nodo.dataset.obraAnio];
+            if (!sufijo) return;
+            const codigo = armarObraDelAnio(sufijo);
+            nodo.textContent = nodo.textContent.replace(/Obra\s+\S+$/, 'Obra ' + codigo);
+        });
+    }
+
     /** Clave del tipo elegido en los radio buttons. */
     function tipoPedidoActual() {
         const marcado = document.querySelector('input[name="tipoPedido"]:checked');
@@ -1973,13 +2009,27 @@ document.addEventListener('DOMContentLoaded', function () {
             else liberarCombo(campo);
         });
 
-        valoresFijos.obra = tipo.obra || '';
-        if (tipo.obra) fijarObra(tipo.obra, tipo.nombre + ': obra ' + tipo.obra);
-        else liberarObra();
+        // Cruces de calle y Conexiones Nuevas: la obra la arma el sistema con
+        // el año corriente (26P01M01 / 26P02M01). Los demás tipos usan la
+        // obra fija del tipo o dejan el campo libre.
+        const sufijoObra = OBRA_ANIO[tipoPedidoActual()];
+        if (sufijoObra) {
+            const obraDelAnio = armarObraDelAnio(sufijoObra);
+            valoresFijos.obra = obraDelAnio;
+            fijarObra(obraDelAnio, tipo.nombre + ': obra del año corriente · ' + obraDelAnio);
+        } else {
+            valoresFijos.obra = tipo.obra || '';
+            if (tipo.obra) fijarObra(tipo.obra, tipo.nombre + ': obra ' + tipo.obra);
+            else liberarObra();
+        }
 
         // la leyenda del tipo elegido
         const leyenda = $('tipoPedidoDetalle');
         if (leyenda) leyenda.textContent = tipo.detalle;
+
+        // Las tarjetas de Cruces y Conexiones muestran el código de obra, que
+        // depende del año corriente: se reescribe para que no quede el del HTML.
+        actualizarDetalleObraAnio();
 
         // Cada vez que se elige un tipo de pedido (los cuatro: Mantenimiento,
         // Obras, Cruces de calle y Conexiones Nuevas) la localización vuelve a
