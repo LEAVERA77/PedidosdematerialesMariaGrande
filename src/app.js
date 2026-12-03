@@ -2105,7 +2105,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
             '</div>' +
             bloqueObservaciones(datos.observaciones) +
-            '<table class="receipt-table"><thead><tr><th>Material / Matrícula</th><th style="text-align:center;">Cant.</th><th>UM</th></tr></thead>' +
+            '<table class="receipt-table cols-recibo-3"><colgroup>' +
+                '<col class="r3-material"><col class="r3-cant"><col class="r3-um"></colgroup>' +
+                '<thead><tr><th>Material / Matrícula</th><th class="c-num">Cant.</th><th class="c-um">UM</th></tr></thead>' +
             '<tbody>' + filas + '</tbody></table>' +
             '<div class="receipt-footer">' +
                 '<p>Estado: <strong>PENDIENTE DE ENTREGA</strong></p>' +
@@ -3109,8 +3111,8 @@ document.addEventListener('DOMContentLoaded', function () {
             (String(p.observacionesDespacho || '').trim()
                 ? bloqueObservaciones(p.observacionesDespacho, 'Observaciones del despacho')
                 : '') +
-            '<table class="receipt-table"><colgroup><col class="c-mat"><col class="c-desc"><col class="c-um">' +
-                '<col class="c-num"><col class="c-num"><col class="c-num"><col class="c-causa"></colgroup>' +
+            '<table class="receipt-table cols-remito-7"><colgroup><col class="c-mat"><col class="c-desc"><col class="c-um">' +
+                '<col class="c-n1"><col class="c-n2"><col class="c-n3"><col class="c-causa"></colgroup>' +
                 '<thead><tr><th>Matrícula</th><th>Material</th><th>UM</th>' +
                 '<th class="c-num" title="Cantidad pedida">Ped.</th>' +
                 '<th class="c-num" title="Cantidad entregada">Entr.</th>' +

@@ -540,11 +540,23 @@
         .receipt p { margin-bottom: 0.45rem; font-size: 0.88rem; display: flex; justify-content: space-between; gap: 0.75rem; }
         .receipt p strong { text-align: right; overflow-wrap: anywhere; }
         .receipt-table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.82rem; table-layout: fixed; }
-        .receipt-table col.c-mat { width: 19%; }
-        .receipt-table col.c-desc { width: 27%; }
-        .receipt-table col.c-um { width: 9%; }
-        .receipt-table col.c-num { width: 9%; }
-        .receipt-table col.c-causa { width: 18%; }
+
+        /* REMITO (7 columnas): matrícula · material · UM · ped · entr · pend · causa */
+        /* Cada columna con su ancho: si se reutiliza una clase en varias
+           columnas, el resto del ancho lo reparte el navegador y la tabla
+           queda despareja. Estos 7 valores suman exactamente 100 %. */
+        .receipt-table.cols-remito-7 col.c-mat   { width: 15%; }
+        .receipt-table.cols-remito-7 col.c-desc  { width: 33%; }
+        .receipt-table.cols-remito-7 col.c-um    { width: 6%;  }
+        .receipt-table.cols-remito-7 col.c-n1    { width: 8%;  }
+        .receipt-table.cols-remito-7 col.c-n2    { width: 8%;  }
+        .receipt-table.cols-remito-7 col.c-n3    { width: 8%;  }
+        .receipt-table.cols-remito-7 col.c-causa { width: 22%; }
+
+        /* COMPROBANTE (3 columnas): material · cantidad · UM */
+        .receipt-table.cols-recibo-3 col.r3-material { width: 63%; }
+        .receipt-table.cols-recibo-3 col.r3-cant     { width: 19%; }
+        .receipt-table.cols-recibo-3 col.r3-um       { width: 18%; }
         .receipt-table th.c-num { text-align: center; white-space: nowrap; font-size: 0.7rem; letter-spacing: 0.02em; }
         .receipt-table td.c-mat { font-family: var(--mono); font-size: 0.72rem; letter-spacing: -0.02em; }
         .receipt-table td, .receipt-table th { overflow-wrap: anywhere; }
@@ -859,6 +871,21 @@
 
             #printArea .receipt-table { font-size: 8pt; }
             #printArea .receipt-table th, #printArea .receipt-table td { padding: 2.5pt 3pt !important; }
+
+            /* El comprobante de pedido tiene 3 columnas (material · cant · UM).
+               Sin colgroup, con table-layout:fixed el navegador reparte un
+               tercio a cada una y "Cant." y "UM" quedan enormes. Estos anchos
+               dejan el material con el espacio que necesita. */
+            #printArea .receipt-table.cols-recibo-3 { table-layout: fixed; }
+            #printArea .receipt-table.cols-recibo-3 col.r3-material { width: 66%; }
+            #printArea .receipt-table.cols-recibo-3 col.r3-cant     { width: 17%; }
+            #printArea .receipt-table.cols-recibo-3 col.r3-um       { width: 17%; }
+            #printArea .receipt-table.cols-recibo-3 th,
+            #printArea .receipt-table.cols-recibo-3 td { vertical-align: top; }
+            #printArea .receipt-table.cols-recibo-3 th.c-num,
+            #printArea .receipt-table.cols-recibo-3 td.cant { text-align: center; white-space: nowrap !important; }
+            #printArea .receipt-table.cols-recibo-3 th.c-um  { text-align: left; white-space: nowrap !important; }
+            #printArea .receipt-table.cols-recibo-3 td:last-child { white-space: nowrap !important; }
             #printArea .receipt-footer { font-size: 7.5pt; margin-top: 10pt; }
             #printArea .pedido-card { border: 0.5pt solid #555 !important; break-inside: avoid; }
 

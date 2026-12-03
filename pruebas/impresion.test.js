@@ -85,6 +85,70 @@ ok(/html\.hoja-remito #printArea \.copia-remito:last-child \{[\s\S]{0,120}break-
 ok(/ORIGINAL Y DUPLICADO/.test(APP), 'la leyenda ORIGINAL Y DUPLICADO está en el remito');
 ok(/zoom: var\(--escala-remito, 0\.99\)/.test(CSS), 'el CSS aplica la escala del 99 %');
 
+console.log('\n\u2022 Anchos de columna: ninguna tabla de impresión se reparte en tercios');
+
+// Con table-layout:fixed y sin <colgroup> el navegador reparte el ancho en
+// partes iguales: en el comprobante "Cant." y "UM" se comían un tercio de la
+// hoja cada una. Cada variante de receipt-table declara su colgroup y sus
+// anchos, y esos anchos tienen que sumar el 100 %.
+// El <colgroup> se comprueba sobre index.html porque app.js lo arma
+// concatenando varios strings.
+
+// --- Comprobante (3 columnas) ---
+ok(/cols-recibo-3"><colgroup>/.test(APP) &&
+   /<col class="r3-material"><col class="r3-cant"><col class="r3-um">/.test(APP),
+   'el comprobante declara las 3 columnas de su colgroup');
+ok((APP.match(/class="receipt-table"/g) || []).length === 0,
+   'no queda ninguna receipt-table sin clase de variante');
+
+// Anchos de pantalla (fuera de @media print)
+const cssPantalla = CSS.slice(0, CSS.indexOf('@media print'));
+const cssImpresion = CSS.slice(CSS.indexOf('@media print'));
+const sumar = (txt, re) => {
+    re.lastIndex = 0;                       // el regex es global: se reusa
+    let m, total = 0, n = 0;
+    while ((m = re.exec(txt)) !== null) { total += Number(m[1]); n++; }
+    re.lastIndex = 0;
+    return { total: Math.round(total * 100) / 100, n: n };
+};
+const rec3 = sumar(cssPantalla, /\.receipt-table\.cols-recibo-3 col\.r3-[a-z]+ +\{ width: ([\d.]+)%/g);
+ok(rec3.n === 3 && Math.abs(rec3.total - 100) < 0.01,
+   'los 3 anchos del comprobante suman 100 % (suma: ' + rec3.total + ' %)');
+ok(/\.receipt-table\.cols-recibo-3 col\.r3-material \{ width: (\d+)%/.test(cssPantalla) &&
+   Number(RegExp.$1) >= 60,
+   'la columna Material se lleva m\u00e1s del 60 % del ancho');
+
+const rec3p = sumar(cssImpresion, /#printArea \.receipt-table\.cols-recibo-3 col\.r3-[a-z]+ +\{ width: ([\d.]+)%/g);
+ok(rec3p.n === 3 && Math.abs(rec3p.total - 100) < 0.01,
+   'en impresi\u00f3n los 3 anchos tambi\u00e9n suman 100 % (suma: ' + rec3p.total + ' %)');
+ok(/col\.r3-cant +\{ width: (\d+)%/.test(cssImpresion) && Number(RegExp.$1) <= 20,
+   'en impresi\u00f3n Cant. ocupa como mucho el 20 % (no un tercio)');
+ok(/col\.r3-um +\{ width: (\d+)%/.test(cssImpresion) && Number(RegExp.$1) <= 20,
+   'en impresi\u00f3n UM ocupa como mucho el 20 % (no un tercio)');
+
+// --- Remito (7 columnas) ---
+ok(/cols-remito-7"><colgroup><col class="c-mat"><col class="c-desc"><col class="c-um">/.test(APP),
+   'el remito declara las 7 columnas de su colgroup');
+// Las 7 columnas se declaran una por una (nada de reutilizar una clase en
+// varias columnas: lo que sobra lo reparte el navegador y la tabla queda
+// despareja). Por eso la suma tiene que dar 100 % exacto.
+const rem7 = sumar(cssPantalla,
+                   /\.receipt-table\.cols-remito-7 col\.c-[a-z0-9]+ +\{ width: ([\d.]+)%/g);
+ok(rem7.n === 7 && Math.abs(rem7.total - 100) < 0.01,
+   'los 7 anchos del remito suman 100 % (suma: ' + rem7.total + ' %)');
+ok(/\.receipt-table\.cols-remito-7 col\.c-n1 +\{ width: 8%/.test(cssPantalla) &&
+   /\.receipt-table\.cols-remito-7 col\.c-n2 +\{ width: 8%/.test(cssPantalla) &&
+   /\.receipt-table\.cols-remito-7 col\.c-n3 +\{ width: 8%/.test(cssPantalla),
+   'Ped. / Entr. / Pend. tienen cada una su propio ancho');
+ok(/\.receipt-table\.cols-remito-7 col\.c-desc +\{ width: (\d+)%/.test(cssPantalla) &&
+   Number(RegExp.$1) >= 28,
+   'en el remito la columna Material se lleva el espacio que necesita');
+
+// --- El listado de pedidos (15 columnas) ---
+const cols15 = sumar(cssImpresion, /#printArea table\.cols-15 th:nth-child\(\d+\) +\{ width: ([\d.]+)%/g);
+ok(cols15.n === 15 && Math.abs(cols15.total - 100) < 0.01,
+   'las 15 columnas del listado suman 100 % (suma: ' + cols15.total + ' %)');
+
 console.log('\n\u2022 El botón del comprobante');
 ok(/Imprimir en A4/.test(HTML), 'el botón dice "Imprimir en A4"');
 ok(/imprimirComprobante\(\)/.test(HTML), 'sigue llamando a imprimirComprobante()');
