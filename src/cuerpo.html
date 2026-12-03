@@ -342,7 +342,10 @@
             </div>
         </div>
         <div class="modal-search">
-            <input type="text" id="misPedidosBuscar" placeholder="Buscar por código de obra, material o número de pedido...">
+            <div class="campo-buscar">
+                <input type="text" id="misPedidosBuscar" placeholder="Buscar por código de obra, material o número de pedido..." autocomplete="off" spellcheck="false">
+                <button type="button" class="limpiar-buscar" id="misPedidosLimpiarBtn" title="Borrar la búsqueda" aria-label="Borrar la búsqueda" hidden><i class="fas fa-times"></i></button>
+            </div>
             <span id="misPedidosUpdatedAt" style="align-self:center; font-size:0.72rem; color:var(--text-muted); white-space:nowrap;"></span>
         </div>
         <div class="modal-body" id="misPedidosBody">
