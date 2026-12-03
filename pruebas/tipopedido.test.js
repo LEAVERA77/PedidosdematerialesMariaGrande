@@ -29,6 +29,13 @@ const bloqueArmar = APP.match(/function armarObraDelAnio\([\s\S]*?\n    \}/)[0];
 vm.runInContext(bloqueArmar.replace('function armarObraDelAnio', 'this.armarObraDelAnio = function'), ctx);
 const armarObraDelAnio = ctx.armarObraDelAnio;
 
+const bloqueNombres = APP.match(/const NOMBRE_OBRA_BASE = \{[\s\S]*?\n    \};/)[0];
+vm.runInContext(bloqueNombres.replace('const NOMBRE_OBRA_BASE', 'this.NOMBRE_OBRA_BASE'), ctx);
+const NOMBRE_OBRA_BASE = ctx.NOMBRE_OBRA_BASE;
+const bloqueNombreFn = APP.match(/function armarNombreObraDelAnio\([\s\S]*?\n    \}/)[0];
+vm.runInContext(bloqueNombreFn.replace('function armarNombreObraDelAnio', 'this.armarNombreObraDelAnio = function'), ctx);
+const armarNombreObraDelAnio = ctx.armarNombreObraDelAnio;
+
 const bloque = APP.match(/const TIPOS_PEDIDO = \{[\s\S]*?\n    \};/);
 vm.runInContext(bloque[0].replace('const TIPOS_PEDIDO', 'this.TIPOS_PEDIDO'), ctx);
 const TIPOS = ctx.TIPOS_PEDIDO;
@@ -81,6 +88,31 @@ ok(armarObraDelAnio(OBRA_ANIO.cruces) === AA + 'P01M01',
    'hoy (' + ANIO_ACTUAL + ') Cruces \u2192 ' + AA + 'P01M01');
 ok(armarObraDelAnio(OBRA_ANIO.conexiones) === AA + 'P02M01',
    'hoy (' + ANIO_ACTUAL + ') Conexiones \u2192 ' + AA + 'P02M01');
+
+console.log('\n\u2022 El nombre que se lee en el desglose de la imputación');
+ok(NOMBRE_OBRA_BASE.cruces === 'Cruces de calle María Grande', 'base de Cruces: ' + NOMBRE_OBRA_BASE.cruces);
+ok(NOMBRE_OBRA_BASE.conexiones === 'Altas de suministro Bajo María Grande',
+   'base de Conexiones: ' + NOMBRE_OBRA_BASE.conexiones);
+ok(armarNombreObraDelAnio('cruces', 2026) === 'Cruces de calle María Grande - 2026',
+   '2026 \u2192 ' + armarNombreObraDelAnio('cruces', 2026));
+ok(armarNombreObraDelAnio('conexiones', 2026) === 'Altas de suministro Bajo María Grande - 2026',
+   '2026 \u2192 ' + armarNombreObraDelAnio('conexiones', 2026));
+ok(armarNombreObraDelAnio('cruces', 2027) === 'Cruces de calle María Grande - 2027',
+   '2027 \u2192 ' + armarNombreObraDelAnio('cruces', 2027));
+ok(armarNombreObraDelAnio('conexiones', 2031) === 'Altas de suministro Bajo María Grande - 2031',
+   '2031 \u2192 ' + armarNombreObraDelAnio('conexiones', 2031));
+ok(armarNombreObraDelAnio('obras', 2026) === '', 'Obras (obra libre) no tiene nombre fijo');
+ok(armarNombreObraDelAnio('mantenimiento', 2026) === '', 'Mantenimiento tampoco');
+ok(/function nombreDeObra/.test(APP), 'hay una función que resuelve el nombre del código en pantalla');
+ok(/\['Obra', obra\.valor, nombreDeObra\(obra\.valor\)\]/.test(APP),
+   'el desglose usa ese nombre en el bloque Obra');
+ok(/if \(valor !== armarObraDelAnio\(sufijo\)\) return '';/.test(APP),
+   'sólo pone nombre si el código es exactamente la obra del año de ese tipo');
+ok(/no hay nombre que mostrar|queda el texto de ayuda/.test(APP),
+   'en Obras queda el texto de ayuda (no inventa un nombre)');
+ok(armarNombreObraDelAnio(OBRA_ANIO.cruces ? 'cruces' : 'cruces') ===
+   'Cruces de calle María Grande - ' + ANIO_ACTUAL,
+   'hoy (' + ANIO_ACTUAL + ') el nombre de Cruces lleva el año corriente');
 
 console.log('\n\u2022 Esa obra queda fija y no editable');
 ok(/const sufijoObra = OBRA_ANIO\[tipoPedidoActual\(\)\]/.test(APP),

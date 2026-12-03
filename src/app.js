@@ -116,17 +116,41 @@ document.addEventListener('DOMContentLoaded', function () {
      *   Cruces de calle    →  XXP01M01   (2026 → 26P01M01)
      *   Conexiones Nuevas  →  XXP02M01   (2026 → 26P02M01)
      *
-     * Si el año cambia, el código cambia solo: no hay que tocar código.
+     * El nombre de cada obra sigue la misma idea: el tipo + «María Grande» +
+     * el año en curso, que es lo que se lee en el desglose de la imputación.
+     *
+     * Si el año cambia, el código y el nombre cambian solos: no hay que tocar
+     * código. El nombre de Obras (obra libre) lo escribe el usuario, así que
+     * ese bloque no puede mostrar ninguno.
      */
     const OBRA_ANIO = {
         cruces: 'P01M01',
         conexiones: 'P02M01'
     };
 
+    /** Nombre de las obras que arma el sistema (se muestra en el desglose). */
+    const NOMBRE_OBRA_BASE = {
+        cruces: 'Cruces de calle María Grande',
+        conexiones: 'Altas de suministro Bajo María Grande'
+    };
+
     /** Código de obra de un tipo que usa el año corriente (armarObraDelAnio). */
     function armarObraDelAnio(sufijo, anio) {
         const aa = String((anio === undefined ? new Date().getFullYear() : anio)).slice(-2).padStart(2, '0');
         return aa + sufijo;
+    }
+
+    /**
+     * Nombre legible de la obra del año (para el desglose de la imputación).
+     *   Cruces      → «Cruces de calle María Grande - 2026»
+     *   Conexiones  → «Altas de suministro Bajo María Grande - 2026»
+     * El año va completo (cuatro dígitos) porque es el nombre, no el código.
+     */
+    function armarNombreObraDelAnio(tipo, anio) {
+        const base = NOMBRE_OBRA_BASE[tipo];
+        if (!base) return '';
+        const anioCompleto = (anio === undefined ? new Date().getFullYear() : anio);
+        return base + ' - ' + anioCompleto;
     }
 
     const TIPOS_PEDIDO = {
@@ -2200,6 +2224,26 @@ document.addEventListener('DOMContentLoaded', function () {
         nodo.style.display = 'block';
     }
 
+    /**
+     * Nombre legible del código de obra que está en pantalla.
+     *
+     * Las obras de Cruces de calle y Conexiones Nuevas las arma el sistema con
+     * el año corriente: ahí va el nombre completo («Cruces de calle María
+     * Grande - 2026»). En Obras la obra la escribe el usuario, así que no hay
+     * nombre que mostrar y queda el texto de ayuda de siempre.
+     */
+    function nombreDeObra(codigo) {
+        const valor = String(codigo || '').trim().toUpperCase();
+        if (!valor) return '';
+        const tipo = tipoPedidoActual();
+        const sufijo = OBRA_ANIO[tipo];
+        if (!sufijo) return '';
+        // Sólo si es exactamente la obra del año de ese tipo: si el usuario
+        // cambió de tipo (o el año cambió), no se le pone un nombre que no es.
+        if (valor !== armarObraDelAnio(sufijo)) return '';
+        return armarNombreObraDelAnio(tipo);
+    }
+
     /** Muestra la imputación en vivo y el estado de cada campo. */
     function actualizarImputacion() {
         const cuenta = valorCombo('cuenta');
@@ -2221,7 +2265,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 ['Centro de costo', centro, nombreDePlan(CENTROS, centro)],
                 ['Localización', ubicacion, nombreDePlan(UBICACIONES, ubicacion)],
                 ['Uso', uso, nombreDeUso(uso)],
-                ['Obra', obra.valor, '']
+                ['Obra', obra.valor, nombreDeObra(obra.valor)]
             ];
             desglose.innerHTML = bloques.map(function (b) {
                 const cargado = !!b[1];
