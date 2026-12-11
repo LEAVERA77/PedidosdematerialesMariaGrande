@@ -3046,7 +3046,14 @@ document.addEventListener('DOMContentLoaded', function () {
             itemsEntrega = (pedido && Array.isArray(pedido.detalle) ? pedido.detalle : [])
                 .filter(function (d) { return Number(d.cantidad) > 0; })
                 .map(function (d) {
-                    return { matricula: d.matricula, cantidad: Number(d.cantidad), causa: '' };
+                    return {
+                        matricula: d.matricula,
+                        descripcion: d.descripcion || '',
+                        um: d.um || '',
+                        pedido: Number(d.cantidad),
+                        cantidad: Number(d.cantidad),
+                        causa: ''
+                    };
                 });
             if (!itemsEntrega.length) {
                 showToast('No se encontró el detalle de materiales del pedido ' + nro + '.', true);
@@ -3303,7 +3310,14 @@ document.addEventListener('DOMContentLoaded', function () {
             const valor = Number(crudo.replace(',', '.'));
             if (valor > d.cantidad) { problemas.push(d.descripcion + ': entrega mayor a lo pedido.'); return; }
             if (valor < d.cantidad && causa.length < 3) { problemas.push(d.descripcion + ': falta la causa de la entrega parcial.'); return; }
-            items.push({ matricula: d.matricula, cantidad: valor, causa: valor < d.cantidad ? causa : '' });
+            items.push({
+                matricula: d.matricula,
+                descripcion: d.descripcion || '',
+                um: d.um || '',
+                pedido: Number(d.cantidad),
+                cantidad: valor,
+                causa: valor < d.cantidad ? causa : ''
+            });
             total += valor;
         });
 
