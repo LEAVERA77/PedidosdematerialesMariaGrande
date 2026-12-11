@@ -3035,23 +3035,51 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!confirm(pregunta)) return;
 
         let observaciones = '';
-        if (!esEntrega) {
+        let itemsEntrega = null;
+        const pedido = esEntrega
+            ? (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (p) {
+                return String(p.nro || '').trim().toUpperCase() === String(nro || '').trim().toUpperCase();
+            }) || null
+            : null;
+        if (esEntrega) {
+            observaciones = 'Todos los materiales fueron entregados';
+            itemsEntrega = (pedido && Array.isArray(pedido.detalle) ? pedido.detalle : [])
+                .filter(function (d) { return Number(d.cantidad) > 0; })
+                .map(function (d) {
+                    return { matricula: d.matricula, cantidad: Number(d.cantidad), causa: '' };
+                });
+            if (!itemsEntrega.length) {
+                showToast('No se encontró el detalle de materiales del pedido ' + nro + '.', true);
+                return;
+            }
+        } else {
             observaciones = prompt('Motivo de la anulación (opcional):') || '';
         }
 
+        const legajoSolicitante = String((pedido && pedido.legajo) || legajoDelPedido(nro) || '').trim();
+        const payload = {
+            accion: esEntrega ? 'pedido_entregar' : 'pedido_anular',
+            nro_pedido: nro,
+            legajo: sesion.legajo,
+            admin_legajo: sesion.legajo,
+            encargado: sesion.nombre || '',
+            // legajo de quien pidió: el mail de entrega/anulación también le llega
+            legajo_pedido: legajoSolicitante,
+            solicitante_legajo: legajoSolicitante,
+            usuario_pedido: pedido
+                ? (pedido.empleado || '') + (legajoSolicitante ? ' · Leg. ' + legajoSolicitante : '')
+                : '',
+            obra: (pedido && pedido.obra) || '',
+            imputacion: (pedido && pedido.imputacion) || '',
+            observaciones: observaciones,
+            fecha: fechaHoraLocal(),
+            dispositivo: datosDispositivo()
+        };
+        if (esEntrega) payload.items = itemsEntrega;
+
         showToast('Enviando ' + (esEntrega ? 'entrega' : 'anulación') + ' de ' + nro + '...');
         try {
-            const resp = await enviarAlBackend({
-                accion: esEntrega ? 'pedido_entregar' : 'pedido_anular',
-                nro_pedido: nro,
-                legajo: sesion.legajo,
-                admin_legajo: sesion.legajo,
-                // legajo de quien pidió: el mail de entrega/anulación también le llega
-                legajo_pedido: legajoDelPedido(nro),
-                observaciones: observaciones,
-                fecha: fechaHoraLocal(),
-                dispositivo: datosDispositivo()
-            });
+            const resp = await enviarAlBackend(payload);
             if (resp.ok === false) throw new Error(resp.motivo || 'el servidor rechazó la operación');
             registroCache = null;
             showToast('✅ Pedido ' + nro + ' → ' + nuevoEstado + '. El registro se actualiza en 1-2 minutos.', false);
