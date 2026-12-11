@@ -4,7 +4,7 @@
     <!-- Versión de esta copia: la escribe scripts/build.py con una huella del
          contenido. Va primero, apenas abre el <head>, para que la página pueda
          consultarla pidiendo sólo los primeros bytes del archivo (HTTP Range). -->
-    <meta name="app-version" content="918eb8e9a446">
+    <meta name="app-version" content="98cf46fcd553">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén ENERSA María Grande">
@@ -8903,12 +8903,22 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         // Despacho y administración: solo con el pedido vivo
-        if (p.estado === 'ANULADO' || p.estado === 'ENTREGADO') {
+        const puedeEditarEntregas = sesion && String(sesion.legajo) === '10246';
+        if (p.estado === 'ANULADO') {
             return '<div class="pedido-acciones">' + remito + '</div>';
+        }
+        if (p.estado === 'ENTREGADO') {
+            const editar = puedeEditarEntregas
+                ? '<button type="button" class="btn btn-primary btn-sm" data-despachar="' + nro + '"><i class="fas fa-pen-to-square"></i> Editar entregas</button>'
+                : '';
+            return '<div class="pedido-acciones">' + editar + remito + '</div>';
         }
         const primero = opts.acciones === 'despacho'
             ? '<button type="button" class="btn btn-success btn-sm" data-despachar="' + nro + '"><i class="fas fa-dolly"></i> Preparar entrega</button>'
-            : '<button type="button" class="btn btn-success btn-sm" data-entregar="' + nro + '"><i class="fas fa-check"></i> Marcar entregado</button>';
+            : (puedeEditarEntregas
+                ? '<button type="button" class="btn btn-primary btn-sm" data-despachar="' + nro + '"><i class="fas fa-dolly"></i> Editar entregas</button>'
+                : '') +
+              '<button type="button" class="btn btn-success btn-sm" data-entregar="' + nro + '"><i class="fas fa-check"></i> Marcar entregado</button>';
         return '<div class="pedido-acciones">' + primero +
             '<button type="button" class="btn btn-danger btn-sm" data-anular="' + nro + '"><i class="fas fa-ban"></i> Anular pedido</button>' +
             remito + '</div>';
@@ -9131,6 +9141,13 @@ document.addEventListener('DOMContentLoaded', function () {
         // que llegaron a entregarse.
         const modo = puedeDespachar(sesion.legajo) ? 'administracion' : 'consulta';
         $('pedidosBody').innerHTML = lista.map(function (p) { return renderPedidoCard(p, { mostrarEmpleado: true, acciones: modo }); }).join('');
+        $('pedidosBody').querySelectorAll('[data-despachar]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                $('pedidosModal').style.display = 'none';
+                $('despachoModal').style.display = 'flex';
+                abrirDespacho(b.dataset.despachar);
+            });
+        });
         $('pedidosBody').querySelectorAll('[data-entregar]').forEach(function (b) {
             b.addEventListener('click', function () { cambiarEstadoPedido(b.dataset.entregar, 'ENTREGADO'); });
         });
