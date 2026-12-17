@@ -52,8 +52,8 @@ function grupo(nombre) { console.log('\n• ' + nombre); }
 
 // ---------------------------------------------------------------------------
 grupo('Maestro embebido');
-igual(filas.length, 2264, 'el maestro embebido tiene 2264 materiales');
-igual(INDICE.length, 2264, 'el índice incluye las 2264 filas (las 2 descripciones repetidas tienen matrículas distintas)');
+igual(filas.length, 2322, 'el maestro embebido tiene 2322 materiales');
+igual(INDICE.length, 2322, 'el índice incluye las 2322 filas del maestro 2026');
 ok(INDICE.every(m => /^[0-9A-Z]{10,11}$/.test(m.matricula)), 'todas las matrículas son alfanuméricas de 10-11 caracteres');
 ok(INDICE.every(m => m.um && m.descripcion), 'todos los materiales tienen UM y descripción');
 

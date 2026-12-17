@@ -823,7 +823,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 22,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 22,
@@ -837,7 +837,7 @@
           "matricula": "03034213845",
           "descripcion": "Soporte a 45° para seccionador a cuchilla de MT",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 3,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 3
@@ -847,7 +847,7 @@
           "matricula": "03303051349",
           "descripcion": "Tilla sin ojal 650mm (MN 513d)",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 4,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 4
@@ -857,7 +857,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 20,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 20
@@ -1275,7 +1275,7 @@
           "matricula": "03292252433",
           "descripcion": "Abrazadera p/SET Biposte 240-330mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -1285,7 +1285,7 @@
           "matricula": "03292254048",
           "descripcion": "Abrazadera p/SET Biposte 400-480mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -1295,7 +1295,7 @@
           "matricula": "03292241228",
           "descripcion": "Perfil UPN p/SET Biposte",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -1536,7 +1536,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 5,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 5,
@@ -1550,7 +1550,7 @@
           "matricula": "03303051349",
           "descripcion": "Tilla sin ojal 650mm (MN 513d)",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -1560,7 +1560,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 4,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 4
@@ -1937,7 +1937,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 3,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 3,
@@ -2435,7 +2435,7 @@
           "matricula": "03292252433",
           "descripcion": "Abrazadera p/SET Biposte 240-330mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -2445,7 +2445,7 @@
           "matricula": "03292254048",
           "descripcion": "Abrazadera p/SET Biposte 400-480mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -2455,7 +2455,7 @@
           "matricula": "03292241228",
           "descripcion": "Perfil UPN p/SET Biposte",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -2720,7 +2720,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 108,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 108
@@ -2730,7 +2730,7 @@
           "matricula": "03034213845",
           "descripcion": "Soporte a 45° para seccionador a cuchilla de MT",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 12,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 12
@@ -2740,7 +2740,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 68,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 68
@@ -2750,7 +2750,7 @@
           "matricula": "03292416070",
           "descripcion": "Chapón protector p/levant. cable sub MT 160x70x2440mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -3816,7 +3816,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 13,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 13,
@@ -3830,7 +3830,7 @@
           "matricula": "03034213845",
           "descripcion": "Soporte a 45° para seccionador a cuchilla de MT",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 18,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 18
@@ -3840,7 +3840,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 33,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 33
@@ -4476,7 +4476,7 @@
           "matricula": "03292204040",
           "descripcion": "Cepo para cables",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -4486,7 +4486,7 @@
           "matricula": "03292253340",
           "descripcion": "Abrazadera p/SET Biposte 330-400mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -4496,7 +4496,7 @@
           "matricula": "03292252433",
           "descripcion": "Abrazadera p/SET Biposte 240-330mm",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -4506,7 +4506,7 @@
           "matricula": "03292241228",
           "descripcion": "Perfil UPN p/SET Biposte",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -4895,7 +4895,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 18,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 18
@@ -4905,7 +4905,7 @@
           "matricula": "03303051349",
           "descripcion": "Tilla sin ojal 650mm (MN 513d)",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
@@ -4915,7 +4915,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 18,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 18
@@ -5397,7 +5397,7 @@
           "matricula": "03034011021",
           "descripcion": "Soporte para cruceta MN 110",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 67,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 67,
@@ -5411,7 +5411,7 @@
           "matricula": "03303051349",
           "descripcion": "Tilla sin ojal 650mm (MN 513d)",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 12,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 12
@@ -5421,7 +5421,7 @@
           "matricula": "03302118710",
           "descripcion": "Grampa MN 187a",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 41,
           "cantidad_entregada_pdf": 41,
           "cantidad_pendiente_pdf": 0
@@ -5973,7 +5973,7 @@
           "matricula": "03292204040",
           "descripcion": "Cepo para cables",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 2
@@ -5983,7 +5983,7 @@
           "matricula": "03034213771",
           "descripcion": "Soporte unipolar para seccionador fusible de MT",
           "um": "Pieza",
-          "en_maestro": false,
+          "en_maestro": true,
           "cantidad_total": 4,
           "cantidad_entregada_pdf": 4,
           "cantidad_pendiente_pdf": 0

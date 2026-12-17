@@ -590,7 +590,7 @@ Subir a la rama `main` (ver `SUBIR_A_GITHUB.md` para PowerShell):
 ```
 index.html                                  App completa (generado; no editar a mano)
 Pedidos_Maria_Grande.xlsx                   Registro: Empleados · Pedidos · Detalle · Bitacora
-Maestro de matrículas ENERSA.xlsx           Maestro de matrículas (fuente del índice)
+Maestro de matrículas ENERSA 2026.xlsx      Maestro de matrículas (fuente del índice)
 Plan_de_Cuentas.xlsx                        Plan oficial de cuentas
 Plan de Centros de Costos.xlsx              Plan oficial de centros de costo
 Plan_de_Usos.xls                            Plan oficial de usos

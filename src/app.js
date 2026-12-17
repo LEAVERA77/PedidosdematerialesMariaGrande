@@ -5,7 +5,7 @@
    (apps-script/Code.gs) que dispara una GitHub Action; la Action escribe el
    registro Pedidos_Maria_Grande.xlsx en este repositorio.
 
-   El buscador de materiales usa el "Maestro de matrículas ENERSA.xlsx" que está
+   El buscador de materiales usa el "Maestro de matrículas ENERSA 2026.xlsx" que está
    en el repositorio: cada material tiene MATRÍCULA + DESCRIPCIÓN + UM PRIMARIA.
    La matrícula se inserta sola al elegir la sugerencia y también se puede
    buscar por número de matrícula.
@@ -24,7 +24,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // Excel del maestro de matrículas: se prueban en orden (se usa el primero
         // que exista en el repositorio). El .xlsx es el formato recomendado; el
         // .xls original también se lee, por si todavía no se convirtió.
-        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA.xlsx', 'Maestro de matrículas ENERSA.xls'],
+        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA 2026.xlsx'],
 
         // Excel donde la GitHub Action escribe los pedidos y los empleados
         REGISTRO_ARCHIVO: 'Pedidos_Maria_Grande.xlsx',
@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', function () {
         CLAVE_BACKEND: 'pedidos_mg_backend_v1',
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
-        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
+        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v2',
         CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1',
         PROYECTOS_INDICE: 'proyectos/indice.json',
         CLAVE_PROYECTOS_RECIENTES: 'pedidos_mg_proyectos_recientes_v1',

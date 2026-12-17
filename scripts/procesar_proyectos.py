@@ -151,7 +151,7 @@ def numero_limpio(n: float) -> int | float:
 
 def cargar_maestro() -> dict[str, tuple[str, str]]:
     """Devuelve {matricula: (descripcion, um)} desde el maestro del repo."""
-    xlsx = RAIZ / "Maestro de matrículas ENERSA.xlsx"
+    xlsx = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
     if not xlsx.exists():
         return {}
     try:

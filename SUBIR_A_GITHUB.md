@@ -16,8 +16,7 @@ Descargá el ZIP del proyecto (o copiá la carpeta completa a tu PC). Dentro tie
 PedidosdematerialesMariaGrande/
 ├── index.html
 ├── Pedidos_Maria_Grande.xlsx
-├── Maestro de matrículas ENERSA.xlsx
-├── Maestro de matrículas ENERSA.xls
+├── Maestro de matrículas ENERSA 2026.xlsx
 ├── README.md
 ├── SUBIR_A_GITHUB.md
 ├── package.json
@@ -89,7 +88,7 @@ contraseña pegá el token.
 
 1. Entrá al repositorio → **Add file → Upload files**.
 2. Arrastrá **el contenido** de la carpeta (no la carpeta en sí): `index.html`,
-   `Pedidos_Maria_Grande.xlsx`, `Maestro de matrículas ENERSA.xlsx`, `README.md`, etc.
+   `Pedidos_Maria_Grande.xlsx`, `Maestro de matrículas ENERSA 2026.xlsx`, `README.md`, etc.
 3. Para las carpetas (`apps-script`, `scripts`, `src`, `pruebas` y `.github/workflows`),
    arrastralas completas: GitHub respeta la ruta de las carpetas.
 4. Commit a la rama `main`.

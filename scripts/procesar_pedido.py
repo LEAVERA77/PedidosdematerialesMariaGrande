@@ -33,8 +33,8 @@ from openpyxl.utils import get_column_letter
 
 RAIZ = Path(__file__).resolve().parent.parent
 REGISTRO = RAIZ / "Pedidos_Maria_Grande.xlsx"
-MAESTRO = RAIZ / "Maestro de matrículas ENERSA.xlsx"
-MAESTRO_XLS = RAIZ / "Maestro de matrículas ENERSA.xls"  # respaldo (formato viejo)
+MAESTRO = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
+MAESTRO_XLS = RAIZ / "Maestro de matrículas ENERSA 2026.xls"  # respaldo (formato viejo)
 INDICE_PROYECTOS = RAIZ / "proyectos" / "indice.json"
 
 COLUMNAS_PROYECTO_EXTRA = ["PROYECTO_ID", "REFERENCIA_PROYECTO", "PDF_VERSION"]

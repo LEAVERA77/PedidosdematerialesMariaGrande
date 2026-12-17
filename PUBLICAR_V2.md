@@ -58,7 +58,7 @@ Plan_de_Cuentas.xlsx                    ← plan oficial de cuentas (815)
 Plan de Centros de Costos.xlsx          ← plan oficial de centros de costo (197)
 Plan_de_Usos.xls                        ← plan oficial de usos (402)
 Plan de Ubicaciones Geograficas.xls     ← plan oficial de ubicaciones (158)
-Maestro de matrículas ENERSA.xlsx       ← maestro del buscador
+Maestro de matrículas ENERSA 2026.xlsx  ← maestro del buscador
 src\catalogos.js                        ← planes embebidos (generado)
 apps-script\Code.gs                     ← backend con mails y legajo 11123
 scripts\procesar_pedido.py              ← entrega por línea, remito y validaciones

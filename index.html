@@ -4,7 +4,7 @@
     <!-- Versión de esta copia: la escribe scripts/build.py con una huella del
          contenido. Va primero, apenas abre el <head>, para que la página pueda
          consultarla pidiendo sólo los primeros bytes del archivo (HTTP Range). -->
-    <meta name="app-version" content="e1221f5d945c">
+    <meta name="app-version" content="362e1b1b1aae">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén ENERSA María Grande">
@@ -5195,7 +5195,7 @@
 /**
  * Lista de respaldo del maestro de matrículas (se usa solo si no se puede leer el Excel).
  * Formato por línea:  matricula|descripcion|unidad de medida
- * Total: 2264 materiales. Archivo GENERADO — no editar a mano.
+ * Total: 2322 materiales. Archivo GENERADO — no editar a mano.
  * Regenerar con:  python scripts/generar_maestro_embebido.py
  */
 window.MAESTRO_EMBEBIDO_RAW = `
@@ -5210,7 +5210,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 01700391589|Medidor Trifásico Simple Tarifa p/C.Directa 5(40)A ( No se utiliza más )|Pieza
 01700392089|Medidor Trifásico Simple Tarifa p/C.Directa|Pieza
 01700394081|Med.Trif.Act.D/t.D/D - 3x380/220V- 100(160)A ( No se utiliza más )|Pieza
-01700395284|Medidor Trifásico Multitarifa p/C.Directa ( No se utiliza más )|Pieza
+01700395284|Medidor Trifásico Multitarifa p/C.Directa ( No se utiliza más)|Pieza
 01700396288|Medidor Trifásico Multitarifa p/C.Directa c/Módem|Pieza
 01701110085|Medidor Monofásico AMI p/C.Directa|Pieza
 01701395284|Medidor Trifásico AMI p/C.Directa|Pieza
@@ -5269,9 +5269,9 @@ window.MAESTRO_EMBEBIDO_RAW = `
 01709000050|Tornillo de Bronce p/contratapa caja medidor ( No se utiliza más )|Pieza
 01709200080|Bornera de contraste|Pieza
 01710001007|Llave p/ Cierre Antifraude de Cajas de Acometida|Pieza
-01710001502|Alambre Espiralado para Precinto de Plomo|Kilogramo
+01710001502|Alambre Espiralado para Precinto de Plomo ( No se utiliza más)|Kilogramo
 01710002084|Precinto de plomo ( No se utiliza más )|Kilogramo
-01710003080|Precinto Tipo Rotor Blanco No Numerado|Pieza
+01710003080|Precinto Tipo Rotor Blanco Numerado|Pieza
 01710003501|LLave sistema ANKER|Pieza
 01710004001|Buje de cierre sistema ANKER|Pieza
 01710010004|Precinto de Acero (Color Verde ) Twist-Seal ( I ) ( No se utiliza más )|Pieza
@@ -5399,9 +5399,12 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03010801825|Poste de Hº pretensado B.T. 8m 1800daN|Pieza
 03010850427|Poste de Hº pretensado p/B.T. 8,50 m 400 DaN ( No se utiliza más )|Pieza
 03010851024|Poste de Hº pretensado p/B.T. 8,50 m 1050 DaN ( No se utiliza más )|Pieza
-03010900920|Poste de Hº pretensado M.T. 9m 900daN|Pieza
-03010918005|Poste de Hº pretensado M.T. 9m 1800daN|Pieza
-03010927022|Poste de Hº pretensado M.T. 9m 2700daN|Pieza
+03010900920|Poste de Hº pretensado M.T. 9m 900daN ( No se utiliza más)|Pieza
+03010918005|Poste de Hº pretensado M.T. 9m 1800daN ( No se utiliza más)|Pieza
+03010927022|Poste de Hº pretensado M.T. 9m 2700daN ( No se utiliza más )|Pieza
+03011000925|Poste de Hº pretensado M.T. 10m 900daN|Pieza
+03011001820|Poste de Hº pretensado M.T. 10m 1800daN|Pieza
+03011002729|Poste de Hº pretensado M.T. 10m 2700daN|Pieza
 03011100928|Poste de Hº pretensado M.T. 11m 900daN|Pieza
 03011101223|Poste de Hº pretensado p/M.T. 11,00 m 1200 DaN ( No se utiliza más )|Pieza
 03011101527|Poste de Hº pretensado p/M.T. 11,00 m 1500 DaN ( No se utiliza más )|Pieza
@@ -5419,11 +5422,11 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03011302727|Poste de Hº pretensado M.T. 13m 2700daN|Pieza
 03011303925|Poste de Hº pretensado M.T. 13m 3900daN|Pieza
 03020015623|Cruceta de HºAº MN 156 ( No se utiliza más )|Pieza
-03020015720|Cruceta de HºAº MN 157|Pieza
+03020015720|Cruceta de HºAº MN 157 ( No se utiliza más )|Pieza
 03020015828|Cruceta de HºAº MN 158 ( No se utiliza más )|Pieza
 03020015923|Cruceta de HºAº MN 159 ( No se utiliza más )|Pieza
 03020115725|Cruceta de HºAº MN 157 - Modificada|Pieza
-03020216020|Mensula de HºAº MN 160|Pieza
+03020216020|Mensula de HºAº MN 160 ( No se utiliza más)|Pieza
 03020501127|Vínculo Superior para Estructura 2 x 11 m 1800 daN|Pieza
 03020501523|Vínculo Inferior para Estructura 2 x 11 m 1800 daN|Pieza
 03020502026|Vínculo Superior para Estructura 2 x 13 m 1800 daN|Pieza
@@ -5449,7 +5452,12 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03032011720|Ménsula de Acero - MN 117|Pieza
 03033205022|Tirante de madera dura de 60 x 60 x 1300 mm. ( No se utiliza más )|Pieza
 03033207025|Tirante de madera dura de 90 x 115 x 700 mm. ( No se utiliza más )|Pieza
+03034011021|Soporte para cruceta MN 110|Pieza
+03034011123|Soporte para cruceta MN 111|Pieza
 03034213223|Soporte tripolar para seccionadores fusibles APR|Pieza
+03034213771|Soporte unipolar para seccionador fusible de MT|Pieza
+03034213845|Soporte a 45° para seccionador a cuchilla de MT|Pieza
+03034525040|Estructura soporte p/ transformador monoposte|Pieza
 03040010024|Brazo soporte p/alum. publico s/plano OTDP43 ( No se utiliza más )|Pieza
 03100102527|Cable de 25 mm² Al/Al desnudo ( No se utiliza más )|Metro
 03100103523|Cable de 35 mm² Al/Al desnudo|Metro
@@ -5458,7 +5466,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03100112026|Cable de 120 mm² Al/Al desnudo|Metro
 03100202521|Cable de 25 mm² Al/Al aislado (PVC) ( No se utiliza más )|Metro
 03100203528|Cable de 35 mm² Al/Al aislado (XLPE) 1 kV|Metro
-03100207027|Cable de 70 mm² Al/Al aislado (XLPE) 1 kV|Metro
+03100207027|Cable de 70 mm² Al/Al aislado (XLPE) 1 kV ( No se utiliza más)|Metro
 03100805021|Cable de 50/8 mm² Al/Ac desnudo|Metro
 03101201120|Alambre de 10,46 mm2 Ac. Galvanizado 3,65 mm de diámetro|Metro
 03101210026|Cable MN 100 de Ac para rienda|Metro
@@ -5497,6 +5505,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03102850525|Cable preensamblado 3x50+50+25 mm² Al 1,1kV (Alumbrado Público)|Metro
 03102870220|Cable preensamblado 3x70+50+25 mm² Al 1,1kV (Alumbrado Público) ( No se utiliza más )|Metro
 03102895222|Cable preensamblado 3x95+50+25 mm² Al 1,1kV (Alumbrado Público)|Metro
+03110300420|Cable subterráneo 2x4 mm² Cu 1,1kV (PVC)|Metro
 03110300629|Cable subterráneo 2x6 mm² Cu 1,1kV (PVC)|Metro
 03110700422|Cable subterráneo 4x4 mm² Cu 1,1kV (PVC)|Metro
 03110700627|Cable subterráneo 4x6 mm² Cu 1,1kV (PVC)|Metro
@@ -5520,13 +5529,17 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03114330050|Cable subt. 1x300 mm² Cu c/pant. 35mm² Cu 13,2kV XLPE|Metro
 03114910082|Cable subt. 1x50mm² Cu c/pant. 16mm² Cu 33kV XLPE|Metro
 03116503521|C.A.S. 3x35 mm² Cu 13,2kV (XLPE)|Metro
-03116630027|C.A.S. 3x300 mm² Al 13,2kV (XLPE)|Metro
+03116630027|C.A.S. 3x300 mm² Al 13,2kV (XLPE) ( No se utiliza más)|Metro
 03118103526|Cable subt. 1x50mm² Al c/pant. 16mm² Cu 33kV XLPE|Metro
 03118107020|Cable subt. 1x70mm² Al c/pant. 16mm² Cu 33kV XLPE|Metro
 03118109530|Cable subt. 1x95mm² Cu c/pant. 16mm² Cu 33kV XLPE|Metro
 03118112023|Cable subt. 1x120mm² Cu c/pant. 16mm² Cu 33kV XLPE|Metro
 03118118528|Cable subt. 1x185mm² Al c/pant. 16mm² Cu 33kV XLPE|Metro
 03119105020|C.A.S. 3x50 mm2 XLPE Cu p/33 KV ( No se utiliza más )|Metro
+03120101511|Cable unipolar 1,5 mm² Cu 450/750V (PVC) Negro|Metro
+03120102522|Cable unipolar 2,5 mm² Cu 450/750V (PVC) Negro|Metro
+03120104033|Cable unipolar 4mm² Cu 450/750V (PVC) Marrón|Metro
+03120104049|Cable unipolar 4mm² Cu 450/750V (PVC) Verde/Amarillo|Metro
 03122525006|Cable de Cu 2,5 mm2 aislación PVC semiflexible ( No se utiliza más )|Metro
 03124024004|Cable de 2x4 mm2 Cu similplomo ( No se utiliza más )|Metro
 03124025000|Cable de 2x2,5 mm2 Cu similplomo ( No se utiliza más )|Metro
@@ -5562,11 +5575,22 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03291711026|Cobertor para conector a cuña de MT|Pieza
 03291715026|Herramienta para conectores a cuña con disparador por cartucho|Pieza
 03292000221|Collar Ø350-390mm. 2 secciones|Pieza
-03292000323|Collar Ø205-320mm. 2 secciones|Pieza
+03292000323|Collar Ø250-320mm. 2 secciones|Pieza
 03292000425|Collar Ø180-250mm. 2 secciones|Pieza
 03292000528|Collar Ø140-180mm. 2 secciones|Pieza
-03292332321|Grampa Olmar N°32 - 1 1/4|Pieza
+03292102433|Abrazadera p/SET Monoposte 240-330mm|Pieza
+03292103340|Abrazadera p/SET Monoposte 330-400mm|Pieza
+03292104048|Abrazadera p/SET Monoposte 400-480mm|Pieza
+03292204040|Cepo para cables|Pieza
+03292241228|Perfil UPN p/SET Biposte|Pieza
+03292252433|Abrazadera p/SET Biposte 240-330mm|Pieza
+03292253340|Abrazadera p/SET Biposte 330-400mm|Pieza
+03292254048|Abrazadera p/SET Biposte 400-480mm|Pieza
+03292332321|Grampa Olmar N°32 - 1 1/4 ( No se utiliza más)|Pieza
 03292340024|Grampa Olmar N°40 - 1 1/2|Pieza
+03292404040|Chapón protector p/levant. cable sub BT 40x40x2440mm|Pieza
+03292407055|Chapón protector p/levant. cable sub BT 70x55x2440mm|Pieza
+03292416070|Chapón protector p/levant. cable sub MT 160x70x2440mm|Pieza
 03292500520|Pinza de Suspensión Preensamblado con Fusible Mecánico|Pieza
 03292502027|Grampa de Retención p/cable 50-70mm² Autoajustable|Pieza
 03292502523|Grampa de reten.autoaj.p/4x16 mm2 ( No se utiliza más )|Pieza
@@ -5580,6 +5604,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03295001029|Mensula de retención sobre poste - ojal cerrado|Pieza
 03295004028|Mensula de suspensión sobre poste - ojal abierto|Pieza
 03295050029|Mensula Soporte para Aislador Line Post|Pieza
+03295050430|Soporte Central para Aislador Line Post|Pieza
 03295060022|Brazo tipo "L" p/ 13,2 kV ( L.C.) ( No se utiliza más )|Pieza
 03295061026|Brazo tipo "C" p/ 13,2 kV (L.C.) ( No se utiliza más)|Pieza
 03295262028|Brazo tipo "L" p / 13,2 y 33 kV ( L.C.)|Pieza
@@ -5626,7 +5651,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03300741621|Perno MN 416 b|Pieza
 03300741655|Perno MN 416 Cabeza Plástica|Pieza
 03300741729|Perno recto 500 mm. para aislador MN14|Pieza
-03300742423|Perno MN 424|Pieza
+03300742423|Perno MN 424 ( No se utiliza más)|Pieza
 03300743025|Perno Largo para Aislador Line Post 13.2 y 33kV|Pieza
 03300796728|Perno MN 67 R ( No se utiliza más )|Pieza
 03300798020|Perno de suspensión para hilo de guardia ( No se utiliza más )|Pieza
@@ -5644,6 +5669,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03301915015|Perno corto para soporte aislador (L.C.) ( No se utiliza más)|Pieza
 03301917820|Abrazadera MN 178|Pieza
 03302108926|Grampa MN 89 ( No se utiliza más )|Pieza
+03302118710|Grampa MN 187a|Pieza
 03302118727|Grampa MN 187b|Pieza
 03302119022|Grampa MN 190|Pieza
 03302119120|Grampa MN 191|Pieza
@@ -5682,6 +5708,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03303051120|Tilla sin ojal MN 511|Pieza
 03303051227|Tilla sin ojal MN 512|Pieza
 03303051324|Tilla sin ojal MN 513|Pieza
+03303051349|Tilla sin ojal 650mm (MN 513d)|Pieza
 03303051421|Tilla con ojal MN 514|Pieza
 03303051529|Tilla con ojal MN 515|Pieza
 03303051626|Tilla con ojal 560 mm|Pieza
@@ -5690,7 +5717,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03303152023|Tirafondo MN 520|Pieza
 03303200028|Manguito espaciador de Hº Gº L=40 mm. Ø 19 mm. ( No se utiliza más )|Pieza
 03303232323|Perfil L p/PAT|Pieza
-03303300326|Conjunto Cable-Jabalina para PAT|Juego
+03303300326|Conjunto Cable-Jabalina PAT 35mm2 10m - 5/8" 3m|Juego
 03303500129|Jabalina Cilíndrica de Ac-Cu 1,50m - 14,6mm|Pieza
 03303500323|Jabalina Cilíndrica de Ac-Cu 3m - 14,6mm|Pieza
 03303600123|Tomacable para Jabalina de Ac-Cu 14,6mm ( No se utiliza más )|Pieza
@@ -5719,6 +5746,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03303842527|Varilla de Protección Preformada p/Al/Al 35 mm²|Pieza
 03303842822|Varilla de Protección Preformada p/Al/Al 50 mm²|Pieza
 03303843025|Varilla de Protección Preformada p/Al/Al 70 mm²|Pieza
+03303843320|Varilla de Protección Preformada p/Al/Al 120 mm²|Pieza
 03303856020|Empalme de Reparación Preformado p/Ac 35 mm²|Pieza
 03303856520|Empalme de Reparación Preformado p/Ac 50 mm²|Pieza
 03303856750|Empalme de Reparación Preformado p/Al/Ac 95/15mm²|Pieza
@@ -5760,14 +5788,14 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03304404510|Morseto Peine 25/70 mm² Cu|Pieza
 03304405034|Badajo con ojal ( No se utiliza más )|Pieza
 03305001626|Manguito Empalme Automático Al 16 mm2|Pieza
-03305002525|Manguito Empalme Automático Al 25 mm2|Pieza
-03305003521|Manguito Empalme Automático Al 35 mm2|Pieza
-03305005026|Manguito Empalme Automático Al 50 mm2|Pieza
-03305009520|Manguito Empalme Automático Al 70-95 mm2|Pieza
-03305012024|Manguito Empalme Automático Al 120 mm2|Pieza
-03305105022|Manguito Empalme Automático Al/Ac 50/8 mm2|Pieza
-03305107025|Manguito Empalme Automático Al/Ac 70/12 mm2|Pieza
-03305109524|Manguito Empalme Automático Al/Ac 95/15 mm2|Pieza
+03305002525|Manguito Empalme Automático Al 25 mm2 ( No se utiliza más)|Pieza
+03305003521|Manguito Empalme Automático AlAl 25-35 mm2|Pieza
+03305005026|Manguito Empalme Automático Al 50 mm2 ( No se utiliza más)|Pieza
+03305009520|Manguito Empalme Automático Al 70-95 mm2 ( No se utiliza más)|Pieza
+03305012024|Manguito Empalme Automático Al 120 mm2 ( No se utiliza más)|Pieza
+03305105022|Manguito Empalme Automático Al/Ac 50/8 mm2 ( No se utiliza más)|Pieza
+03305107025|Manguito Empalme Automático AlAl 50-70 Al/Ac 50/8-70/12 mm2|Pieza
+03305109524|Manguito Empalme Automático Al Al 95-120 Al/Ac 95/15 mm2|Pieza
 03305112029|Manguito Empalme Automático Al/Ac 120/20 mm2|Pieza
 03306005029|Manguito unión de AL p/subt. B.T. Al/Cu 50 mm2.|Pieza
 03306007024|Manguito unión de AL p/subt. B.T. Al/Cu 70 mm2.|Pieza
@@ -5789,6 +5817,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03306165029|Manguito unión de AL p/subt. M.T. Al/Cu 185/70 mm2.|Pieza
 03306167021|Manguito unión de AL p/subt. M.T. Al/Cu 185/120 mm2.|Pieza
 03306168030|Manguito unión de AL p/subt. M.T. Al/Cu 185/150 mm2.|Pieza
+03306200439|Manguito unión de Cu p/subt. B.T. Cu 4 mm2|Pieza
 03306201025|Manguito unión de Cu p/subt. B.T. Cu 10 mm2|Pieza
 03306201629|Manguito unión de Cu p/subt. B.T. Cu 16 mm2|Pieza
 03306202528|Manguito unión de Cu p/subt. B.T. Cu 25 mm2|Pieza
@@ -5845,7 +5874,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03307537523|Conector Bifilar Monometálico 70-185/70-185mm² Al/Al|Pieza
 03307926023|Conector Bifilar Bimetálico 16-120/16-95mm² Al/Cu|Pieza
 03307937521|Conector Bifilar Bimetálico 70-185/70-185mm² Al/Cu|Pieza
-03308322024|Conector derivación domicil. bimet. 10-70/6-10 mm²|Pieza
+03308322024|Conector derivación domicil. bimet. 10-70/6-10 mm² ( No se utiliza más)|Pieza
 03308500020|Conector bifilar p/alambre Ac de 6 a 35 mm² ( No se utiliza más )|Pieza
 03309002521|Conector Perno Partido 3x25 mm² Cu para PAT ( No se utiliza más )|Pieza
 03309005028|Conector Perno Partido 3x50mm² Cu para PAT ( No se utiliza más )|Pieza
@@ -5873,9 +5902,9 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03310674523|Terminal Termocont. 33kV Int. 3ptas 1x50 a 1x120mm²|Pieza
 03310675120|Terminal Termocont. 33kV Exterior 3x25 a 3x70mm²|Juego
 03310676429|Terminal Termocont. 33kV Exterior 3x95 a 3x240mm²|Juego
-03311118829|Terminal Termocont.1,1kV Papel Imp.3x150/70 a 3x300/150mm²|Juego
-03311154929|Terminal Termocont.13,2kV Ext.Papel Imp.3x16 a 3x50mm²|Pieza
-03311177027|Terminal Termocont.33kV Ext.Papel Imp.3x185 a 3x300mm²|Juego
+03311118829|Terminal Termocont.1,1kV Papel Imp.3x150/70 a 3x300/150mm² ( No se utiliza más)|Juego
+03311154929|Terminal Termocont.13,2kV Ext.Papel Imp.3x16 a 3x50mm² ( No se utiliza más)|Pieza
+03311177027|Terminal Termocont.33kV Ext.Papel Imp.3x185 a 3x300mm² ( No se utiliza más)|Juego
 03311550028|Terminal Termocont.13,2kV Ext. 3ptas 1x16 a 1x70mm²|Pieza
 03311551620|Terminal Termocont.13,2kV Int. 3ptas 1x95 a 1x150mm²|Juego
 03311654720|Terminal Termocont. 13,2kV Interior 3x16 a 3x70mm²|Juego
@@ -5952,8 +5981,8 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03332115501|Reconectador Trifásico 13,2 kV|Pieza
 03332116001|Reconectador Trifásico 33 kV|Pieza
 03332510002|Control electrónico p/reconectador Cooper mod. FXA alim.120-240 V AC/50 Hz ( No se utiliza más )|Pieza
-03332716025|Seccionador fusible unip. APR de 160A - t/NH T00|Pieza
-03332796320|Seccionador fusible unip. APR de 630A - t/NH T03|Pieza
+03332716025|Seccionador fusible unipolar APR 160A NH T00|Pieza
+03332796320|Seccionador fusible unipolar APR 630A NH T03|Pieza
 03333500026|Seccionador fusible MN233 para B.T.|Pieza
 03334060020|Seccionador fusible MN237 para BT 600A ( No se utiliza más )|Pieza
 03334500020|Seccionador fusible t/Kearney p/13,2 kV - 125kVBIL|Pieza
@@ -5964,8 +5993,8 @@ window.MAESTRO_EMBEBIDO_RAW = `
 03335040022|Seccionador tripolar a cuernos p/13,2kV 400A epoxi|Pieza
 03335140027|Seccionador tripolar a cuernos p/33 kV-400A ( No se utiliza más )|Pieza
 03335150023|Seccionador tripolar a cuernos p/33kV 400A epoxi|Pieza
-03335210048|Conjunto repuestos p/secc. tripolar a cuernos 13,2kV|Juego
-03335220043|Conjunto repuestos p/secc. tripolar a cuernos 33kV|Juego
+03335210048|Conjunto repuestos p/secc. tripolar a cuernos 13,2kV ( No se utiliza más)|Juego
+03335220043|Conjunto repuestos p/secc. tripolar a cuernos 33kV ( No se utiliza más)|Juego
 03335360027|Seccionador Tripolar Bajo Carga 13,2kV 600A Horizontal|Pieza
 03335361060|Seccionador Tripolar Bajo Carga 13,2kV 600A Vertical|Pieza
 03335362010|Seccionador tripolar bajo carga-exterior p/13,2KV de 600A ( lo reemplaza la 0.333.53.600.2/7 ) ( No se utiliza más )|Pieza
@@ -6334,12 +6363,14 @@ window.MAESTRO_EMBEBIDO_RAW = `
 06081611272|Neumático 225/65 R17 p/4x4 Suburbana|Pieza
 06081611477|Neumático 225/65 R17 p/4x4 Urbana|Pieza
 06081611481|Neumático 225/60 R18 p/4x4 Urbana|Pieza
+06081611495|Neumático 225/70 R17 p/4x4 con Tacos|Pieza
 06081611574|Neumático 245/70 R16 p/4x4 Suburbana|Pieza
 06081611778|Neumático 245/70 R16 p/4x4 con Tacos|Pieza
 06081611874|Neumático 255/70 R16 p/4x4 Suburbana|Pieza
 06081612071|Neumático 265/70 R16 p/4x4 con Tacos|Pieza
 06081612575|Neumático 255/65 R17 p/4x4 Suburbana|Pieza
 06081612672|Neumático 255/65 R17 p/4x4 con Tacos|Pieza
+06081612770|Neumático 265/65 R17 p/4x4 con Tacos|Pieza
 06081613077|Cubierta 600 x 16 - 6 T Convencional con Taco|Pieza
 06081613573|Neumático 6,50/16 Convencional sin Tacos|Pieza
 06081613875|Neumático 6,50/16 Convencional con Tacos ( No se utiliza más )|Pieza
@@ -6354,6 +6385,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 06081828023|Neumático 275/80 R22,5 Radial con Tacos|Pieza
 06081831015|Cubierta 31 x 10,50 R 15 Super Agarre # ( no se utiliza más )|Pieza
 06081929580|Neumático 295/80 R22,5 Radial sin Tacos|Pieza
+06081930585|Neumático 295/80 R22,5 Radial con Tacos|Pieza
 06082056074|Neumático 9,00/20 Convencional sin Tacos|Pieza
 06082056279|Neumático 9,00/20 Convencional con Tacos|Pieza
 06082066479|Neumático 10,00/20 Convencional con Tacos|Pieza
@@ -6368,7 +6400,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07170310300|Célula Fotoeléctrica de 10 A|Pieza
 07170320322|Gabinete Estanco para Alumbrado Público|Pieza
 07170401025|Limitador de corriente con autoreposición ( No se utiliza más )|Pieza
-07170402021|Limitador de corriente de carga por bandas horarias|Pieza
+07170402021|Limitador de corriente de carga por bandas horarias ( No se utiliza más)|Pieza
 07170502528|Armadura MN 25 p/alumbrado publico ( No se utiliza más )|Pieza
 07171010009|Artefactos p/iluminacion ( No se utiliza más )|Pieza
 07171180109|Portalamparas t/ Goliath ( No se utiliza más )|Pieza
@@ -6414,15 +6446,15 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07180501946|Puente Aislado 15kV-260A p/TCT-Morsa Aislada ( No se utiliza más )|Pieza
 07180502030|Polea para Malacate ( I ) ( No se utiliza más )|Pieza
 07180502102|Soporte Superior para Malacate ( I ) ( No se utiliza más )|Pieza
-07180502203|Cuchillo de Trabajo ( I )|Pieza
-07180502306|Puente Aislado 25kV-260A p/TCT-Morsa Aislada|Pieza
+07180502203|Cuchillo de Trabajo ( I ) ( No se utiliza más)|Pieza
+07180502306|Puente Aislado 25kV-260A p/TCT-Morsa Aislada ( No se utiliza más)|Pieza
 07180502402|Colgador aislado p/puentes hasta 34,5 KV ( I )|Pieza
-07180502548|Cruceta Temporal ( I )|Pieza
+07180502548|Cruceta Temporal ( I ) ( No se utiliza más)|Pieza
 07180502604|Tubo Protector Aislante p/TCT 33kV Cl4 1372mm|Pieza
 07180502708|Acoplador p/Tubo Protector Aislante p/TCT 33kV|Pieza
 07180502824|Dispositivo p/ cambio de cadenas de suspen. ( I )|Pieza
-07180503036|Soga de Servicio Amarilla ( I )|Pieza
-07180503307|Cruceta Extensible ( I )|Pieza
+07180503036|Soga de Servicio Amarilla ( I ) ( No se utiliza más)|Pieza
+07180503307|Cruceta Extensible ( I ) ( No se utiliza más)|Pieza
 07180503402|Mecha p/Madera 9/16" p/taladro Hidráulico 7/16" ( No se utiliza más )|Pieza
 07180503504|Mecha p/Madera 11/16" p/taladro Hidráulico 7/16" ( No se utiliza más )|Pieza
 07180503602|Porta Taladro Hidraúlico ( I ) ( No se utiliza más )|Pieza
@@ -6431,7 +6463,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07180503904|Tubo Protector Aislante p/TCT 13,2kV Cl3 1372mm ( No se utiliza más )|Pieza
 07180504003|Taladro Hidráulico de Impacto ( No se utiliza más )|Pieza
 07180504007|Manguera Industrial ( I ) ( No se utiliza más )|Pieza
-07180504102|Cobertura Cilindríca p/Poste 33kV Cl4 230x300mm|Pieza
+07180504102|Cobertura Cilindríca p/Poste 33kV Cl4 230x300mm ( No se utiliza más)|Pieza
 07180504208|Sierra Hidráulica a cadena ( I ) ( No se utiliza más )|Pieza
 07180504302|Aparejo a cadena p/ 1000 Kgs. ( I )|Pieza
 07180504404|Porta Sierra Hidraúlica ( I ) ( No se utiliza más )|Pieza
@@ -6455,19 +6487,19 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07181231603|Accesorios para Malacate ( I )|Pieza
 07181231801|Control Hidraúlico de pie ( I ) ( No se utiliza más )|Pieza
 07181232003|Multitester Fluke 77 III ( I )|Pieza
-07181232206|Manta Aislante Lisa|Pieza
+07181232206|Manta Aislante Lisa ,( No se utiliza más)|Pieza
 07181232311|Manta Aislante Ranurada|Pieza
 07181232404|Alfombra protectora aislante c/ranura clase 4 ( I )|Pieza
-07181232509|Broche p/Manta de TCT ( I )|Pieza
+07181232509|Broche p/Manta de TCT ( I ) ( No se utiliza más)|Pieza
 07181232713|Capucha Portectora Aislante p/TCT 13,2kV Cl 3|Pieza
 07181232804|Capucha Portectora Aislante p/TCT 33kV Cl4|Pieza
 07181233003|Delantal Portaherramientas ( No se utiliza más )|Pieza
 07181233208|Caja Portamangueras ( I ) ( No se utiliza más )|Pieza
-07181233502|Bolsa Portaherramientas ( I )|Pieza
-07181233604|Bolsa Portaguantes ( I )|Pieza
+07181233502|Bolsa Portaherramientas ( I ) ( No se utiliza más)|Pieza
+07181233604|Bolsa Portaguantes ( I ) ( No se utiliza más)|Pieza
 07181235008|Aparejo a criquet p /TCT - 1 tonelada|Pieza
 07181235102|Aparejo a criquet p /TCT - 2 toneladas|Pieza
-07181235204|Aparejo a cuerda|Juego
+07181235204|Aparejo a cuerda ( No se utiliza más)|Juego
 07181236082|LLave estriada c/criquet tamaño 9/16" - 1/2" ( I )|Pieza
 07181236576|LLave estriada c/criquet tamaño 3/4" - 5/8" ( I )|Pieza
 07181239808|Perfilador de Aisladores p / TCT|Pieza
@@ -6561,7 +6593,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07405100074|Traje Impermeable|Juego
 07405101061|Capa Impermeable|Pieza
 07406001070|Botines de Seguridad ( No se utiliza más )|Juego
-07406001580|Botas de Goma con Waders ( No se utiliza más )|Juego
+07406001580|Botas de Goma con Waders|Juego
 07406002005|Botines de Seguridad|Pieza
 07406005008|Botas de goma|Juego
 07409011009|Buzo|Pieza
@@ -6569,7 +6601,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07410110020|Sistema de luz de emergencia|Pieza
 07410201407|Botiquin de 1º auxilios ( No se utiliza más )|Pieza
 07410310061|Soga de servicio de 8 mm ( Diámetro ) de Nylon poliamidico|Metro
-07410320064|Soga para rescate 12mm|Metro
+07410320064|Soga para rescate 12mm ( No se utiliza más)|Metro
 07411010060|Barbijo de tela fibra de nylon c/ mentonera ( No se utiliza más )|Pieza
 07411010273|Casco de Seguridad sin mentonera (TIPO I) ( No se utiliza más )|Pieza
 07411010378|Casco de Seguridad Amarillo c/Arnés y Mentonera|Pieza
@@ -6624,12 +6656,13 @@ window.MAESTRO_EMBEBIDO_RAW = `
 07411211071|Sistema de Seguridad para Trabajos en Altura|Juego
 07411221082|Equipo para Rescate ( I )|Pieza
 07411221284|Correa con ajustador p / equipo de Rescate ( I ) ( No se utiliza más )|Pieza
-07411221573|Pértiga Eslabón Espiral p/Vínculo TCT|Pieza
-07411221783|Pértiga Rectráctil ( I )|Pieza
-07411221872|Pértiga Extensible ( I )|Pieza
+07411221573|Pértiga Eslabón Espiral p/Vínculo TCT ( No se utiliza más)|Pieza
+07411221783|Pértiga Rectráctil ( I ( No se utiliza más)|Pieza
+07411221872|Pértiga Extensible ( I ) ( No se utiliza más)|Pieza
 07411221979|Porta Pértiga Extensible ( I ) ( No se utiliza más )|Pieza
 07411222034|Dispositivo de Descenso para Emergencia ( No se utiliza más )|Pieza
 07411230079|Cabo de Amarre de Sujeción 1,5m|Pieza
+07411452513|Corbata de anclaje|Pieza
 07411525216|Trepadores para Postes de Madera|Pieza
 07412011079|Escalera p/ Alumb. Público tubular de PRFV larg.total 5,9 m. ( No se utiliza más )|Pieza
 07412011570|Escalera de PRFV simple de 4 mts ( No se utiliza más )|Pieza
@@ -6764,10 +6797,13 @@ window.MAESTRO_EMBEBIDO_RAW = `
 09409013506|Cabezal de impresión HP C4812A Magenta ( No se utiliza más )|Pieza
 09409014004|Cabezal de impresión HP C4810A Negro ( No se utiliza más )|Pieza
 09410201205|Papel 90 grs. A4 (21x29.7 mm.) ( No se utiliza más )|Resma
+09411521050|Carpeta institucional para hojas A4|Pieza
 09413012075|Papel A5 - 75 g/m2 (148x210mm)|Resma
 09413012608|Papel A4 - 75 g/m2 (210x297mm)|Resma
 09413012802|Papel 80 grs. A4 (21x29.7 mm.) ( No se utiliza más )|Resma
 09413012806|Papel A4 - 80 g/m2 p/Facturas|Resma
+09413012900|Papel A4 Troquelado - 80 g/m2 p/Formularios ( No se utiliza más)|Pieza
+09413012902|Papel A4 Troquelado - 80 g/m2 p/Formularios|Resma
 09413013205|Papel Oficio - 80 g/m2 (216x356 mm)|Resma
 09413018003|Papel 75 grs Oficio (21.59x35.56 mm.) ( No se utiliza más )|Resma
 09413110006|Rollo para Fax 216 mm. x 30 mts. papel térmico ( No se utiliza más )|Pieza
@@ -6780,12 +6816,12 @@ window.MAESTRO_EMBEBIDO_RAW = `
 09420016508|Caja de Cartón para 8 Medidores Monofásicos|Pieza
 09420017001|Caja Corta de Cartón de 8 medidores|Pieza
 09420018451|Bolsa de Seguridad para Medidores|Pieza
-09420019502|Formulario Open Factura Tipo I|Caja
+09420019502|Formulario Open Factura Tipo I ( No se utiliza más)|Caja
 09420020004|Formulario Factura Tipo I (con Débito Automático) ( No se utiliza más )|Caja
-09420031006|Formulario Open Factura Tipo II|Caja
-09420035001|Formulario Aviso de Suspensión Común|Caja
+09420031006|Formulario Open Factura Tipo II ( No se utiliza más)|Caja
+09420035001|Formulario Aviso de Suspensión Común ( No se utiliza más)|Caja
 09420036008|Formulario Aviso por Cuota de Acuerdo Vencida ( No se utiliza más )|Caja
-09420036504|Formulario Habilitación Suministro Energía Electrica|Caja
+09420036504|Formulario Habilitación Suministro Energía Electrica ( No se utiliza más)|Caja
 09420112502|Formulario Suministro Transitorio Energía Eléctrica ( No se utiliza más )|Caja
 09420130101|Formulario Orden de Suspensión|Caja
 09420130306|Formulario Inicio de Expediente|Caja
@@ -6864,7 +6900,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 09605020507|Transductor Pot. Reactiva 0-5A 0-125V CL 0.5 ( No se utiliza más )|Pieza
 09605030200|Transductor Pot. Activa 0-1A 0-125V CL 0.2 ( No se utiliza más )|Pieza
 09605040508|Transductor Pot. Activa 0-5A 0-125V CL 0.5 ( No se utiliza más )|Pieza
-09605050007|Transductor de Tensión 0-120V CL 0.5 50Hz. autoalimentado|Pieza
+09605050007|Transductor de Tensión 0-120V CL 0.5 50Hz. autoalimentado ( No se utiliza más)|Pieza
 09605050201|Transductor de Tensión 0-120V CL 0.2 50 Hz. ( No se utiliza más )|Pieza
 09605070202|Transductor de Corriente 0-1A CL 0.2 ( No se utiliza más )|Pieza
 09605080500|Transductor de Corriente 0-5A CL 0.5 ( No se utiliza más )|Pieza
@@ -6894,10 +6930,10 @@ window.MAESTRO_EMBEBIDO_RAW = `
 13010600501|Estruct.H p/termin.complanar. ( No se utiliza más )|Juego
 13010602008|Estructura de retension angular completa ( No se utiliza más )|Juego
 13010603005|Estructura Suspensión tipo S completa p/L.A.P. 33 Kv ( No se utiliza más )|Juego
-13010610027|Estructura de retención angular coplanar vertical de hormigón pretensado de 2 x 15 m. 2700 daN|Pieza
-13010611012|Estructura de retención recta coplanar vertical de hormigón pretensado de 2 x 15 m. 1200 daN|Pieza
-13010611515|Estructura de retención recta coplanar vertical de hormigón pretensado de 2 x 16,5 m. 1500 daN|Pieza
-13010612018|Estructura terminal coplanar vertical de hormigón pretensado de 2 x 15 m. 1800 daN|Pieza
+13010610027|Estructura de retención angular coplanar vertical de hormigón pretensado de 2 x 15 m. 2700 daN ( No se utiliza más)|Pieza
+13010611012|Estructura de retención recta coplanar vertical de hormigón pretensado de 2 x 15 m. 1200 daN ( No se utiliza más)|Pieza
+13010611515|Estructura de retención recta coplanar vertical de hormigón pretensado de 2 x 16,5 m. 1500 daN ( No se utiliza más)|Pieza
+13010612018|Estructura terminal coplanar vertical de hormigón pretensado de 2 x 15 m. 1800 daN ( No se utiliza más)|Pieza
 13010751828|Poste de H de 7-5 m.BT 1800 daN. ( No se utiliza más )|Pieza
 13010803020|Poste de H p/B.T. de 8 m 3000 daN ( No se utiliza más )|Pieza
 13010850923|Poste de H p/B.T. de 8-5 m 900 daN ( No se utiliza más )|Pieza
@@ -6945,7 +6981,8 @@ window.MAESTRO_EMBEBIDO_RAW = `
 13116505028|C.A.S. 3x50 mm² Cu 13,2kV (XLPE)|Metro
 13116507020|C.A.S. 3x70 mm² Cu 13,2kV (XLPE)|Metro
 13116612029|C.A.S. 3x120 mm² Al 13,2kV (XLPE) ( No se utiliza más )|Metro
-13118124035|Cable subt. 1x240mm² Al c/pant. 35mm² Cu 33kV XLPE|Pieza
+13118124033|Cable subt. 1x240mm² Al c/pant. 35mm² Cu 33kV XLPE|Metro
+13118124035|Cable subt. 1x240mm² Al c/pant. 35mm² Cu 33kV XLPE ( No se utiliza más )|Pieza
 13118130030|Cable subt. 1x300mm² Al c/pant. 35mm² Cu 33kV XLPE|Metro
 13291000524|Collar p/disposicion s/fachada ( No se utiliza más )|Pieza
 13291813005|Cubierta Protectora para Bushing 13.2 y 33kV|Pieza
@@ -7054,7 +7091,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 13314312626|Emp.deriv.a.seca 1-1kV 3x300/150 mm2 ( No se utiliza más )|Juego
 13320117002|Aislador p/ interruptor ( No se utiliza más )|Pieza
 13321202429|Aisl.MN12a-porc.susp.horq.(S21-6700 daN) ( No se utiliza más )|Pieza
-13321212823|Aisl.MN12-vidrio susp.rot.(S22-120 KN)|Pieza
+13321212823|Aisl.MN12-vidrio susp.rot.(S22-120 KN) ( No se utiliza más)|Pieza
 13321506029|Aisl.MN15-porc.roldana p/220 V (A P ) ( No se utiliza más )|Pieza
 13321606120|AIsl.MN16-porc.roldana p/220V(conex.usuario) ( No se utiliza más )|Pieza
 13321903028|Aisl.MN19-porc.rienda p/380V (2000 daN) ( No se utiliza más )|Pieza
@@ -7069,8 +7106,8 @@ window.MAESTRO_EMBEBIDO_RAW = `
 13330206402|Base portaf.tripol. T/00 125 A. ( No se utiliza más )|Pieza
 13330233306|LLave de vacío tripolar p/33 KV - 300 A ( No se utiliza más )|Pieza
 13330300301|Motorreductor c/comando p/secc. ( No se utiliza más )|Pieza
-13330322509|Fusible Tipo Neozed de 25 A|Pieza
-13330323509|Fusible Tipo Neozed de 35 A|Pieza
+13330322509|Fusible Tipo Neozed de 25 A ( No se utiliza más)|Pieza
+13330323509|Fusible Tipo Neozed de 35 A ( No se utiliza más)|Pieza
 13330323804|Capacitor de Baja Tensión de 1 KVAr de potencia trifásica ( No se utiliza más )|Pieza
 13330323907|Capacitor de Baja Tensión de 2 KVAr de potencia trifásica ( No se utiliza más )|Pieza
 13330324105|Capacitor de Baja Tensión de 5 KVAr de potencia trifásica ( No se utiliza más )|Pieza
@@ -7112,8 +7149,8 @@ window.MAESTRO_EMBEBIDO_RAW = `
 13332208801|Seccionador Reconectador 3 Etapas Kearney 13,2 kV|Pieza
 13332302000|Trafo toroidal p/protecciones 200/1Amp ( No se utiliza más )|Pieza
 13334040029|Seccionador portaf. Unipolar MN 237 p/400 A ( No se utiliza más )|Pieza
-13336513228|Seccionador Tripolar Rotativo para 132 KV de polos paralelos|Pieza
-13336813221|Seccionador Tripolar Rotativo para 132 KV fila india|Pieza
+13336513228|Seccionador Tripolar Rotativo para 132 KV de polos paralelos ( No se utiliza más)|Pieza
+13336813221|Seccionador Tripolar Rotativo para 132 KV fila india ( No se utiliza más)|Pieza
 13340501526|Alambre fusible 15A-Ag 1000 calibrado ( No se utiliza más )|Kilogramo
 13342520021|Fusible 20A p/seccionador t/ballesta 15KV ( No se utiliza más )|Pieza
 13342900002|Secc. Fus. 7,62 KV Rural ( Alambre) ( No se utiliza más )|Pieza
@@ -7148,7 +7185,11 @@ window.MAESTRO_EMBEBIDO_RAW = `
 17212045035|Freezer con Alimentación Solar|Pieza
 17213016005|Panel Fotovoltaico 400-700Wp|Pieza
 17213022535|Inversor p/Paneles Fotovoltaicos 25-35kW|Pieza
-17213032055|Soporte p/Paneles Fotovoltaicos|Pieza
+17213022570|Inversor p/Paneles Fotovoltaicos 40-70kW|Pieza
+17213023100|Inversor p/Paneles Fotovoltaicos 75-120kW|Pieza
+17213032055|Soporte p/Paneles Fotovoltaicos 40m/s Aluminio|Pieza
+17213035210|Soporte p/Paneles Fotovoltaicos 52m/s Aluminio|Pieza
+17213036533|Soporte p/Paneles Fotovoltaicos 48 m/s Acero Galv.|Pieza
 17213040411|Cable 1 x 4 mm² Cu p/Solar Rojo 1,5kV (HFFR)|Metro
 17213040433|Cable 1 x 4 mm² Cu p/Solar Negro 1,5kV (HFFR)|Metro
 17213040622|Cable 1 x 6 mm² Cu p/Solar Rojo 1,5kV (HFFR)|Metro
@@ -7371,6 +7412,21 @@ window.MAESTRO_EMBEBIDO_RAW = `
 44204506324|Trafo Subtransmisión A REPARAR 630kVA 33/13,86kV|Pieza
 44204510020|Trafo Subtransmisión A REPARAR 1000kVA 33/13,86kV|Pieza
 44204516028|Trafo Subtransmisión A REPARAR 1600kVA 33/13,86kV|Pieza
+44205040028|Transformador Seco en Resina A REPARAR 400kVA 13,2/0,4kV|Pieza
+44205063023|Transformador Seco en Resina A REPARAR 630kVA 13,2/0,4kV|Pieza
+52120100728|Celda de 13,2kV Entrada/Salida|Pieza
+52120100974|Celda de 13,2kV Protección c/Fus. S/Inferior con Cables|Pieza
+52120101028|Celda de 13,2kV Protección c/Fus. S/Lateral con Barras Derecha|Pieza
+52120101540|Celda de 13,2kV Medición S/Inferior con Cables|Pieza
+52120101627|Celda de 13,2kV Medición S/Lateral con Barras Derecha|Pieza
+52120109024|Celda de 13,2kV Prot. c/Interruptor y Seccionador|Pieza
+53030511020|Cruceta de Acero MN 110|Pieza
+53030511123|Cruceta de Acero MN 111|Pieza
+53102013525|Cable preensamblado 1x35+50 mm² Al 1,1kV|Metro
+53102835220|Cable preensamblado 3x35+50+25 mm² Al 1,1kV (Alumbrado Público)|Metro
+53102850525|Cable preensamblado 3x50+50+25 mm² Al 1,1kV (Alumbrado Público)|Metro
+53102870220|Cable preensamblado 3x70+50+25 mm² Al 1,1kV (Alumbrado Público)|Metro
+53102895222|Cable preensamblado 3x95+50+25 mm² Al 1,1kV (Alumbrado Público)|Pieza
 54200500526|Trafo Rural REPARADO 5kVA 7,62/0,231kV Monofásico Unipolar|Pieza
 54200501026|Trafo Rural REPARADO 10kVA 7,62/0,231kV Monofásico Unipolar|Pieza
 54200501620|Trafo Rural REPARADO 16kVA 7,62/0,231kV Monofásico Unipolar|Pieza
@@ -7449,7 +7505,9 @@ window.MAESTRO_EMBEBIDO_RAW = `
 54204506324|Trafo Subtransmisión REPARADO 630kVA 33/13,86kV|Pieza
 54204510020|Trafo Subtransmisión REPARADO 1000kVA 33/13,86kV|Pieza
 54204550021|Trafo Subtransmisión REPARADO 5MVA s/RBC 33/13,86kV|Pieza
-59402034009|Cartucho 51645 A ( R )|Pieza
+54205040028|Transformador Seco en Resina REPARADO 400kVA 13,2/0,4kV|Pieza
+54205063023|Transformador Seco en Resina REPARADO 630kVA 13,2/0,4kV|Pieza
+59402034009|Cartucho 51645 A ( R ) ( No Se utiliza más)|Pieza
 59502301003|Tóner Reacondicionado HP Q7551X p/LaserJet P3005 Negro ( No se utiliza más )|Pieza
 59502302007|Tóner Reacondicionado HP Q6511X p/LaserJet 2420 Negro ( No se utiliza más )|Pieza
 59502303004|Tóner Reacondicionado HP Q6511A p/LaserJet 2423 Negro ( No se utiliza más )|Pieza
@@ -7464,7 +7522,7 @@ window.MAESTRO_EMBEBIDO_RAW = `
 7001000012|Servicio de Transporte Cargado|Kilometro
 7001000022|Servicio de Transporte Descargado|Kilometro
 `;
-window.MAESTRO_EMBEBIDO_TOTAL = 2264;
+window.MAESTRO_EMBEBIDO_TOTAL = 2322;
 </script>
 
 <!-- ============================================================
@@ -7478,7 +7536,7 @@ window.MAESTRO_EMBEBIDO_TOTAL = 2264;
    (apps-script/Code.gs) que dispara una GitHub Action; la Action escribe el
    registro Pedidos_Maria_Grande.xlsx en este repositorio.
 
-   El buscador de materiales usa el "Maestro de matrículas ENERSA.xlsx" que está
+   El buscador de materiales usa el "Maestro de matrículas ENERSA 2026.xlsx" que está
    en el repositorio: cada material tiene MATRÍCULA + DESCRIPCIÓN + UM PRIMARIA.
    La matrícula se inserta sola al elegir la sugerencia y también se puede
    buscar por número de matrícula.
@@ -7497,7 +7555,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // Excel del maestro de matrículas: se prueban en orden (se usa el primero
         // que exista en el repositorio). El .xlsx es el formato recomendado; el
         // .xls original también se lee, por si todavía no se convirtió.
-        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA.xlsx', 'Maestro de matrículas ENERSA.xls'],
+        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA 2026.xlsx'],
 
         // Excel donde la GitHub Action escribe los pedidos y los empleados
         REGISTRO_ARCHIVO: 'Pedidos_Maria_Grande.xlsx',
@@ -7526,7 +7584,7 @@ document.addEventListener('DOMContentLoaded', function () {
         CLAVE_BACKEND: 'pedidos_mg_backend_v1',
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
-        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
+        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v2',
         CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1',
         PROYECTOS_INDICE: 'proyectos/indice.json',
         CLAVE_PROYECTOS_RECIENTES: 'pedidos_mg_proyectos_recientes_v1',
