@@ -185,6 +185,9 @@ function doPost(e) {
     if (accion === 'proyecto_eliminar') {
       return json_(eliminarProyectoGitHub_(datos));
     }
+    if (accion === 'proyecto_restaurar') {
+      return json_(restaurarProyectoGitHub_(datos));
+    }
 
     // --- 3. Entrega / anulación ---
     if (accion === 'pedido_entregar' || accion === 'pedido_anular') {
@@ -358,7 +361,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
-        version: '2.4',
+        version: '2.5',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -512,9 +515,6 @@ function validarEntrega_(datos, accion) {
   if (obra && !/^[0-9A-Z]{8}$/.test(obra)) {
     return { ok: false, motivo: 'codigo_obra_invalido' };
   }
-  if (requiereUso && !uso) {
-    return { ok: false, motivo: 'uso_obligatorio' };
-  }
   if (uso) {
     if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
     if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
@@ -523,17 +523,31 @@ function validarEntrega_(datos, accion) {
   var items = datos.items || [];
   if (!items.length) return { ok: false, motivo: 'sin_items' };
   var alguno = false;
+  var todosConUso = true;
   for (var i = 0; i < items.length; i++) {
     var it = items[i] || {};
     var cant = Number(String(it.cantidad === undefined ? '' : it.cantidad).replace(',', '.'));
     if (!(cant >= 0)) return { ok: false, motivo: 'cantidad_invalida' };
-    if (cant > 0) alguno = true;
+    if (cant > 0) {
+      alguno = true;
+      var uIt = String(it.uso || it.uso_codigo || '').replace(/[^0-9]/g, '');
+      if (uIt) {
+        if (!/^[0-9]{4,5}$/.test(uIt) || (USOS && !USOS[uIt])) {
+          return { ok: false, motivo: 'uso_invalido' };
+        }
+      } else {
+        todosConUso = false;
+      }
+    }
     var causa = String(it.causa || '').replace(/\s+/g, ' ').trim();
     if (cant > 0 && it.completo === false && causa.length < 3) {
       return { ok: false, motivo: 'causa_obligatoria' };
     }
   }
   if (!alguno) return { ok: false, motivo: 'entrega_vacia' };
+  if (requiereUso && !uso && !todosConUso) {
+    return { ok: false, motivo: 'uso_obligatorio' };
+  }
   return { ok: true };
 }
 
@@ -1112,10 +1126,14 @@ function enviarMailEntrega_(datos) {
   var entregado = 0;
   var pedido = 0;
   var pendiente = 0;
+  var usoCab = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+  var usosDistintos = [];
   var filas = items.map(function (it, i) {
     var cant = Number(String(it.cantidad || 0).replace(',', '.')) || 0;
     var ped = Number(String(it.pedido || cant).replace(',', '.')) || cant;
     var pend = Math.max(0, ped - cant);
+    var uIt = String(it.uso || it.uso_codigo || usoCab || '').replace(/[^0-9]/g, '');
+    if (uIt && usosDistintos.indexOf(uIt) < 0) usosDistintos.push(uIt);
     entregado += cant;
     pedido += ped;
     pendiente += pend;
@@ -1127,24 +1145,29 @@ function enviarMailEntrega_(datos) {
       pedido: cantidadTexto_(ped),
       entregado: cantidadTexto_(cant),
       pendiente: cantidadTexto_(pend),
+      uso: uIt,
       causa: (pend > 0 ? (it.causa || '') : '')
     };
   });
+  var tieneUsoPorLinea = usosDistintos.length > 1 || (usosDistintos.length === 1 && usoCab && usosDistintos[0] !== usoCab);
+  if (!usoCab && usosDistintos.length) usoCab = usosDistintos[0];
 
   var lineasTexto = items.map(function (it, i) {
     var cant = Number(String(it.cantidad || 0).replace(',', '.')) || 0;
     var ped = Number(String(it.pedido || cant).replace(',', '.')) || cant;
     var pend = Math.max(0, ped - cant);
+    var uIt = String(it.uso || it.uso_codigo || usoCab || '').replace(/[^0-9]/g, '');
     var fila = prefijo_(i + 1) + it.matricula + '\t' + (it.descripcion || '') + '\t' + (it.um || '') +
-               '\t' + cantidadTexto_(ped) + '\t' + cantidadTexto_(cant) + '\t' + cantidadTexto_(pend);
+               '\t' + cantidadTexto_(ped) + '\t' + cantidadTexto_(cant) + '\t' + cantidadTexto_(pend) +
+               (tieneUsoPorLinea ? '\t' + (uIt || '-') : '');
     if (pend > 0 && it.causa) fila += '\t' + it.causa;
     return fila;
   }).join('\n');
 
-  var impEntrega = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra) || datos.imputacion || '';
-  var usoEntregaTxt = datos.uso
-    ? (datos.uso + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : ''))
-    : '';
+  var impEntrega = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, usoCab, datos.obra) || datos.imputacion || '';
+  var usoEntregaTxt = tieneUsoPorLinea
+    ? ('Varios por línea (' + usosDistintos.join(', ') + ')')
+    : (usoCab ? (usoCab + (nombreUso_(usoCab) ? ' - ' + nombreUso_(usoCab) : '')) : '');
   var cuerpoTexto =
     'ENTREGA DE MATERIALES · PEDIDO ' + (datos.nro_pedido || '') + ' · REMITO ' + numeroRemito_(datos.nro_pedido) + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
@@ -1157,7 +1180,7 @@ function enviarMailEntrega_(datos) {
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones del despacho: ' + (datos.observaciones || '') + '\n' +
     repetir_('-', 62) + '\n' +
-    'N°\tMATRÍCULA\tDESCRIPCIÓN\tUM\tPEDIDO\tENTREGADO\tPENDIENTE\tCAUSA\n' + lineasTexto + '\n' + repetir_('-', 62) + '\n' +
+    'N°\tMATRÍCULA\tDESCRIPCIÓN\tUM\tPEDIDO\tENTREGADO\tPENDIENTE' + (tieneUsoPorLinea ? '\tUSO' : '') + '\tCAUSA\n' + lineasTexto + '\n' + repetir_('-', 62) + '\n' +
     'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
     ' · Pendiente ' + cantidadTexto_(pendiente) + '\n';
 
@@ -1168,9 +1191,10 @@ function enviarMailEntrega_(datos) {
     { titulo: 'UM', clave: 'um', ancho: '66px' },
     { titulo: 'Pedido', clave: 'pedido', tipo: 'num', ancho: '60px' },
     { titulo: 'Entregado', clave: 'entregado', tipo: 'num', ancho: '68px' },
-    { titulo: 'Pendiente', clave: 'pendiente', tipo: 'num', ancho: '68px' },
-    { titulo: 'Causa', clave: 'causa' }
+    { titulo: 'Pendiente', clave: 'pendiente', tipo: 'num', ancho: '68px' }
   ];
+  if (tieneUsoPorLinea) columnas.push({ titulo: 'Uso', clave: 'uso', tipo: 'mono', ancho: '60px' });
+  columnas.push({ titulo: 'Causa', clave: 'causa' });
   var paresEnt = [
     ['Remito', numeroRemito_(datos.nro_pedido)],
     ['Pedido', datos.nro_pedido || ''],
@@ -1183,14 +1207,20 @@ function enviarMailEntrega_(datos) {
   if (datos.cuenta) paresEnt.push(['Cuenta', datos.cuenta + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : '')]);
   if (datos.centro_costo) paresEnt.push(['Centro de costo', datos.centro_costo]);
   if (datos.ubicacion) paresEnt.push(['Localización', datos.ubicacion]);
-  if (datos.uso) paresEnt.push(['Uso', datos.uso + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : '')]);
+  if (tieneUsoPorLinea) {
+    paresEnt.push(['Uso', 'Varios por línea (' + usosDistintos.join(', ') + ')']);
+  } else if (usoCab) {
+    paresEnt.push(['Uso', usoCab + (nombreUso_(usoCab) ? ' — ' + nombreUso_(usoCab) : '')]);
+  }
   paresEnt.push(
     ['Imputación', impEntrega],
     ['Observaciones', datos.observaciones || '—']
   );
   var datosCab = datosHtml_(paresEnt);
-  var tabla = tablaHtml_(columnas, filas,
-    ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(pedido), cantidadTexto_(entregado), cantidadTexto_(pendiente), '']);
+  var pieTabla = ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(pedido), cantidadTexto_(entregado), cantidadTexto_(pendiente)];
+  if (tieneUsoPorLinea) pieTabla.push('');
+  pieTabla.push('');
+  var tabla = tablaHtml_(columnas, filas, pieTabla);
   var pie = 'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
             ' · Pendiente ' + cantidadTexto_(pendiente) + '.<br>' +
             'Las matrículas están en columna propia: se pueden seleccionar y copiar a Excel.';
@@ -1437,11 +1467,20 @@ function dispararGitHub_(datos) {
     var ubEnt = String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
     var obraEnt = norm_(datos.obra).slice(0, 8);
     var usoEnt = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+    if (!usoEnt && Array.isArray(datos.items)) {
+      for (var ui = 0; ui < datos.items.length; ui++) {
+        var itU = datos.items[ui];
+        var cU = Number(String(itU && itU.cantidad !== undefined ? itU.cantidad : 0).replace(',', '.')) || 0;
+        var codU = String((itU && (itU.uso || itU.uso_codigo)) || '').replace(/[^0-9]/g, '');
+        if (cU > 0 && codU) { usoEnt = codU; break; }
+      }
+    }
     if (ctaEnt) bloqueEntrega.cuenta = ctaEnt;
     if (ccEnt) bloqueEntrega.centro_costo = ccEnt;
     if (ubEnt) bloqueEntrega.ubicacion = ubEnt;
     if (obraEnt) bloqueEntrega.obra = obraEnt;
     if (usoEnt) bloqueEntrega.uso = usoEnt;
+    if (datos.uso_por_linea) bloqueEntrega.uso_por_linea = true;
     if (datos.uso_en_entrega) bloqueEntrega.uso_en_entrega = true;
     if (datos.imputacion_en_entrega) bloqueEntrega.imputacion_en_entrega = true;
     if (datos.proyecto_id) bloqueEntrega.proyecto_id = String(datos.proyecto_id).slice(0, 120);
@@ -1735,19 +1774,34 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, actualizado_en: '', proyectos: [] };
+    return { ok: true, version: 1, app_version: '2.5', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
+      app_version: '2.5',
       actualizado_en: String(data.actualizado_en || ''),
-      proyectos: Array.isArray(data.proyectos) ? data.proyectos : []
+      proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
+      eliminados: Array.isArray(data.eliminados) ? data.eliminados : []
     };
   } catch (e) {
     return { ok: false, motivo: 'indice_corrupto', detalle: String(e) };
   }
+}
+
+function clavesProyectoSet_(lista) {
+  var set = {};
+  for (var i = 0; i < (lista || []).length; i++) {
+    var p = lista[i];
+    if (!p) continue;
+    var idU = String(p.id || '').trim().toUpperCase();
+    var cr = claveRequerimientoProyecto_(p);
+    if (idU) set[idU] = true;
+    if (cr) set[cr] = true;
+  }
+  return set;
 }
 
 function cargarProyectoGitHub_(datos) {
@@ -1761,17 +1815,40 @@ function cargarProyectoGitHub_(datos) {
   if (!b64) return { ok: false, motivo: 'falta_archivo' };
   if (b64.length > MAX_PDF_BASE64_LEN) return { ok: false, motivo: 'archivo_muy_grande' };
 
+  var sincronizarCompleto = !!datos.sincronizar_completo;
+  var clavesRaw = Array.isArray(datos.claves_presentes) ? datos.claves_presentes : [];
+  var clavesPresentes = [];
+  var presentesSet = {};
+  for (var ck = 0; ck < clavesRaw.length; ck++) {
+    var vck = String(clavesRaw[ck] || '').trim().toUpperCase();
+    if (vck && !presentesSet[vck]) {
+      presentesSet[vck] = true;
+      clavesPresentes.push(vck);
+    }
+  }
+
   var listaRaw = Array.isArray(datos.proyectos) ? datos.proyectos : [];
-  if (!listaRaw.length) return { ok: false, motivo: 'sin_proyectos' };
+  if (!listaRaw.length && !(sincronizarCompleto && clavesPresentes.length)) {
+    return { ok: false, motivo: 'sin_proyectos' };
+  }
 
   var rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
   var ahora = ahoraTextoAr_();
+  var loteId = 'sync-' + Date.now();
   var nuevos = [];
   for (var i = 0; i < listaRaw.length; i++) {
     var normP = normalizarProyectoEntrada_(listaRaw[i], rutaPdf, legajo, usuario, ahora);
-    if (normP) nuevos.push(normP);
+    if (normP) {
+      nuevos.push(normP);
+      var nidU = String(normP.id || '').trim().toUpperCase();
+      var ncr = claveRequerimientoProyecto_(normP);
+      if (nidU && !presentesSet[nidU]) { presentesSet[nidU] = true; clavesPresentes.push(nidU); }
+      if (ncr && !presentesSet[ncr]) { presentesSet[ncr] = true; clavesPresentes.push(ncr); }
+    }
   }
-  if (!nuevos.length) return { ok: false, motivo: 'sin_items_proyecto' };
+  if (!nuevos.length && !(sincronizarCompleto && clavesPresentes.length)) {
+    return { ok: false, motivo: 'sin_items_proyecto' };
+  }
 
   var lock = null;
   try {
@@ -1916,9 +1993,21 @@ function cargarProyectoGitHub_(datos) {
       copiaNuevo.archivo_pdf = rutaPdfNuevo;
       agregar.push(copiaNuevo);
     }
+    var eliminar = [];
+    if (sincronizarCompleto && clavesPresentes.length) {
+      for (var ex = 0; ex < listaExist.length; ex++) {
+        var ep = listaExist[ex];
+        if (!ep) continue;
+        var eidU = String(ep.id || '').trim().toUpperCase();
+        var ecr = claveRequerimientoProyecto_(ep);
+        if ((eidU && presentesSet[eidU]) || (ecr && presentesSet[ecr])) continue;
+        eliminar.push({ idx: ex, proyecto: ep });
+      }
+    }
     return {
       agregar: agregar,
       actualizar: actualizar,
+      eliminar: eliminar,
       omitidos: omitidos,
       items_actualizados: itemsActualizados,
       items_agregados: itemsAgregados
@@ -1926,24 +2015,27 @@ function cargarProyectoGitHub_(datos) {
   }
 
   try {
-    // 1) Leer índice: agregar requerimientos nuevos y sobrescribir lo entregado en ERP
-    //    (con corte_version por ítem modificado para no duplicar ni pisar ítems sin cambios).
+    // 1) Leer índice: agregar requerimientos nuevos, sobrescribir lo entregado en ERP
+    //    (con corte_version por ítem modificado) y, si es PDF completo de obras aprobadas,
+    //    mover las ausentes a la papelera (indice.eliminados) para poder deshacer.
     var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
     if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
-    var indice = { version: 1, actualizado_en: '', proyectos: [] };
+    var indice = { version: 1, actualizado_en: '', proyectos: [], eliminados: [] };
     if (lectIdx.existe && lectIdx.texto) {
       try { indice = JSON.parse(lectIdx.texto); } catch (e) {}
       if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
+      if (!Array.isArray(indice.eliminados)) indice.eliminados = [];
     }
 
     var inicial = clasificarLote_(nuevos, indice.proyectos, rutaPdf);
-    if (!inicial.agregar.length && !inicial.actualizar.length) {
+    if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length) {
       return {
         ok: true,
         accion: 'proyecto_cargar',
         sin_cambios: true,
         guardados: [],
         actualizados: [],
+        eliminados: [],
         omitidos: inicial.omitidos,
         items_actualizados: 0,
         items_agregados: 0,
@@ -1961,7 +2053,9 @@ function cargarProyectoGitHub_(datos) {
       rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
       inicial = clasificarLote_(nuevos, indice.proyectos, rutaPdf);
     }
-    var todosTocados = inicial.agregar.concat(inicial.actualizar.map(function (a) { return a.proyecto; }));
+    var todosTocados = inicial.agregar
+      .concat(inicial.actualizar.map(function (a) { return a.proyecto; }))
+      .concat(inicial.eliminar.map(function (e) { return e.proyecto; }));
     var etiquetas = todosTocados.map(function (np) { return np.requerimiento || np.codigo || np.id; }).slice(0, 3).join(', ');
     var resPdf = ghEscribirArchivo_(
       rutaPdf, b64,
@@ -1972,23 +2066,25 @@ function cargarProyectoGitHub_(datos) {
       return { ok: false, motivo: 'error_subir_pdf', detalle: resPdf.detalle || ('HTTP ' + resPdf.code) };
     }
 
-    // 3) Persistir nuevos y actualizaciones ERP en proyectos/indice.json (reintento ante 409)
+    // 3) Persistir nuevos, actualizaciones ERP y bajas en proyectos/indice.json (reintento ante 409)
     var intentos = 0;
     while (intentos < 3) {
       intentos++;
       if (intentos > 1) {
         lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
         if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
-        indice = (lectIdx.existe && lectIdx.texto) ? JSON.parse(lectIdx.texto) : { version: 1, proyectos: [] };
+        indice = (lectIdx.existe && lectIdx.texto) ? JSON.parse(lectIdx.texto) : { version: 1, proyectos: [], eliminados: [] };
         if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
+        if (!Array.isArray(indice.eliminados)) indice.eliminados = [];
         inicial = clasificarLote_(nuevos, indice.proyectos, rutaPdf);
-        if (!inicial.agregar.length && !inicial.actualizar.length) {
+        if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length) {
           return {
             ok: true,
             accion: 'proyecto_cargar',
             sin_cambios: true,
             guardados: [],
             actualizados: [],
+            eliminados: [],
             omitidos: inicial.omitidos,
             items_actualizados: 0,
             items_agregados: 0,
@@ -1998,10 +2094,33 @@ function cargarProyectoGitHub_(datos) {
       }
       var guardados = [];
       var actualizados = [];
+      var bajas = [];
+      var papelera = Array.isArray(indice.eliminados) ? indice.eliminados.slice() : [];
       for (var u = 0; u < inicial.actualizar.length; u++) {
         var upd = inicial.actualizar[u];
         indice.proyectos[upd.idx] = upd.proyecto;
         actualizados.push(upd.proyecto);
+      }
+      if (inicial.eliminar.length) {
+        var quitarIdx = {};
+        for (var d = 0; d < inicial.eliminar.length; d++) quitarIdx[inicial.eliminar[d].idx] = true;
+        var restantes = [];
+        for (var r = 0; r < indice.proyectos.length; r++) {
+          if (quitarIdx[r]) {
+            var baja = JSON.parse(JSON.stringify(indice.proyectos[r]));
+            baja.eliminado_en = ahora;
+            baja.eliminado_por = usuario;
+            baja.eliminado_legajo = legajo;
+            baja.motivo_eliminacion = 'ausente_en_pdf_erp';
+            baja.lote_eliminacion = loteId;
+            papelera = papelera.filter(function (x) { return x && x.id !== baja.id; });
+            papelera.push(baja);
+            bajas.push(baja);
+          } else {
+            restantes.push(indice.proyectos[r]);
+          }
+        }
+        indice.proyectos = restantes;
       }
       for (var n = 0; n < inicial.agregar.length; n++) {
         var npAdd = JSON.parse(JSON.stringify(inicial.agregar[n]));
@@ -2009,6 +2128,17 @@ function cargarProyectoGitHub_(datos) {
         indice.proyectos.push(npAdd);
         guardados.push(npAdd);
       }
+      // Si una obra presente/agregada estaba en la papelera, retirarla de eliminados
+      var activosSet = clavesProyectoSet_(indice.proyectos);
+      for (var kp in presentesSet) { if (presentesSet.hasOwnProperty(kp)) activosSet[kp] = true; }
+      papelera = papelera.filter(function (x) {
+        if (!x) return false;
+        var xid = String(x.id || '').trim().toUpperCase();
+        var xcr = claveRequerimientoProyecto_(x);
+        return !(xid && activosSet[xid]) && !(xcr && activosSet[xcr]);
+      });
+      if (papelera.length) indice.eliminados = papelera.slice(-40);
+      else delete indice.eliminados;
       indice.version = 1;
       indice.actualizado_en = ahora;
       indice.proyectos.sort(function (a, b) {
@@ -2017,6 +2147,7 @@ function cargarProyectoGitHub_(datos) {
       var partesMsg = [];
       if (guardados.length) partesMsg.push('+' + guardados.length + ' nuevos');
       if (actualizados.length) partesMsg.push('~' + actualizados.length + ' act. ERP');
+      if (bajas.length) partesMsg.push('-' + bajas.length + ' bajas ERP');
       var jsonTexto = JSON.stringify(indice, null, 2) + '\n';
       var resIdx = ghEscribirArchivo_(
         PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(jsonTexto),
@@ -2030,6 +2161,8 @@ function cargarProyectoGitHub_(datos) {
           archivo_pdf: rutaPdf,
           guardados: guardados,
           actualizados: actualizados,
+          eliminados: bajas,
+          lote_eliminacion: bajas.length ? loteId : '',
           omitidos: inicial.omitidos,
           items_actualizados: inicial.items_actualizados,
           items_agregados: inicial.items_agregados,
@@ -2052,6 +2185,130 @@ function eliminarProyectoGitHub_(datos) {
   if (!puedeDespachar_(operador)) return { ok: false, motivo: 'no_autorizado' };
   var pid = String(datos.proyecto_id || datos.id || '').trim();
   if (!pid) return { ok: false, motivo: 'falta_proyecto_id' };
+  var definitivo = !!datos.definitivo;
+  var nombreOp = String(datos.usuario || NOMBRES_POR_LEGAJO[operador] || operador).slice(0, 80);
+
+  var lock = null;
+  try {
+    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+      lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+    }
+  } catch (e) {
+    return { ok: false, motivo: 'ocupado' };
+  }
+
+  function recolectarPdfsUsados_(arr) {
+    var mapa = {};
+    for (var ui = 0; ui < (arr || []).length; ui++) {
+      var xp = arr[ui];
+      if (!xp) continue;
+      if (xp.archivo_pdf) mapa[xp.archivo_pdf] = true;
+      if (Array.isArray(xp.historial_pdfs)) {
+        for (var uhi = 0; uhi < xp.historial_pdfs.length; uhi++) {
+          var uhp = xp.historial_pdfs[uhi] && xp.historial_pdfs[uhi].archivo_pdf;
+          if (uhp) mapa[uhp] = true;
+        }
+      }
+    }
+    return mapa;
+  }
+
+  try {
+    var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+    if (!lectIdx.ok || !lectIdx.existe) return { ok: false, motivo: 'proyecto_inexistente' };
+    var indice = JSON.parse(lectIdx.texto || '{"proyectos":[]}');
+    var lista = Array.isArray(indice.proyectos) ? indice.proyectos : [];
+    var papelera = Array.isArray(indice.eliminados) ? indice.eliminados : [];
+    var idx = -1;
+    for (var i = 0; i < lista.length; i++) {
+      if (lista[i] && lista[i].id === pid) { idx = i; break; }
+    }
+    var idxPap = -1;
+    if (idx < 0 && definitivo) {
+      for (var k = 0; k < papelera.length; k++) {
+        if (papelera[k] && papelera[k].id === pid) { idxPap = k; break; }
+      }
+    }
+    if (idx < 0 && idxPap < 0) return { ok: false, motivo: 'proyecto_inexistente' };
+
+    var eliminado = idx >= 0 ? lista.splice(idx, 1)[0] : papelera.splice(idxPap, 1)[0];
+    var ahora = ahoraTextoAr_();
+    var loteId = 'del-' + Date.now();
+    var entradaElim = null;
+    if (!definitivo) {
+      entradaElim = JSON.parse(JSON.stringify(eliminado));
+      entradaElim.eliminado_en = ahora;
+      entradaElim.eliminado_por = nombreOp;
+      entradaElim.eliminado_legajo = operador;
+      entradaElim.motivo_eliminacion = 'manual';
+      entradaElim.lote_eliminacion = loteId;
+      papelera = papelera.filter(function (x) { return x && x.id !== pid; });
+      papelera.push(entradaElim);
+    }
+    indice.version = 1;
+    indice.actualizado_en = ahora;
+    indice.proyectos = lista;
+    if (papelera.length) indice.eliminados = papelera.slice(-40);
+    else delete indice.eliminados;
+    var msgCommit = (definitivo ? 'Proyecto eliminado definitivo: ' : 'Proyecto enviado a papelera: ') +
+      (eliminado.codigo || eliminado.requerimiento || pid) + ' · Legajo ' + operador;
+    var resIdx = ghEscribirArchivo_(
+      PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(JSON.stringify(indice, null, 2) + '\n'),
+      msgCommit,
+      lectIdx.sha
+    );
+    if (!resIdx.ok) return { ok: false, motivo: 'error_guardar_indice', detalle: resIdx.detalle || '' };
+
+    // Solo borramos PDFs huérfanos en eliminación definitiva para permitir "Deshacer"
+    if (definitivo && datos.borrar_archivo !== false) {
+      var candidatosPdf = [];
+      if (eliminado.archivo_pdf) candidatosPdf.push(eliminado.archivo_pdf);
+      if (Array.isArray(eliminado.historial_pdfs)) {
+        for (var hi = 0; hi < eliminado.historial_pdfs.length; hi++) {
+          var hp = eliminado.historial_pdfs[hi] && eliminado.historial_pdfs[hi].archivo_pdf;
+          if (hp && candidatosPdf.indexOf(hp) < 0) candidatosPdf.push(hp);
+        }
+      }
+      var pdfsEnUso = recolectarPdfsUsados_(lista.concat(indice.eliminados || []));
+      for (var ci = 0; ci < candidatosPdf.length; ci++) {
+        var rutaCand = candidatosPdf[ci];
+        if (!pdfsEnUso[rutaCand]) {
+          var lp = ghLeerArchivo_(rutaCand);
+          if (lp.ok && lp.existe && lp.sha) {
+            ghBorrarArchivo_(rutaCand, 'Borra PDF sin uso: ' + rutaCand + ' · Legajo ' + operador, lp.sha);
+          }
+        }
+      }
+    }
+    return {
+      ok: true,
+      accion: 'proyecto_eliminar',
+      proyecto_id: pid,
+      definitivo: definitivo,
+      eliminado: entradaElim || eliminado,
+      indice: indice
+    };
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (e) {} }
+  }
+}
+
+function restaurarProyectoGitHub_(datos) {
+  if (!GH_TOKEN) return { ok: false, motivo: 'sin_token_github' };
+  var operador = norm_(datos.legajo || datos.admin_legajo);
+  if (!operador) return { ok: false, motivo: 'falta_legajo' };
+  var ids = [];
+  if (Array.isArray(datos.proyecto_ids)) {
+    for (var i = 0; i < datos.proyecto_ids.length; i++) {
+      var v = String(datos.proyecto_ids[i] || '').trim();
+      if (v && ids.indexOf(v) < 0) ids.push(v);
+    }
+  }
+  var unico = String(datos.proyecto_id || datos.id || '').trim();
+  if (unico && ids.indexOf(unico) < 0) ids.push(unico);
+  var lote = String(datos.lote_eliminacion || '').trim();
+  if (!ids.length && !lote) return { ok: false, motivo: 'falta_proyecto_id' };
 
   var lock = null;
   try {
@@ -2064,59 +2321,79 @@ function eliminarProyectoGitHub_(datos) {
   }
 
   try {
-    var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
-    if (!lectIdx.ok || !lectIdx.existe) return { ok: false, motivo: 'proyecto_inexistente' };
-    var indice = JSON.parse(lectIdx.texto || '{"proyectos":[]}');
-    var lista = Array.isArray(indice.proyectos) ? indice.proyectos : [];
-    var idx = -1;
-    for (var i = 0; i < lista.length; i++) {
-      if (lista[i] && lista[i].id === pid) { idx = i; break; }
+    var intentos = 0;
+    while (intentos < 3) {
+      intentos++;
+      var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+      if (!lectIdx.ok || !lectIdx.existe) return { ok: false, motivo: 'proyecto_inexistente' };
+      var indice = JSON.parse(lectIdx.texto || '{"proyectos":[]}');
+      var lista = Array.isArray(indice.proyectos) ? indice.proyectos : [];
+      var papelera = Array.isArray(indice.eliminados) ? indice.eliminados : [];
+      var objetivos = [];
+      var restantePap = [];
+      for (var p = 0; p < papelera.length; p++) {
+        var entry = papelera[p];
+        if (!entry) continue;
+        var coincide = (ids.length && ids.indexOf(String(entry.id || '').trim()) >= 0)
+          || (lote && String(entry.lote_eliminacion || '').trim() === lote);
+        if (coincide) objetivos.push(entry);
+        else restantePap.push(entry);
+      }
+      if (!objetivos.length) return { ok: false, motivo: 'proyecto_no_en_papelera', indice: indice };
+      var esGestor = puedeDespachar_(operador);
+      if (!esGestor) {
+        var todosPropios = objetivos.every(function (o) { return norm_(o.eliminado_legajo) === operador; });
+        if (!todosPropios) return { ok: false, motivo: 'no_autorizado' };
+      }
+      var activosSet = clavesProyectoSet_(lista);
+      var restaurados = [];
+      var omitidos = [];
+      for (var r = 0; r < objetivos.length; r++) {
+        var limpio = JSON.parse(JSON.stringify(objetivos[r]));
+        delete limpio.eliminado_en;
+        delete limpio.eliminado_por;
+        delete limpio.eliminado_legajo;
+        delete limpio.motivo_eliminacion;
+        delete limpio.lote_eliminacion;
+        var idU = String(limpio.id || '').trim().toUpperCase();
+        var cr = claveRequerimientoProyecto_(limpio);
+        if ((idU && activosSet[idU]) || (cr && activosSet[cr])) {
+          omitidos.push(limpio.requerimiento || limpio.codigo || limpio.id);
+          continue;
+        }
+        if (idU) activosSet[idU] = true;
+        if (cr) activosSet[cr] = true;
+        lista.push(limpio);
+        restaurados.push(limpio);
+      }
+      lista.sort(function (a, b) {
+        return String((b && (b.erp_actualizado_en || b.subido_en)) || '').localeCompare(String((a && (a.erp_actualizado_en || a.subido_en)) || ''));
+      });
+      indice.version = 1;
+      indice.actualizado_en = ahoraTextoAr_();
+      indice.proyectos = lista;
+      if (restantePap.length) indice.eliminados = restantePap;
+      else delete indice.eliminados;
+      var etiq = restaurados.map(function (x) { return x.codigo || x.requerimiento || x.id; }).slice(0, 3).join(', ') || 'papelera';
+      var resIdx = ghEscribirArchivo_(
+        PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(JSON.stringify(indice, null, 2) + '\n'),
+        'Proyecto(s) restaurado(s): ' + etiq + (restaurados.length > 3 ? ' (+' + (restaurados.length - 3) + ')' : '') + ' · Legajo ' + operador,
+        lectIdx.sha
+      );
+      if (resIdx.ok) {
+        return {
+          ok: true,
+          accion: 'proyecto_restaurar',
+          restaurados: restaurados,
+          omitidos: omitidos,
+          indice: indice
+        };
+      }
+      if (resIdx.code !== 409) {
+        return { ok: false, motivo: 'error_guardar_indice', detalle: resIdx.detalle || ('HTTP ' + resIdx.code) };
+      }
     }
-    if (idx < 0) return { ok: false, motivo: 'proyecto_inexistente' };
-    var eliminado = lista.splice(idx, 1)[0];
-    var ahora = ahoraTextoAr_();
-    indice.version = 1;
-    indice.actualizado_en = ahora;
-    indice.proyectos = lista;
-    var resIdx = ghEscribirArchivo_(
-      PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(JSON.stringify(indice, null, 2) + '\n'),
-      'Proyecto eliminado: ' + (eliminado.codigo || pid) + ' · Legajo ' + operador,
-      lectIdx.sha
-    );
-    if (!resIdx.ok) return { ok: false, motivo: 'error_guardar_indice', detalle: resIdx.detalle || '' };
-
-    if (datos.borrar_archivo !== false) {
-      var candidatosPdf = [];
-      if (eliminado.archivo_pdf) candidatosPdf.push(eliminado.archivo_pdf);
-      if (Array.isArray(eliminado.historial_pdfs)) {
-        for (var hi = 0; hi < eliminado.historial_pdfs.length; hi++) {
-          var hp = eliminado.historial_pdfs[hi] && eliminado.historial_pdfs[hi].archivo_pdf;
-          if (hp && candidatosPdf.indexOf(hp) < 0) candidatosPdf.push(hp);
-        }
-      }
-      var pdfsEnUso = {};
-      for (var ui = 0; ui < lista.length; ui++) {
-        var xp = lista[ui];
-        if (!xp) continue;
-        if (xp.archivo_pdf) pdfsEnUso[xp.archivo_pdf] = true;
-        if (Array.isArray(xp.historial_pdfs)) {
-          for (var uhi = 0; uhi < xp.historial_pdfs.length; uhi++) {
-            var uhp = xp.historial_pdfs[uhi] && xp.historial_pdfs[uhi].archivo_pdf;
-            if (uhp) pdfsEnUso[uhp] = true;
-          }
-        }
-      }
-      for (var ci = 0; ci < candidatosPdf.length; ci++) {
-        var rutaCand = candidatosPdf[ci];
-        if (!pdfsEnUso[rutaCand]) {
-          var lp = ghLeerArchivo_(rutaCand);
-          if (lp.ok && lp.existe && lp.sha) {
-            ghBorrarArchivo_(rutaCand, 'Borra PDF sin uso: ' + rutaCand + ' · Legajo ' + operador, lp.sha);
-          }
-        }
-      }
-    }
-    return { ok: true, accion: 'proyecto_eliminar', proyecto_id: pid, indice: indice };
+    return { ok: false, motivo: 'conflicto_indice' };
   } finally {
     if (lock) { try { lock.releaseLock(); } catch (e) {} }
   }

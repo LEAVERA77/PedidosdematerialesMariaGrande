@@ -365,6 +365,26 @@ def correr():
                and len(p_upd["items"]) == 3 and p_upd["items"][2]["linea"] == 3 and p_upd["items"][2].get("corte_version") == 2,
                "fusionar_proyectos sobrescribe ERP solo en ítems cambiados (corte_version=2), conserva metadatos e ítem intacto y agrega nuevos ítems")
 
+            # 12b) fusionar_proyectos con eliminar_ausentes=True (PDF completo de obras aprobadas)
+            bajas_sync = []
+            g_s, om_s = pproy.fusionar_proyectos(
+                idx_m,
+                [{"id": "SIN-COD__2563914", "requerimiento": "2563914", "items": []}],
+                eliminar_ausentes=True, usuario="VERA", legajo="10246", eliminados_out=bajas_sync,
+            )
+            ok(bajas_sync == ["26P03M12_1"] and len(idx_m["proyectos"]) == 1
+               and idx_m["proyectos"][0]["id"] == "SIN-COD__2563914"
+               and len(idx_m.get("eliminados") or []) == 1
+               and idx_m["eliminados"][0]["id"] == "26P03M12__26P03M12_1"
+               and idx_m["eliminados"][0]["motivo_eliminacion"] == "ausente_en_pdf_erp",
+               "fusionar_proyectos(eliminar_ausentes=True) mueve obras faltantes del PDF a eliminados")
+            # Si la obra vuelve a figurar en un PDF posterior, sale de eliminados
+            pproy.fusionar_proyectos(idx_m, [
+                {"id": "26P03M12__26P03M12_1", "requerimiento": "26P03M12_1", "items": []},
+            ])
+            ok(len(idx_m["proyectos"]) == 2 and len(idx_m.get("eliminados") or []) == 0,
+               "reincorporar una obra quita su copia previa de eliminados")
+
             # 13) revertir_pedido_prueba.py: últimos 4 dígitos, dry-run, --aplicar y ambigüedad
             import revertir_pedido_prueba as rev
             with redirect_stdout(io.StringIO()):

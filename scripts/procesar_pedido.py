@@ -979,13 +979,17 @@ def _limpiar_item_entrega(it, permitidos):
     matricula = normalizar_matricula(it.get("matricula"))
     cantidad = a_float(it.get("cantidad"), 0.0)
     causa = _texto_causa(it.get("causa"))
+    uso_raw = it.get("uso") or it.get("uso_codigo") or ""
+    uso = re.sub(r"[^0-9]", "", str(uso_raw))
     if not matricula:
         raise ErrorPedido("item_sin_matricula")
     if matricula not in permitidos:
         raise ErrorPedido("item_fuera_del_pedido")
     if cantidad < 0 or cantidad > MAX_CANTIDAD:
         raise ErrorPedido("cantidad_invalida")
-    return {"matricula": matricula, "cantidad": cantidad, "causa": causa}
+    if uso and not re.fullmatch(r"[0-9]{4,5}", uso):
+        raise ErrorPedido("uso_invalido")
+    return {"matricula": matricula, "cantidad": cantidad, "causa": causa, "uso": uso}
 
 
 # ---------------------------------------------------------------------------
@@ -1189,21 +1193,15 @@ def registrar_entrega(datos):
 
     uso_actual = re.sub(r"[^0-9]", "", str(reg.get("USO") or ""))
     uso_nuevo = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
-    uso_final = uso_actual
-    if not uso_actual:
-        if not uso_nuevo:
-            raise ErrorPedido("uso_obligatorio")
-        usos_validos = dict(plan_usos())
-        usos_validos.update(cargar_usos_personalizados())
-        if uso_nuevo not in usos_validos:
+    usos_validos_cache = None
+
+    def _validar_uso(codigo_uso: str) -> None:
+        nonlocal usos_validos_cache
+        if usos_validos_cache is None:
+            usos_validos_cache = dict(plan_usos())
+            usos_validos_cache.update(cargar_usos_personalizados())
+        if codigo_uso not in usos_validos_cache:
             raise ErrorPedido("uso_invalido")
-        uso_final = uso_nuevo
-    elif uso_nuevo and uso_nuevo != uso_actual:
-        usos_validos = dict(plan_usos())
-        usos_validos.update(cargar_usos_personalizados())
-        if uso_nuevo not in usos_validos:
-            raise ErrorPedido("uso_invalido")
-        uso_final = uso_nuevo
 
     ws_d = wb["Detalle"]
     cab_d, _ = filas_como_dict(ws_d)
@@ -1223,10 +1221,34 @@ def registrar_entrega(datos):
     if not isinstance(items, list) or not items:
         raise ErrorPedido("sin_items")
 
-    # Validación total o nada
+    # Validación total o nada (incluyendo uso opcional por línea entregada)
     limpios = [_limpiar_item_entrega(it, lineas.keys()) for it in items]
-    if not any(x["cantidad"] > 0 for x in limpios):
+    entregados_limpios = [x for x in limpios if x["cantidad"] > 0]
+    if not entregados_limpios:
         raise ErrorPedido("entrega_vacia")
+    for x in entregados_limpios:
+        if x["uso"]:
+            _validar_uso(x["uso"])
+    if not uso_actual and not uso_nuevo:
+        if all(x["uso"] for x in entregados_limpios):
+            uso_nuevo = entregados_limpios[0]["uso"]
+        else:
+            raise ErrorPedido("uso_obligatorio")
+    uso_final = uso_actual
+    if not uso_actual:
+        _validar_uso(uso_nuevo)
+        uso_final = uso_nuevo
+    elif uso_nuevo and uso_nuevo != uso_actual:
+        _validar_uso(uso_nuevo)
+        uso_final = uso_nuevo
+
+    usos_ent_distintos = sorted({(x["uso"] or uso_final) for x in entregados_limpios if (x["uso"] or uso_final)})
+    hay_uso_por_linea = any(x["uso"] for x in entregados_limpios) and (
+        len(usos_ent_distintos) > 1 or bool(datos.get("uso_por_linea")) or any(x["uso"] and x["uso"] != uso_final for x in entregados_limpios)
+    )
+    if hay_uso_por_linea and "USO" not in col:
+        cab_d = asegurar_columnas(ws_d, ["USO"])
+        col = {nombre: i for i, nombre in enumerate(cab_d, start=1)}
 
     detalle_final = []
     for matricula, fila_celda in lineas.items():
@@ -1235,6 +1257,7 @@ def registrar_entrega(datos):
         caja = next((x for x in limpios if x["matricula"] == matricula), None)
         causa = caja["causa"] if caja else ""
         entregada = caja["cantidad"] if caja else 0.0
+        uso_linea = (caja["uso"] if (caja and caja.get("uso")) else "") or (uso_final if hay_uso_por_linea and entregada > 0 else "")
         pendiente_previo = max(0.0, cantidad - entregada_previa)
         if entregada > pendiente_previo + 0.0001:
             raise ErrorPedido("entrega_mayor_al_pendiente")
@@ -1257,6 +1280,7 @@ def registrar_entrega(datos):
             "entregado_ahora": entregada,
             "pendiente": pendiente,
             "causa": causa,
+            "uso": uso_linea,
             "estado": estado,
             "fila": fila_celda,
         })
@@ -1270,6 +1294,8 @@ def registrar_entrega(datos):
             fila_celda[col["CAUSA"] - 1].value = causa
         if "ESTADO" in col:
             fila_celda[col["ESTADO"] - 1].value = estado
+        if uso_linea and "USO" in col:
+            ws_d.cell(row=fila_celda[0].row, column=col["USO"], value=uso_linea)
 
     total_pedido = sum(d["cantidad"] for d in detalle_final)
     total_entregado = sum(d["entregado"] for d in detalle_final)
@@ -1323,16 +1349,27 @@ def registrar_entrega(datos):
             if "IMPUTACIÓN" in cabecera:
                 ws_p.cell(row=fila_pedido, column=cabecera.index("IMPUTACIÓN") + 1, value=imputacion_final)
         for df in detalle_final:
-            if imp_calc and "IMPUTACIÓN" in col:
-                df["fila"][col["IMPUTACIÓN"] - 1].value = imputacion_final
+            if "IMPUTACIÓN" in col:
+                uso_df = df.get("uso") or uso_final
+                imp_df = armar_imputacion(cta_final, cc_final, ub_final or "1551", uso_df, obra_final) or imp_calc
+                if imp_df:
+                    ws_d.cell(row=df["fila"][0].row, column=col["IMPUTACIÓN"], value=imp_df)
             if obra_final and obra_final != obra_actual and "CÓDIGO DE OBRA" in col:
-                df["fila"][col["CÓDIGO DE OBRA"] - 1].value = obra_final
+                ws_d.cell(row=df["fila"][0].row, column=col["CÓDIGO DE OBRA"], value=obra_final)
+    elif hay_uso_por_linea and "IMPUTACIÓN" in col:
+        for df in detalle_final:
+            if df.get("uso"):
+                imp_df = armar_imputacion(cta_final, cc_final, ub_final or "1551", df["uso"], obra_final)
+                if imp_df:
+                    ws_d.cell(row=df["fila"][0].row, column=col["IMPUTACIÓN"], value=imp_df)
     if "OBSERVACIONES" in cabecera:
         ws_p.cell(row=fila_pedido, column=cabecera.index("OBSERVACIONES") + 1,
                   value=(str(reg.get("OBSERVACIONES") or "") + " | Despacho: " + obs_despacho).strip(" |")[:500])
 
     nota_imp = ""
-    if cambio_imp:
+    if len(usos_ent_distintos) > 1:
+        nota_imp = f" · usos por línea: {', '.join(usos_ent_distintos)}"
+    elif cambio_imp:
         nota_imp = f" · imputación asignada {imputacion_final}" if (cta_final != cta_actual or cc_final != cc_actual or ub_final != ub_actual or obra_final != obra_actual) else f" · uso asignado {uso_final}"
     agregar_bitacora(wb, {**datos, "nro_pedido": nro}, "ENTREGA", operador, nombre_operador,
                      f"Remito {numero_remito} · entregado {cantidad_texto(total_entregado)} de "

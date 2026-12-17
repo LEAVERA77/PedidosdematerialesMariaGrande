@@ -697,6 +697,10 @@ def fusionar_proyectos(
     sobrescribir: bool = False,
     reiniciar_corte: bool = False,
     actualizar_erp: bool = True,
+    eliminar_ausentes: bool = False,
+    usuario: str = "",
+    legajo: str = "",
+    eliminados_out: list[str] | None = None,
 ) -> tuple[list[str], list[str]]:
     existentes_id = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
     existentes_req = {}
@@ -706,9 +710,14 @@ def fusionar_proyectos(
             existentes_req[cr] = i
     guardados: list[str] = []
     omitidos: list[str] = []
+    presentes: set[str] = set()
     for p in nuevos:
         pid = p["id"]
         creq = clave_requerimiento(p)
+        if pid:
+            presentes.add(str(pid).strip().upper())
+        if creq:
+            presentes.add(creq)
         idx_prev = existentes_req.get(creq) if creq in existentes_req else existentes_id.get(pid)
         if idx_prev is not None:
             if not sobrescribir:
@@ -745,6 +754,41 @@ def fusionar_proyectos(
             if creq:
                 existentes_req[creq] = pos
             guardados.append(creq or pid)
+
+    # Quitar de la papelera cualquier obra que volvió a aparecer en el PDF
+    if presentes and isinstance(indice.get("eliminados"), list):
+        indice["eliminados"] = [
+            e for e in indice["eliminados"]
+            if str(e.get("id") or "").strip().upper() not in presentes
+            and clave_requerimiento(e) not in presentes
+        ]
+
+    # Si es un PDF completo de obras aprobadas, mover las ausentes a eliminados (deshacer)
+    if eliminar_ausentes and presentes:
+        import copy
+        ts = ahora_iso()
+        lote_id = f"sync-{int(datetime.now(TZ_AR).timestamp())}"
+        papelera = list(indice.get("eliminados") or []) if isinstance(indice.get("eliminados"), list) else []
+        restantes = []
+        for p in indice["proyectos"]:
+            pid_u = str(p.get("id") or "").strip().upper()
+            cr = clave_requerimiento(p)
+            if (pid_u and pid_u in presentes) or (cr and cr in presentes):
+                restantes.append(p)
+                continue
+            etiq = cr or p.get("id") or ""
+            copia = copy.deepcopy(p)
+            copia["eliminado_en"] = ts
+            copia["eliminado_por"] = usuario or ""
+            copia["eliminado_legajo"] = legajo or ""
+            copia["motivo_eliminacion"] = "ausente_en_pdf_erp"
+            copia["lote_eliminacion"] = lote_id
+            papelera.append(copia)
+            if eliminados_out is not None:
+                eliminados_out.append(etiq)
+        indice["proyectos"] = restantes
+        if papelera:
+            indice["eliminados"] = papelera[-40:]
     return guardados, omitidos
 
 
@@ -754,6 +798,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--copiar", action="store_true", help="Copia el archivo a proyectos/pdfs/")
     parser.add_argument("--sobrescribir", action="store_true", help="Reemplaza proyectos ya existentes")
     parser.add_argument("--reiniciar-corte", action="store_true", help="Al sobrescribir, toma el pendiente del nuevo PDF como base")
+    parser.add_argument("--sincronizar", action="store_true", help="Considera el archivo como listado completo y mueve las obras ausentes a la papelera")
     parser.add_argument("--reindexar", action="store_true", help="Escanea todos los PDFs/Excel en proyectos/pdfs/")
     parser.add_argument("--usuario", default="", help="Nombre de quien carga")
     parser.add_argument("--legajo", default="", help="Legajo de quien carga")
@@ -817,11 +862,22 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.copy2(ruta, destino)
 
     indice = leer_indice()
-    guardados, omitidos = fusionar_proyectos(indice, nuevos, sobrescribir=args.sobrescribir,
-                                             reiniciar_corte=args.reiniciar_corte)
-    if guardados:
+    bajas: list[str] = []
+    guardados, omitidos = fusionar_proyectos(
+        indice, nuevos,
+        sobrescribir=args.sobrescribir,
+        reiniciar_corte=args.reiniciar_corte,
+        eliminar_ausentes=args.sincronizar,
+        usuario=args.usuario,
+        legajo=args.legajo,
+        eliminados_out=bajas,
+    )
+    if guardados or bajas:
         guardar_indice(indice)
-    print(f"Guardados (nuevos/act. ERP): {guardados} · Omitidos (sin cambios): {omitidos}")
+    msg = f"Guardados (nuevos/act. ERP): {guardados} · Omitidos (sin cambios): {omitidos}"
+    if args.sincronizar:
+        msg += f" · Bajas (ausentes en PDF): {bajas}"
+    print(msg)
     return 0
 
 

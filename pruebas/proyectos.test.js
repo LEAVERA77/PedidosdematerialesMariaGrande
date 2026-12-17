@@ -186,7 +186,7 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.4) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.5) en sandbox VM');
 function crearSandboxGas(ghHandler) {
   const props = {};
   const mails = [];
@@ -246,7 +246,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.4', 'doGet reporta versión 2.4');
+  ok(ping.version === '2.5', 'doGet reporta versión 2.5');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -455,15 +455,71 @@ function crearSandboxGas(ghHandler) {
      'enviarMailEntrega_ solo incluye materiales entregados (> 0)');
 
   // Borrar el nuevo SIN-COD__2563914 primero para probar borrado limpio del original
-  const rDelNull = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: 'SIN-COD__2563914' }) } }).getContent());
-  ok(rDelNull.ok === true, 'proyecto_eliminar borra SIN-COD__2563914');
+  // Entrega con uso distinto por línea (sin uso en cabecera) -> válida, 8 claves en dispatch, mail con columna Uso
+  const rUsoLin = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'pedido_entregar', nro_pedido: 'P-20261217-120000-9999', legajo: '11123', legajo_pedido: '10486',
+    obra: '00000000', cuenta: '5120100', centro_costo: '0253', ubicacion: '1551',
+    uso: '', uso_en_entrega: true, uso_por_linea: true, imputacion_en_entrega: true,
+    observaciones: 'Entrega con dos usos',
+    items: [
+      { matricula: '01710003501', descripcion: 'Llave A', um: 'Pieza', pedido: 2, cantidad: 1, uso: '3401', causa: 'falta stock' },
+      { matricula: '03102013525', descripcion: 'Cable B', um: 'Metro', pedido: 5, cantidad: 5, uso: '3403', causa: '' }
+    ]
+  }) } }).getContent());
+  ok(rUsoLin.ok === true, 'Code.gs acepta entrega con uso distinto por línea (sin uso en cabecera)');
+  const ultimoDisp = fetches3.slice().reverse().find(f => /\/dispatches/.test(f.url));
+  const payloadDisp = ultimoDisp ? JSON.parse(ultimoDisp.opts.payload).client_payload : null;
+  ok(payloadDisp && Object.keys(payloadDisp).length <= 10 && payloadDisp.entrega && payloadDisp.entrega.uso === '3401' && payloadDisp.entrega.uso_por_linea === true,
+     'dispatch con uso por línea mantiene <= 10 claves de primer nivel y completa uso fallback');
+  const ultimoMail = mails3[mails3.length - 1];
+  ok(ultimoMail && /Varios por línea \(3401, 3403\)/.test(ultimoMail.body) && />Uso</.test(ultimoMail.htmlBody),
+     'mail de entrega con usos distintos agrega columna Uso y resumen de usos');
+
+  // Sincronización completa de PDF: quitar obras ausentes incluso si proyectos=[] (sin altas ni cambios)
+  const rSync = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
+    nombre_archivo: 'aprobadas-enero.pdf',
+    archivo_base64: Buffer.from('%PDF-1.4-SYNC').toString('base64'),
+    proyectos: [],
+    sincronizar_completo: true,
+    claves_presentes: ['26P50M01_1']
+  }) } }).getContent());
+  ok(rSync.ok === true && Array.isArray(rSync.eliminados) && rSync.eliminados.length === 1
+     && rSync.eliminados[0].id === 'SIN-COD__2563914' && rSync.indice.proyectos.length === 1
+     && Array.isArray(rSync.indice.eliminados) && rSync.indice.eliminados.length === 1,
+     'sincronizar_completo=true quita obras ausentes del PDF y las manda a papelera (aun con proyectos=[])');
+
+  // Restaurar por lote_eliminacion (deshacer sincronización)
+  const rRestSyncDeny = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_restaurar', legajo: '11188', lote_eliminacion: rSync.lote_eliminacion
+  }) } }).getContent());
+  ok(rRestSyncDeny.ok === false && rRestSyncDeny.motivo === 'no_autorizado',
+     'proyecto_restaurar bloquea a un tercero no autorizado');
+  const rRestSync = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_restaurar', legajo: '10246', lote_eliminacion: rSync.lote_eliminacion
+  }) } }).getContent());
+  ok(rRestSync.ok === true && rRestSync.restaurados.length === 1 && rRestSync.indice.proyectos.length === 2
+     && !rRestSync.restaurados[0].eliminado_en && !(rRestSync.indice.eliminados || []).length,
+     'proyecto_restaurar deshace la baja por lote y limpia metadatos de papelera');
+
+  // Borrado normal (soft delete) -> mueve a papelera y conserva PDFs para deshacer
+  const rDelSoft = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
+  ok(rDelSoft.ok === true && rDelSoft.definitivo === false && !!repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf']
+     && (rDelSoft.indice.eliminados || []).length === 1 && rDelSoft.indice.proyectos.length === 1,
+     'proyecto_eliminar (normal) envía a papelera y conserva PDF para permitir deshacer');
+  const rRestManual = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_restaurar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
+  ok(rRestManual.ok === true && rRestManual.restaurados.length === 1 && rRestManual.indice.proyectos.length === 2,
+     'proyecto_restaurar devuelve al listado el proyecto borrado manualmente');
+
+  const rDelNull = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: 'SIN-COD__2563914', definitivo: true }) } }).getContent());
+  ok(rDelNull.ok === true, 'proyecto_eliminar definitivo borra SIN-COD__2563914');
 
   const rDelDeny = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '11188', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
   ok(rDelDeny.ok === false && rDelDeny.motivo === 'no_autorizado', 'proyecto_eliminar bloquea legajo no autorizado');
 
-  const rDelOk = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
+  const rDelOk = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1', definitivo: true }) } }).getContent());
   ok(rDelOk.ok === true && !repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'] && !repoFiles[rMix.archivo_pdf] && rDelOk.indice.proyectos.length === 0,
-     'proyecto_eliminar borra proyecto y PDFs huérfanos (actual e historial)');
+     'proyecto_eliminar definitivo borra proyecto y PDFs huérfanos (actual e historial)');
 }
 
 console.log('\n• Invariantes del build (index.html y src/app.js)');
@@ -515,7 +571,7 @@ async function correrDom() {
           return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, nro_pedido: body.nro_pedido, remito: 'R-TEST', mail: { enviado: true, para: ['EECKERT@ENERSA.COM.AR'] } }) };
         }
         if (u.indexOf('proyectos=1') >= 0) {
-          return { ok: true, status: 200, json: async () => Object.assign({ ok: true }, INDICE_REAL) };
+          return { ok: true, status: 200, json: async () => Object.assign({ ok: true, app_version: '2.5', eliminados: [] }, INDICE_REAL) };
         }
         if (u.indexOf('Pedidos_Maria_Grande.xlsx') >= 0) {
           const buf = new ArrayBuffer(8);
