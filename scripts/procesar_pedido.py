@@ -305,9 +305,9 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
         if not nro:
             continue
         p_ver = a_entero(p.get("PDF_VERSION"), 1) or 1
-        meta_pedidos[nro] = {"estado": est, "cuenta_entrega": (not corte_en) or (p_ver >= pdf_version)}
+        meta_pedidos[nro] = {"estado": est, "pdf_version": p_ver}
 
-    ent_app: dict[str, float] = {}
+    ent_por_mat: dict[str, list[tuple[int, float]]] = {}
     cur_app: dict[str, float] = {}
     refs: dict[str, list[str]] = {}
     for d in detalles:
@@ -321,8 +321,8 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
         cant = a_float(d.get("CANTIDAD"), 0.0)
         ent = a_float(d.get("CANTIDAD ENTREGADA"), 0.0)
         pend = max(0.0, round(cant - ent, 3))
-        if info["cuenta_entrega"] and ent > 0:
-            ent_app[mat] = round(ent_app.get(mat, 0.0) + ent, 3)
+        if ent > 0:
+            ent_por_mat.setdefault(mat, []).append((info["pdf_version"], ent))
         if info["estado"] in ("PENDIENTE", "PARCIAL") and pend > 0:
             cur_app[mat] = round(cur_app.get(mat, 0.0) + pend, 3)
         refs.setdefault(mat, [])
@@ -338,7 +338,9 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
         ent_pdf = a_float(it.get("cantidad_entregada_pdf"), 0.0)
         pend_raw = it.get("cantidad_pendiente_pdf")
         pend_pdf = a_float(pend_raw, max(0.0, tot_pdf - ent_pdf)) if pend_raw is not None else max(0.0, tot_pdf - ent_pdf)
-        ea = ent_app.get(mat, 0.0)
+        corte_item = a_entero(it.get("corte_version"), 0) or 0
+        version_corte = corte_item if corte_item > 1 else (pdf_version if corte_en else 0)
+        ea = round(sum(ev for pv, ev in ent_por_mat.get(mat, []) if not version_corte or pv >= version_corte), 3)
         ca = cur_app.get(mat, 0.0)
         disp = max(0.0, round(pend_pdf - ea - ca, 3))
         saldos[mat] = {
@@ -1284,6 +1286,18 @@ def registrar_entrega(datos):
     ws_p.cell(row=fila_pedido, column=cabecera.index("FECHA ENTREGA") + 1, value=datetime.now().strftime("%Y-%m-%d %H:%M"))
     ws_p.cell(row=fila_pedido, column=cabecera.index("ENTREGADO POR") + 1,
               value=f"{nombre_operador} · Leg. {operador}")
+    # Si el pedido era PENDIENTE (sin entregas previas) y el proyecto ya avanzó de
+    # pdf_version por una actualización del ERP, se alinea PDF_VERSION para que esta
+    # entrega posterior al corte sí se compute en el saldo.
+    if estado_actual == "PENDIENTE" and "PDF_VERSION" in cabecera and "PROYECTO_ID" in cabecera:
+        pid_reg = str(reg.get("PROYECTO_ID") or "").strip()
+        if pid_reg:
+            p_info = cargar_indice_proyectos().get(pid_reg)
+            if p_info:
+                ver_act = int(p_info.get("pdf_version") or 1)
+                ver_ped = a_entero(reg.get("PDF_VERSION"), 1) or 1
+                if ver_act > ver_ped:
+                    ws_p.cell(row=fila_pedido, column=cabecera.index("PDF_VERSION") + 1, value=ver_act)
     imputacion_final = str(reg.get("IMPUTACIÓN") or "")
     cambio_imp = (
         (cta_final and cta_final != cta_actual)

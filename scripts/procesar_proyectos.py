@@ -610,11 +610,93 @@ def guardar_indice(indice: dict[str, Any], ruta: Path = INDICE_PATH) -> None:
     ruta.write_text(json.dumps(indice, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
 
+def fusionar_erp_proyecto(
+    prev: dict[str, Any],
+    nuevo: dict[str, Any],
+    ahora: str | None = None,
+) -> tuple[bool, dict[str, Any], int, int]:
+    """Sobrescribe solo lo entregado/pendiente/total del ERP en un requerimiento existente.
+
+    Conserva metadatos, líneas y materiales que no cambiaron (respetando sus
+    entregas hechas en la app aún no pasadas al ERP). En los ítems que sí
+    cambiaron en el ERP, asigna ``corte_version = nueva_ver`` para reemplazar
+    entregas previas sin restarlas dos veces. También agrega materiales nuevos.
+    """
+    import copy
+
+    ts = ahora or ahora_iso()
+    ver_prev = int(prev.get("pdf_version") or 1)
+    nueva_ver = ver_prev + 1
+    copia = copy.deepcopy(prev)
+    items_prev = list(copia.get("items") or [])
+    por_mat = {normalizar_matricula(it.get("matricula")): i for i, it in enumerate(items_prev) if it.get("matricula")}
+    usadas = {int(it["linea"]) for it in items_prev if isinstance(it.get("linea"), int) and it["linea"] >= 1}
+
+    actualizados = 0
+    agregados = 0
+    for nit in (nuevo.get("items") or []):
+        mat = normalizar_matricula(nit.get("matricula"))
+        if not mat:
+            continue
+        tot_n = numero_limpio(float(nit.get("cantidad_total") or 0))
+        ent_n = numero_limpio(float(nit.get("cantidad_entregada_pdf") or 0))
+        pend_raw = nit.get("cantidad_pendiente_pdf")
+        pend_n = numero_limpio(float(pend_raw if pend_raw is not None else max(0.0, float(tot_n) - float(ent_n))))
+        if mat in por_mat:
+            pit = items_prev[por_mat[mat]]
+            tot_p = float(pit.get("cantidad_total") or 0)
+            ent_p = float(pit.get("cantidad_entregada_pdf") or 0)
+            pend_p = float(pit.get("cantidad_pendiente_pdf") if pit.get("cantidad_pendiente_pdf") is not None else max(0.0, tot_p - ent_p))
+            if abs(float(ent_n) - ent_p) > 1e-6 or abs(float(pend_n) - pend_p) > 1e-6 or abs(float(tot_n) - tot_p) > 1e-6:
+                pit["cantidad_total"] = tot_n
+                pit["cantidad_entregada_pdf"] = ent_n
+                pit["cantidad_pendiente_pdf"] = pend_n
+                pit["corte_version"] = nueva_ver
+                actualizados += 1
+        else:
+            nuevo_it = copy.deepcopy(nit)
+            ln = normalizar_linea(nuevo_it.get("linea"))
+            if ln is None or ln in usadas:
+                ln = max(usadas, default=0) + 1
+            usadas.add(ln)
+            nuevo_it["linea"] = ln
+            nuevo_it["matricula"] = mat
+            nuevo_it["cantidad_total"] = tot_n
+            nuevo_it["cantidad_entregada_pdf"] = ent_n
+            nuevo_it["cantidad_pendiente_pdf"] = pend_n
+            if float(ent_n) > 0:
+                nuevo_it["corte_version"] = nueva_ver
+            por_mat[mat] = len(items_prev)
+            items_prev.append(nuevo_it)
+            agregados += 1
+
+    if actualizados == 0 and agregados == 0:
+        return False, prev, 0, 0
+
+    copia["items"] = items_prev
+    copia["pdf_version"] = nueva_ver
+    copia["erp_actualizado_en"] = ts
+    pdf_nuevo = nuevo.get("archivo_pdf")
+    if pdf_nuevo and pdf_nuevo != prev.get("archivo_pdf"):
+        hist = list(prev.get("historial_pdfs") or [])
+        if prev.get("archivo_pdf"):
+            hist.append({
+                "archivo_pdf": prev.get("archivo_pdf"),
+                "pdf_version": ver_prev,
+                "subido_en": prev.get("erp_actualizado_en") or prev.get("subido_en", ""),
+                "subido_por": prev.get("subido_por", ""),
+            })
+        copia["historial_pdfs"] = hist[-20:]
+        copia["archivo_pdf"] = pdf_nuevo
+    return True, copia, actualizados, agregados
+
+
 def fusionar_proyectos(
     indice: dict[str, Any],
     nuevos: list[dict[str, Any]],
     sobrescribir: bool = False,
     reiniciar_corte: bool = False,
+    actualizar_erp: bool = True,
 ) -> tuple[list[str], list[str]]:
     existentes_id = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
     existentes_req = {}
@@ -630,6 +712,12 @@ def fusionar_proyectos(
         idx_prev = existentes_req.get(creq) if creq in existentes_req else existentes_id.get(pid)
         if idx_prev is not None:
             if not sobrescribir:
+                if actualizar_erp:
+                    cambio, mezclado, _, _ = fusionar_erp_proyecto(indice["proyectos"][idx_prev], p)
+                    if cambio:
+                        indice["proyectos"][idx_prev] = mezclado
+                        guardados.append(creq or pid)
+                        continue
                 omitidos.append(creq or pid)
                 continue
             prev = indice["proyectos"][idx_prev]
@@ -733,7 +821,7 @@ def main(argv: list[str] | None = None) -> int:
                                              reiniciar_corte=args.reiniciar_corte)
     if guardados:
         guardar_indice(indice)
-    print(f"Guardados: {guardados} · Omitidos (ya existían): {omitidos}")
+    print(f"Guardados (nuevos/act. ERP): {guardados} · Omitidos (sin cambios): {omitidos}")
     return 0
 
 

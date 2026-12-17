@@ -1144,7 +1144,7 @@
             sincronizandoCount++;
         });
 
-        const entregadaApp = {};
+        const entregasPorMat = {};
         const enCursoApp = {};
         const movimientos = {};
 
@@ -1152,7 +1152,6 @@
             const est = String(p.estado || 'PENDIENTE').toUpperCase();
             if (est === 'ANULADO') return;
             const pVer = Number(p.pdfVersion || p.pdf_version || 1);
-            const cuentaEntrega = !corteEn || pVer >= pdfVersion;
             const det = Array.isArray(p.detalle) ? p.detalle : (Array.isArray(p.items) ? p.items : []);
             det.forEach(function (d) {
                 const mat = normalizarMatricula(d.matricula);
@@ -1160,8 +1159,9 @@
                 const cant = Number(d.cantidad) || 0;
                 const ent = Number(d.cantidadEntregada !== undefined ? d.cantidadEntregada : (d.cantidad_entregada || 0)) || 0;
                 const pend = Math.max(0, redondearCantidad(cant - ent));
-                if (cuentaEntrega && ent > 0) {
-                    entregadaApp[mat] = redondearCantidad((entregadaApp[mat] || 0) + ent);
+                if (ent > 0) {
+                    if (!entregasPorMat[mat]) entregasPorMat[mat] = [];
+                    entregasPorMat[mat].push({ ver: pVer, ent: ent });
                 }
                 if ((est === 'PENDIENTE' || est === 'PARCIAL') && pend > 0) {
                     enCursoApp[mat] = redondearCantidad((enCursoApp[mat] || 0) + pend);
@@ -1177,7 +1177,8 @@
                     entregada: ent,
                     pendiente: pend,
                     sincronizando: !!p.sincronizando,
-                    anteriorCorte: !cuentaEntrega
+                    pdfVersion: pVer,
+                    anteriorCorte: false
                 });
             });
         });
@@ -1192,7 +1193,21 @@
             const pendPdf = (it.cantidad_pendiente_pdf !== undefined && it.cantidad_pendiente_pdf !== null)
                 ? Number(it.cantidad_pendiente_pdf)
                 : Math.max(0, redondearCantidad(totalPdf - entPdf));
-            const entA = entregadaApp[mat] || 0;
+            // Si el ítem se actualizó desde un nuevo PDF del ERP, su corte_version
+            // indica desde qué versión cuentan las entregas de la app (sin duplicar
+            // ni pisar ítems que no cambiaron en el ERP). Si no tiene corte_version,
+            // se mantiene la regla heredada por corte_en del proyecto completo.
+            const corteItem = Number(it.corte_version) || 0;
+            const versionCorte = corteItem > 1 ? corteItem : (corteEn ? pdfVersion : 0);
+            let entA = 0;
+            (entregasPorMat[mat] || []).forEach(function (ev) {
+                if (!versionCorte || ev.ver >= versionCorte) {
+                    entA = redondearCantidad(entA + ev.ent);
+                }
+            });
+            const movsItem = (movimientos[mat] || []).map(function (m) {
+                return Object.assign({}, m, { anteriorCorte: !!(versionCorte && m.pdfVersion < versionCorte) });
+            });
             const curA = enCursoApp[mat] || 0;
             const disp = Math.max(0, redondearCantidad(pendPdf - entA - curA));
             const entTotal = redondearCantidad(Math.min(totalPdf, entPdf + entA));
@@ -1223,7 +1238,7 @@
                 entregada_total: entTotal,
                 disponible: disp,
                 estado_item: estadoItem,
-                movimientos: movimientos[mat] || []
+                movimientos: movsItem
             });
         });
 
@@ -1293,6 +1308,61 @@
         });
     }
 
+    function resumirCambioErpProyecto(prev, nuevo) {
+        if (!prev || !nuevo) return { cambio: false, modificados: [], agregados: [] };
+        const porMat = {};
+        (Array.isArray(prev.items) ? prev.items : []).forEach(function (it) {
+            const mat = normalizarMatricula(it && it.matricula);
+            if (mat) porMat[mat] = it;
+        });
+        const modificados = [];
+        const agregados = [];
+        (Array.isArray(nuevo.items) ? nuevo.items : []).forEach(function (nit) {
+            const mat = normalizarMatricula(nit && nit.matricula);
+            if (!mat) return;
+            const totN = redondearCantidad(Number(nit.cantidad_total) || 0);
+            const entN = redondearCantidad(Number(nit.cantidad_entregada_pdf) || 0);
+            const pendN = (nit.cantidad_pendiente_pdf !== undefined && nit.cantidad_pendiente_pdf !== null)
+                ? redondearCantidad(Number(nit.cantidad_pendiente_pdf) || 0)
+                : Math.max(0, redondearCantidad(totN - entN));
+            const pit = porMat[mat];
+            if (!pit) {
+                agregados.push({
+                    matricula: mat,
+                    descripcion: nit.descripcion || '',
+                    um: nit.um || 'Pieza',
+                    total: totN,
+                    entregada: entN,
+                    pendiente: pendN
+                });
+                return;
+            }
+            const totP = redondearCantidad(Number(pit.cantidad_total) || 0);
+            const entP = redondearCantidad(Number(pit.cantidad_entregada_pdf) || 0);
+            const pendP = (pit.cantidad_pendiente_pdf !== undefined && pit.cantidad_pendiente_pdf !== null)
+                ? redondearCantidad(Number(pit.cantidad_pendiente_pdf) || 0)
+                : Math.max(0, redondearCantidad(totP - entP));
+            if (Math.abs(entN - entP) > 1e-6 || Math.abs(pendN - pendP) > 1e-6 || Math.abs(totN - totP) > 1e-6) {
+                modificados.push({
+                    matricula: mat,
+                    descripcion: pit.descripcion || nit.descripcion || '',
+                    um: pit.um || nit.um || 'Pieza',
+                    total_antes: totP,
+                    total_despues: totN,
+                    entregada_antes: entP,
+                    entregada_despues: entN,
+                    pendiente_antes: pendP,
+                    pendiente_despues: pendN
+                });
+            }
+        });
+        return {
+            cambio: modificados.length > 0 || agregados.length > 0,
+            modificados: modificados,
+            agregados: agregados
+        };
+    }
+
     const Nucleo = {
         normalizarTexto: normalizarTexto,
         palabrasClave: palabrasClave,
@@ -1340,6 +1410,7 @@
         parsearTablaProyecto: parsearTablaProyecto,
         agruparProyectosDesdeFilas: agruparProyectosDesdeFilas,
         calcularEstadoProyecto: calcularEstadoProyecto,
+        resumirCambioErpProyecto: resumirCambioErpProyecto,
         buscarProyectos: buscarProyectos
     };
 

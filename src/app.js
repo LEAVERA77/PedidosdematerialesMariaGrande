@@ -3915,7 +3915,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         actualizarBadgeProyectosBanner();
                         return proyectosIndice;
                     }
-                    if (data && data.version && parseFloat(data.version) < 2.2) {
+                    if (data && data.version && parseFloat(data.version) < 2.4) {
                         backendSoportaProyectos = false;
                     }
                 }
@@ -4177,21 +4177,25 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    function existeRequerimientoGuardado(pr) {
+    function buscarRequerimientoGuardado(pr) {
         const clave = N.claveRequerimientoProyecto(pr);
         const idU = String((pr && pr.id) || '').trim().toUpperCase();
-        return proyectosIndice.some(function (x) {
+        return proyectosIndice.find(function (x) {
             if (!x) return false;
             const cx = N.claveRequerimientoProyecto(x);
             if (clave && cx && cx === clave) return true;
             return !!(idU && x.id && String(x.id).trim().toUpperCase() === idU);
-        });
+        }) || null;
+    }
+
+    function existeRequerimientoGuardado(pr) {
+        return !!buscarRequerimientoGuardado(pr);
     }
 
     function renderVistaCargar(mensajeError, cargando) {
         const avisoBackend = backendSoportaProyectos === false
             ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
-              '<strong>Falta actualizar el Apps Script a la versión 2.2.</strong> Podés previsualizar el archivo acá, pero para guardarlo en el repositorio un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
+              '<strong>Falta actualizar el Apps Script a la versión 2.4.</strong> Podés previsualizar el archivo acá, pero para guardar obras nuevas y actualizar lo entregado en ERP un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
               '</div></div>'
             : '';
 
@@ -4200,23 +4204,76 @@ document.addEventListener('DOMContentLoaded', function () {
             contenidoPreview = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Analizando el archivo…</p>';
         } else if (proyectoCargaEstado) {
             const st = proyectoCargaEstado;
-            const existentes = [];
+            const sinCambios = [];
+            const actualizables = [];
             const nuevosLista = [];
             st.proyectos.forEach(function (pr, pi) {
-                if (existeRequerimientoGuardado(pr)) existentes.push({ pr: pr, pi: pi });
-                else nuevosLista.push({ pr: pr, pi: pi });
+                const prev = buscarRequerimientoGuardado(pr);
+                if (!prev) {
+                    nuevosLista.push({ pr: pr, pi: pi });
+                } else {
+                    const diff = N.resumirCambioErpProyecto(prev, pr);
+                    if (diff.cambio) actualizables.push({ pr: pr, pi: pi, prev: prev, diff: diff });
+                    else sinCambios.push({ pr: pr, pi: pi });
+                }
             });
-            const cajaExistente = existentes.length
-                ? '<div class="proy-aviso warn"><i class="fas fa-shield-halved"></i><div>' +
-                  '<strong>' + existentes.length + ' requerimiento(s) ya guardado(s) se omitirán automáticamente</strong> ' +
-                  '(no se sobrescriben ni se modifican sus entregas previas): ' +
-                  existentes.map(function (e) {
+            const totalItemsAct = actualizables.reduce(function (a, e) { return a + e.diff.modificados.length + e.diff.agregados.length; }, 0);
+            const cajaExistente = (actualizables.length
+                ? '<div class="proy-aviso warn"><i class="fas fa-arrows-rotate"></i><div>' +
+                  '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
+                  'se sobrescribirá lo entregado/pendiente del ERP en los ítems modificados (sin duplicar entregas previas de esta app). ' +
+                  'Los ítems sin cambios en el ERP mantienen sus entregas locales intactas.' +
+                  '</div></div>'
+                : '') +
+                (sinCambios.length
+                ? '<div class="proy-aviso ok"><i class="fas fa-shield-halved"></i><div>' +
+                  '<strong>' + sinCambios.length + ' requerimiento(s) sin cambios se omitirán automáticamente:</strong> ' +
+                  sinCambios.map(function (e) {
                       const p = e.pr;
                       return '<code>' + escaparHTML(p.requerimiento || p.codigo || p.id) + '</code>' +
                           (p.codigo ? ' (' + escaparHTML(p.codigo) + ')' : ' (NULL)');
                   }).join(', ') +
                   '.</div></div>'
-                : '';
+                : '');
+
+            const bloquesActualizables = actualizables.map(function (entry) {
+                const pr = entry.pr;
+                const d = entry.diff;
+                const filasMod = d.modificados.map(function (m) {
+                    return '<tr>' +
+                        '<td><code>' + escaparHTML(m.matricula) + '</code></td>' +
+                        '<td>' + escaparHTML(m.descripcion) + '</td>' +
+                        '<td class="num">' + escaparHTML(N.formatearCantidad(m.entregada_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.entregada_despues)) + '</strong></td>' +
+                        '<td class="num">' + escaparHTML(N.formatearCantidad(m.pendiente_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.pendiente_despues)) + '</strong></td>' +
+                    '</tr>';
+                }).join('');
+                const filasAdd = d.agregados.map(function (m) {
+                    return '<tr>' +
+                        '<td><code>' + escaparHTML(m.matricula) + '</code></td>' +
+                        '<td>' + escaparHTML(m.descripcion) + ' <span class="chip" style="font-size:0.65rem;">Nuevo ítem</span></td>' +
+                        '<td class="num">— → <strong>' + escaparHTML(N.formatearCantidad(m.entregada)) + '</strong></td>' +
+                        '<td class="num">— → <strong>' + escaparHTML(N.formatearCantidad(m.pendiente)) + '</strong></td>' +
+                    '</tr>';
+                }).join('');
+                const nCamb = d.modificados.length + d.agregados.length;
+                return '<details class="proy-preview-bloque"' + (actualizables.length <= 2 ? ' open' : '') + '>' +
+                    '<summary style="cursor:pointer; display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center; font-weight:700; padding:0.2rem 0;">' +
+                        '<span class="chip" style="background:#fef3c7; color:#92400e;">ACTUALIZA ERP</span>' +
+                        (pr.tiene_codigo
+                            ? '<span class="chip obra">' + escaparHTML(pr.codigo) + '</span>'
+                            : '<span class="chip sin-codigo">NO ES OBRA (NULL)</span>') +
+                        (pr.requerimiento ? '<span class="chip">Req. ' + escaparHTML(pr.requerimiento) + '</span>' : '') +
+                        '<span style="color:var(--text-main);">' + escaparHTML(pr.referencia || entry.prev.referencia || '(Sin referencia)') + '</span>' +
+                        '<span style="margin-left:auto; font-size:0.78rem; color:#92400e; font-weight:600;">' + nCamb + ' cambio(s)</span>' +
+                    '</summary>' +
+                    '<div class="table-responsive" style="margin-top:0.55rem; max-height:240px; overflow:auto;">' +
+                        '<table class="proy-tabla"><thead><tr>' +
+                            '<th>Matrícula</th><th>Descripción</th>' +
+                            '<th class="num">Entreg. ERP (antes → nuevo)</th><th class="num">Pendiente ERP (antes → nuevo)</th>' +
+                        '</tr></thead><tbody>' + filasMod + filasAdd + '</tbody></table>' +
+                    '</div>' +
+                '</details>';
+            }).join('');
 
             const colapsar = nuevosLista.length > 2;
             const bloques = nuevosLista.map(function (entry) {
@@ -4276,22 +4333,31 @@ document.addEventListener('DOMContentLoaded', function () {
             }).join('');
 
             const totalItemsNuevos = nuevosLista.reduce(function (a, e) { return a + (e.pr.items || []).length; }, 0);
+            const hayCambios = nuevosLista.length > 0 || actualizables.length > 0;
+            let textoBtn = 'Sin cambios para guardar';
+            if (nuevosLista.length && actualizables.length) {
+                textoBtn = 'Agregar ' + nuevosLista.length + ' nuevo(s) y actualizar ERP en ' + actualizables.length;
+            } else if (nuevosLista.length) {
+                textoBtn = 'Agregar ' + nuevosLista.length + ' requerimiento(s) nuevo(s)';
+            } else if (actualizables.length) {
+                textoBtn = 'Actualizar entregas ERP en ' + actualizables.length + ' obra(s)';
+            }
             contenidoPreview =
                 '<div class="proy-aviso info"><i class="fas fa-file-circle-check"></i><span>Archivo: <strong>' + escaparHTML(st.nombreArchivo) + '</strong> · ' +
                 st.proyectos.length + ' requerimiento(s) detectado(s) · <strong>' + nuevosLista.length + ' nuevo(s)</strong> (' + totalItemsNuevos + ' material(es))' +
-                (existentes.length ? ' · ' + existentes.length + ' ya guardado(s) (omitido/s)' : '') +
+                (actualizables.length ? ' · <strong>' + actualizables.length + ' a actualizar ERP</strong> (' + totalItemsAct + ' cambio/s)' : '') +
+                (sinCambios.length ? ' · ' + sinCambios.length + ' sin cambios' : '') +
                 '.' + (colapsar ? ' Hacé clic en cada requerimiento para expandir y revisar.' : '') + '</span></div>' +
                 cajaExistente +
+                bloquesActualizables +
                 bloques +
-                (nuevosLista.length === 0
-                    ? '<div class="proy-aviso ok"><i class="fas fa-circle-check"></i><span>Todos los requerimientos de este archivo ya están cargados en el repositorio. No hay nada nuevo para agregar.</span></div>'
+                (!hayCambios
+                    ? '<div class="proy-aviso ok"><i class="fas fa-circle-check"></i><span>Todos los requerimientos de este archivo ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios para guardar.</span></div>'
                     : '') +
                 '<div class="proy-submit-bar">' +
                     '<button type="button" class="btn btn-secondary btn-sm" id="proyCancelarCargaBtn"><i class="fas fa-rotate-left"></i> Elegir otro archivo</button>' +
-                    '<button type="button" class="btn btn-primary" id="proyGuardarCargaBtn"' + (nuevosLista.length === 0 ? ' disabled' : '') + '><i class="fas fa-cloud-arrow-up"></i> ' +
-                        (nuevosLista.length === 0
-                            ? 'Sin requerimientos nuevos'
-                            : 'Agregar ' + nuevosLista.length + ' requerimiento(s) nuevo(s)') +
+                    '<button type="button" class="btn btn-primary" id="proyGuardarCargaBtn"' + (!hayCambios ? ' disabled' : '') + '><i class="fas fa-cloud-arrow-up"></i> ' +
+                        textoBtn +
                     '</button>' +
                 '</div>';
         }
@@ -4474,12 +4540,21 @@ document.addEventListener('DOMContentLoaded', function () {
             showToast('Cada proyecto necesita al menos un material con matrícula y cantidad.', true);
             return;
         }
-        const soloNuevos = limpios.filter(function (pr) { return !existeRequerimientoGuardado(pr); });
-        if (!soloNuevos.length) {
-            showToast('Todos los requerimientos de este archivo ya están guardados. No se sobrescriben los existentes.');
+        let actualizablesLocal = 0;
+        const aEnviar = limpios.filter(function (pr) {
+            const prev = buscarRequerimientoGuardado(pr);
+            if (!prev) return true;
+            if (N.resumirCambioErpProyecto(prev, pr).cambio) {
+                actualizablesLocal++;
+                return true;
+            }
+            return false;
+        });
+        if (!aEnviar.length) {
+            showToast('Todos los requerimientos ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios.');
             return;
         }
-        const omitidosLocal = limpios.length - soloNuevos.length;
+        const omitidosLocal = limpios.length - aEnviar.length;
         const btn = $('proyGuardarCargaBtn');
         if (btn) {
             btn.disabled = true;
@@ -4492,22 +4567,27 @@ document.addEventListener('DOMContentLoaded', function () {
                 usuario: sesion.nombre,
                 nombre_archivo: st.nombreArchivo,
                 archivo_base64: st.base64,
-                proyectos: soloNuevos
+                proyectos: aEnviar
             });
             if (resp.ok === false) {
                 if (resp.motivo === 'proyecto_existente') {
                     await cargarIndiceProyectos(true).catch(function () {});
-                    renderVistaCargar('El servidor indicó que uno o más requerimientos ya existen. Actualizá Apps Script a Code.gs v2.2 para omitir duplicados automáticamente sin pisarlos.', false);
+                    renderVistaCargar('El servidor está en una versión anterior que rechaza obras existentes. Actualizá Apps Script a Code.gs v2.4 para agregar nuevas y actualizar lo entregado en ERP.', false);
                     return;
                 }
                 if (resp.motivo === 'payload_invalido') {
                     backendSoportaProyectos = false;
-                    renderVistaCargar('El servidor de Apps Script todavía está en una versión anterior. Hay que volver a implementar apps-script/Code.gs (versión 2.2) para guardar PDFs.', false);
+                    renderVistaCargar('El servidor de Apps Script todavía está en una versión anterior. Hay que volver a implementar apps-script/Code.gs (versión 2.4) para guardar PDFs.', false);
                     return;
                 }
                 throw new Error(resp.detalle || resp.motivo || 'No se pudo guardar el proyecto.');
             }
             const r = resp.data || resp;
+            if (actualizablesLocal > 0 && r.actualizados === undefined) {
+                backendSoportaProyectos = false;
+                renderVistaCargar('El Apps Script activo todavía es anterior a la versión 2.4 y omitió las obras existentes sin actualizar lo entregado en ERP. Volvé a implementar apps-script/Code.gs v2.4.', false);
+                return;
+            }
             if (r.indice && Array.isArray(r.indice.proyectos)) {
                 proyectosIndice = r.indice.proyectos;
                 proyectosIndiceTs = Date.now();
@@ -4516,17 +4596,26 @@ document.addEventListener('DOMContentLoaded', function () {
                 proyectosIndiceTs = 0;
                 await cargarIndiceProyectos(true).catch(function () {});
             }
-            const guardados = Array.isArray(r.guardados) ? r.guardados : soloNuevos;
+            const guardados = Array.isArray(r.guardados) ? r.guardados : [];
+            const actualizados = Array.isArray(r.actualizados) ? r.actualizados : [];
+            const itemsAct = Number(r.items_actualizados || 0) + Number(r.items_agregados || 0);
             const omitidosTotal = omitidosLocal + (Array.isArray(r.omitidos) ? r.omitidos.length : 0);
             proyectoCargaEstado = null;
-            if (r.sin_cambios || !guardados.length) {
-                showToast('Todos los requerimientos ya estaban guardados (' + omitidosTotal + ' omitido/s).');
+            if (r.sin_cambios || (!guardados.length && !actualizados.length)) {
+                showToast('Sin cambios: todos los requerimientos ya estaban al día (' + omitidosTotal + ' omitido/s).');
             } else {
-                showToast('✅ Se agregaron ' + guardados.length + ' requerimiento(s) nuevo(s)' +
-                    (omitidosTotal ? ' · ' + omitidosTotal + ' ya guardado(s) omitido(s).' : '.'));
+                const partes = [];
+                if (guardados.length) partes.push(guardados.length + ' obra(s) nueva(s)');
+                if (actualizados.length) partes.push(actualizados.length + ' actualizada(s) desde ERP' + (itemsAct ? ' (' + itemsAct + ' ítem/s)' : ''));
+                if (omitidosTotal) partes.push(omitidosTotal + ' sin cambios');
+                showToast('✅ ' + partes.join(' · ') + '.');
             }
-            if (guardados.length === 1) {
+            if (guardados.length === 1 && !actualizados.length) {
                 proyectoActivoId = guardados[0].id;
+                proyectoSeleccion = {};
+                proyectosTabActual = 'detalle';
+            } else if (actualizados.length === 1 && !guardados.length) {
+                proyectoActivoId = actualizados[0].id;
                 proyectoSeleccion = {};
                 proyectosTabActual = 'detalle';
             } else {
@@ -4699,6 +4788,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<div class="proy-card-meta">' +
                     (p.fecha_requisicion ? '<span><i class="far fa-calendar"></i> Requisición: ' + escaparHTML(p.fecha_requisicion) + '</span>' : '') +
                     (p.subido_por ? '<span><i class="far fa-user"></i> Subido por ' + escaparHTML(p.subido_por) + (p.subido_en ? ' · ' + escaparHTML(p.subido_en.slice(0, 16)) : '') + '</span>' : '') +
+                    (p.erp_actualizado_en ? '<span><i class="fas fa-arrows-rotate"></i> ERP act.: ' + escaparHTML(p.erp_actualizado_en.slice(0, 16)) + '</span>' : '') +
                     (p.corte_en ? '<span><i class="fas fa-scissors"></i> Corte ERP: ' + escaparHTML(p.corte_en.slice(0, 16)) + '</span>' : '') +
                 '</div>' +
                 '<div class="proy-barra" style="margin-top:0.65rem;">' +
@@ -4969,7 +5059,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const resp = await enviarAlBackend(payload);
             if (resp.ok === false) {
                 if ((resp.motivo === 'uso_invalido' || resp.motivo === 'cuenta_invalida') && (usoEnEntrega || imputacionEnEntrega)) {
-                    throw new Error('El Apps Script aún está en una versión anterior. Implementá Code.gs v2.2 primero.');
+                    throw new Error('El Apps Script aún está en una versión anterior. Implementá Code.gs v2.4 primero.');
                 }
                 throw new Error(resp.detalle || resp.motivo || 'El servidor rechazó el pedido.');
             }

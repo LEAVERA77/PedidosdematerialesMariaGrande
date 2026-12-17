@@ -233,6 +233,15 @@ def correr():
             saldos_v2 = pp.calcular_saldos_proyecto(wb, con_c_v2)
             ok(saldos_v2["03102013525"]["disponible"] == 2 and saldos_v2["03102013525"]["entregada_app"] == 0,
                "corte ERP (pdf_version=2) ignora entregas de pdf_version=1")
+            # 9b) Corte ERP por ítem (corte_version): solo el ítem modificado ignora v1
+            con_c_item = dict(con_c, pdf_version=2, corte_en="", items=[
+                dict(cable_x, cantidad_entregada_pdf=13, cantidad_pendiente_pdf=2, corte_version=2),
+                {"linea": 2, "matricula": "03999999001", "descripcion": "Extra", "um": "Pieza",
+                 "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+            ])
+            saldos_item = pp.calcular_saldos_proyecto(wb, con_c_item)
+            ok(saldos_item["03102013525"]["disponible"] == 2 and saldos_item["03102013525"]["entregada_app"] == 0,
+               "corte_version por ítem ignora entregas v1 en Python")
             # 10) Números de línea siempre enteros en Python y en hoja Proyectos
             ok(pproy.normalizar_linea(1) == 1 and pproy.normalizar_linea("04.0") == 4 and pproy.normalizar_linea("7,00") == 7,
                "normalizar_linea acepta enteros y decimales .0 / ,0")
@@ -312,15 +321,49 @@ def correr():
                and p_null["IMPUTACIÓN"] == "1-E-5120100-0253-1551-3401-00000000",
                "entrega NULL guarda imputación completa en Pedidos")
 
-            # 12) fusionar_proyectos solo agrega requerimientos nuevos (append-only por defecto)
-            idx_m = {"version": 1, "proyectos": [{"id": "26P03M12__26P03M12_1", "requerimiento": "26P03M12_1", "items": []}]}
-            g, om = pproy.fusionar_proyectos(idx_m, [
-                {"id": "OTRO__26P03M12_1", "requerimiento": "26P03M12_1", "items": []},
+            # 12) fusionar_proyectos agrega nuevos y sobrescribe solo lo entregado en ERP que cambió
+            idx_m = {"version": 1, "proyectos": [{
+                "id": "26P03M12__26P03M12_1", "requerimiento": "26P03M12_1",
+                "referencia": "VALDEZ", "pdf_version": 1, "archivo_pdf": "proyectos/pdfs/v1.pdf",
+                "items": [
+                    {"linea": 1, "matricula": "03102013525", "descripcion": "Cable", "um": "Metro",
+                     "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 2, "matricula": "03001080024", "descripcion": "Poste", "um": "Pieza",
+                     "cantidad_total": 4, "cantidad_entregada_pdf": 1, "cantidad_pendiente_pdf": 3},
+                ],
+            }]}
+            g0, om0 = pproy.fusionar_proyectos(idx_m, [
+                {"id": "OTRO__26P03M12_1", "requerimiento": "26P03M12_1", "referencia": "OTRA",
+                 "items": [
+                     {"linea": 1, "matricula": "03102013525", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                     {"linea": 2, "matricula": "03001080024", "cantidad_total": 4, "cantidad_entregada_pdf": 1, "cantidad_pendiente_pdf": 3},
+                 ]},
                 {"id": "SIN-COD__2563914", "requerimiento": "2563914", "items": []},
             ])
-            ok(g == ["2563914"] and om == ["26P03M12_1"] and len(idx_m["proyectos"]) == 2
-               and idx_m["proyectos"][0]["id"] == "26P03M12__26P03M12_1",
-               "fusionar_proyectos deduplica por requerimiento sin pisar existente")
+            ok(g0 == ["2563914"] and om0 == ["26P03M12_1"] and len(idx_m["proyectos"]) == 2
+               and idx_m["proyectos"][0]["id"] == "26P03M12__26P03M12_1"
+               and idx_m["proyectos"][0]["pdf_version"] == 1,
+               "fusionar_proyectos agrega nuevos y omite existentes sin cambios ERP")
+            g1, om1 = pproy.fusionar_proyectos(idx_m, [
+                {"id": "OTRO__26P03M12_1", "requerimiento": "26P03M12_1", "referencia": "NO PISAR",
+                 "archivo_pdf": "proyectos/pdfs/v2.pdf",
+                 "items": [
+                     {"linea": 9, "matricula": "03102013525", "cantidad_total": 10, "cantidad_entregada_pdf": 6, "cantidad_pendiente_pdf": 4},
+                     {"linea": 2, "matricula": "03001080024", "cantidad_total": 4, "cantidad_entregada_pdf": 1, "cantidad_pendiente_pdf": 3},
+                     {"linea": 2, "matricula": "03999000111", "descripcion": "Nuevo", "um": "Pieza",
+                      "cantidad_total": 3, "cantidad_entregada_pdf": 1, "cantidad_pendiente_pdf": 2},
+                 ]},
+            ])
+            p_upd = idx_m["proyectos"][0]
+            ok(g1 == ["26P03M12_1"] and om1 == [] and p_upd["pdf_version"] == 2
+               and p_upd["referencia"] == "VALDEZ" and p_upd["id"] == "26P03M12__26P03M12_1"
+               and p_upd["archivo_pdf"] == "proyectos/pdfs/v2.pdf"
+               and len(p_upd.get("historial_pdfs") or []) == 1
+               and p_upd["items"][0]["cantidad_entregada_pdf"] == 6 and p_upd["items"][0]["cantidad_pendiente_pdf"] == 4
+               and p_upd["items"][0].get("corte_version") == 2 and p_upd["items"][0]["linea"] == 1
+               and "corte_version" not in p_upd["items"][1]
+               and len(p_upd["items"]) == 3 and p_upd["items"][2]["linea"] == 3 and p_upd["items"][2].get("corte_version") == 2,
+               "fusionar_proyectos sobrescribe ERP solo en ítems cambiados (corte_version=2), conserva metadatos e ítem intacto y agrega nuevos ítems")
 
             # 13) revertir_pedido_prueba.py: últimos 4 dígitos, dry-run, --aplicar y ambigüedad
             import revertir_pedido_prueba as rev

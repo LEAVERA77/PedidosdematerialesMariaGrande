@@ -139,6 +139,44 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(estV2.items[0].disponible === 59 && estV2.items[0].entregada_app === 0,
      'corte ERP (v2) no resta dos veces las entregas de v1');
 
+  // Corte ERP por ítem (corte_version): solo el ítem modificado ignora v1; el ítem sin cambios conserva su entrega v1
+  const proyParcial = Object.assign({}, proy, {
+    pdf_version: 2,
+    corte_en: '',
+    items: [
+      { linea: 1, matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 74, cantidad_entregada_pdf: 10, cantidad_pendiente_pdf: 64, corte_version: 2 },
+      { linea: 2, matricula: '03001080024', descripcion: 'Poste', um: 'Pieza', cantidad_total: 20, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 20 }
+    ]
+  });
+  const pedidosParcial = [
+    { nro: 'P-V1', proyectoId: proy.id, estado: 'ENTREGADO', pdfVersion: 1, detalle: [
+      { matricula: '03102013525', cantidad: 10, cantidadEntregada: 10 },
+      { matricula: '03001080024', cantidad: 5, cantidadEntregada: 5 }
+    ] },
+    { nro: 'P-V2', proyectoId: proy.id, estado: 'ENTREGADO', pdfVersion: 2, detalle: [
+      { matricula: '03102013525', cantidad: 3, cantidadEntregada: 3 }
+    ] }
+  ];
+  const estParc = Nucleo.calcularEstadoProyecto(proyParcial, pedidosParcial, []);
+  ok(estParc.items[0].entregada_app === 3 && estParc.items[0].disponible === 61 && estParc.items[0].movimientos[0].anteriorCorte === true,
+     'corte_version por ítem ignora v1 en ítem actualizado ERP y cuenta v2');
+  ok(estParc.items[1].entregada_app === 5 && estParc.items[1].disponible === 15 && estParc.items[1].movimientos[0].anteriorCorte === false,
+     'ítem sin cambios en ERP conserva entregas v1 hechas en la app');
+
+  // resumirCambioErpProyecto
+  const diffIgual = Nucleo.resumirCambioErpProyecto(proyParcial, proyParcial);
+  ok(diffIgual.cambio === false && diffIgual.modificados.length === 0 && diffIgual.agregados.length === 0,
+     'resumirCambioErpProyecto devuelve sin cambios cuando es idéntico');
+  const diffCamb = Nucleo.resumirCambioErpProyecto(proyParcial, {
+    items: [
+      { matricula: '03102013525', descripcion: 'Cable', cantidad_total: 74, cantidad_entregada_pdf: 15, cantidad_pendiente_pdf: 59 },
+      { matricula: '03999999999', descripcion: 'Extra', cantidad_total: 2, cantidad_entregada_pdf: 1, cantidad_pendiente_pdf: 1 }
+    ]
+  });
+  ok(diffCamb.cambio === true && diffCamb.modificados.length === 1 && diffCamb.modificados[0].entregada_despues === 15
+     && diffCamb.agregados.length === 1 && diffCamb.agregados[0].matricula === '03999999999',
+     'resumirCambioErpProyecto detecta entregados modificados e ítems nuevos');
+
   // Búsqueda
   const pValdez = INDICE_REAL.proyectos.find(x => x.id === '26P03M12__26P03M12_1');
   const lista = [{ proyecto: pValdez, estado: Nucleo.calcularEstadoProyecto(pValdez, [], []) }];
@@ -148,7 +186,7 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.2) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.4) en sandbox VM');
 function crearSandboxGas(ghHandler) {
   const props = {};
   const mails = [];
@@ -208,7 +246,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.3', 'doGet reporta versión 2.3');
+  ok(ping.version === '2.4', 'doGet reporta versión 2.4');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -309,7 +347,10 @@ function crearSandboxGas(ghHandler) {
     proyectos: [{
       id: '26P50M01__26P50M01_1', codigo: '26P50M01', requerimiento: '26P50M01_1',
       referencia: 'ESTACIÓN MARÍA GRANDE — ÑANDÚ',
-      items: [{ linea: '1', matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 10, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 10 }]
+      items: [
+        { linea: '1', matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 10, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 10 },
+        { linea: '2', matricula: '03001080024', descripcion: 'Poste', um: 'Pieza', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }
+      ]
     }]
   };
   const rC1 = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadCarga) } }).getContent());
@@ -319,34 +360,44 @@ function crearSandboxGas(ghHandler) {
      'doGet?proyectos=1 preserva UTF-8 (acentos y ñ)');
 
   const rDup = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadCarga) } }).getContent());
-  ok(rDup.ok === true && rDup.sin_cambios === true && rDup.guardados.length === 0 && rDup.omitidos.includes('26P50M01_1') && putIdxCount === 1,
-     'resubida de requerimiento existente se omite sin sobrescribir ni commitear');
+  ok(rDup.ok === true && rDup.sin_cambios === true && rDup.guardados.length === 0 && rDup.actualizados.length === 0 && rDup.omitidos.includes('26P50M01_1') && putIdxCount === 1,
+     'resubida de requerimiento existente sin cambios ERP se omite sin commitear');
 
   const rDupForce = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(Object.assign({}, payloadCarga, { sobrescribir: true, reiniciar_corte: true })) } }).getContent());
-  ok(rDupForce.ok === true && rDupForce.sin_cambios === true && rDupForce.guardados.length === 0 && putIdxCount === 1,
-     'aun enviando sobrescribir=true, Code.gs nunca pisa un requerimiento existente');
+  ok(rDupForce.ok === true && rDupForce.sin_cambios === true && rDupForce.guardados.length === 0 && rDupForce.actualizados.length === 0 && putIdxCount === 1,
+     'aun enviando sobrescribir=true, sin cambios ERP no commitea ni duplica PDF');
 
-  // Lote mixto: 1 existente + 1 nuevo NULL -> omite existente, agrega solo el nuevo y reintenta 409
+  // Lote mixto: 1 existente con cambio ERP en Cable (0->4) y Poste intacto + 1 nuevo NULL -> actualiza ERP, agrega nuevo y reintenta 409
   const payloadMixto = {
     accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
     nombre_archivo: '26P50M01-ÑANDÚ.pdf', // mismo nombre -> no debe pisar el PDF previo
     archivo_base64: Buffer.from('%PDF-1.4-MIX').toString('base64'),
     proyectos: [
       { id: 'OTRO__26P50M01_1', codigo: 'OTRO', requerimiento: '26P50M01_1', referencia: 'INTENTO PISAR',
-        items: [{ linea: '1', matricula: '03102013525', cantidad_total: 999, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 999 }] },
+        items: [
+          { linea: '9', matricula: '03102013525', cantidad_total: 10, cantidad_entregada_pdf: 4, cantidad_pendiente_pdf: 6 },
+          { linea: '2', matricula: '03001080024', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }
+        ] },
       { id: 'NULL__2563914', codigo: 'NULL', requerimiento: '2563914', referencia: 'LLAVES ANKER',
         items: [{ linea: '1', matricula: '01710003501', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }] }
     ]
   };
   const rMix = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadMixto) } }).getContent());
   ok(rMix.ok === true && rMix.guardados.length === 1 && rMix.guardados[0].id === 'SIN-COD__2563914'
-     && rMix.guardados[0].imputacion_en_entrega === true && rMix.omitidos.includes('26P50M01_1') && putIdxCount === 3,
-     'lote mixto agrega solo el nuevo (NULL -> SIN-COD__2563914), omite existente y reintenta ante 409');
+     && rMix.guardados[0].imputacion_en_entrega === true
+     && rMix.actualizados.length === 1 && rMix.actualizados[0].id === '26P50M01__26P50M01_1'
+     && rMix.items_actualizados === 1 && putIdxCount === 3,
+     'lote mixto agrega el nuevo (NULL -> SIN-COD__2563914), actualiza ERP del existente y reintenta ante 409');
   ok(rMix.archivo_pdf !== 'proyectos/pdfs/26P50M01-ÑANDÚ.pdf' && !!repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'],
      'PDF con nombre repetido recibe sufijo y no pisa el archivo previo');
-  const prevIntacto = rMix.indice.proyectos.find(x => x.requerimiento === '26P50M01_1');
-  ok(prevIntacto && prevIntacto.referencia === 'ESTACIÓN MARÍA GRANDE — ÑANDÚ' && prevIntacto.items[0].cantidad_total === 10,
-     'el requerimiento existente conserva sus datos y cantidades originales intactos');
+  const prevUpd = rMix.indice.proyectos.find(x => x.requerimiento === '26P50M01_1');
+  ok(prevUpd && prevUpd.referencia === 'ESTACIÓN MARÍA GRANDE — ÑANDÚ' && prevUpd.id === '26P50M01__26P50M01_1'
+     && prevUpd.pdf_version === 2 && !!prevUpd.erp_actualizado_en && !prevUpd.corte_en
+     && Array.isArray(prevUpd.historial_pdfs) && prevUpd.historial_pdfs.length === 1
+     && prevUpd.items[0].cantidad_entregada_pdf === 4 && prevUpd.items[0].cantidad_pendiente_pdf === 6
+     && prevUpd.items[0].corte_version === 2 && prevUpd.items[0].linea === 1
+     && prevUpd.items[1].cantidad_entregada_pdf === 0 && !prevUpd.items[1].corte_version,
+     'sobrescribe solo el entregado ERP del ítem cambiado (corte_version=2), conserva metadatos, línea e ítem sin cambios');
 
   // Validar pedido NULL (imputación diferida completa) y entrega con <= 10 claves en dispatch
   const payloadNull = {
@@ -411,8 +462,8 @@ function crearSandboxGas(ghHandler) {
   ok(rDelDeny.ok === false && rDelDeny.motivo === 'no_autorizado', 'proyecto_eliminar bloquea legajo no autorizado');
 
   const rDelOk = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
-  ok(rDelOk.ok === true && !repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'] && rDelOk.indice.proyectos.length === 0,
-     'proyecto_eliminar borra proyecto y PDF huérfano');
+  ok(rDelOk.ok === true && !repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'] && !repoFiles[rMix.archivo_pdf] && rDelOk.indice.proyectos.length === 0,
+     'proyecto_eliminar borra proyecto y PDFs huérfanos (actual e historial)');
 }
 
 console.log('\n• Invariantes del build (index.html y src/app.js)');
