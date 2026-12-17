@@ -178,6 +178,14 @@ function doPost(e) {
       return json_({ ok: okPin, accion: accion, legajo: norm_(datos.legajo) });
     }
 
+    // --- 2b. Carga / baja de proyectos (PDF / Excel) en el repositorio ---
+    if (accion === 'proyecto_cargar') {
+      return json_(cargarProyectoGitHub_(datos));
+    }
+    if (accion === 'proyecto_eliminar') {
+      return json_(eliminarProyectoGitHub_(datos));
+    }
+
     // --- 3. Entrega / anulación ---
     if (accion === 'pedido_entregar' || accion === 'pedido_anular') {
       var operador = norm_(datos.legajo || datos.admin_legajo);
@@ -241,6 +249,7 @@ function doPost(e) {
     // Deja anotado quién pidió: es lo que permite avisarle cuando se apruebe,
     // aunque la pantalla de despacho no mande el legajo.
     registrarIndicePedido_(datos.nro_pedido, datos.legajo, datos.usuario);
+    registrarMetaPedido_(datos);
     var okPedido = dispararGitHub_(datos);
 
     var estadoMail = { enviado: false, para: [], error: '' };
@@ -299,6 +308,9 @@ function doGet(e) {
   if (e && e.parameter && String(e.parameter.planes) === '1') {
     return json_(doGetConPlanes_());
   }
+  if (e && e.parameter && String(e.parameter.proyectos) === '1') {
+    return json_(leerIndiceProyectosGitHub_());
+  }
   /* Diagnóstico de mails:  .../exec?mailtest=10486
      Manda un mail de prueba y devuelve el resultado exacto de MailApp.
      Se abre en el navegador: así se ve si Gmail está bloqueando el envío. */
@@ -343,7 +355,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
-    version: '2.0',
+    version: '2.1',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -398,6 +410,22 @@ function imputacion_(cuenta, centro, ubicacion, uso, obra) {
   return '1-E-' + c + '-' + cc + '-' + ub + '-' + u + '-' + o;
 }
 
+function imputacionVisible_(datos) {
+  if (!datos) return '';
+  var completa = imputacion_(datos.cuenta, datos.centro_costo || datos.centroCosto,
+                             datos.ubicacion || datos.localizacion, datos.uso || datos.uso_codigo, datos.obra);
+  if (completa) return completa;
+  if (datos.imputacion) return String(datos.imputacion);
+  var c = String(datos.cuenta || '').replace(/[^0-9]/g, '');
+  var cc = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var ub = String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var o = norm_(datos.obra).slice(0, 8);
+  if (datos.uso_en_entrega && c && cc && ub && o) {
+    return '1-E-' + c + '-' + cc + '-' + ub + '-PENDIENTE-' + o;
+  }
+  return '';
+}
+
 function validarPedido_(datos) {
   if (!/^[0-9A-Z]{8}$/.test(norm_(datos.obra).slice(0, 8))) {
     return { ok: false, motivo: 'codigo_obra_invalido' };
@@ -414,8 +442,13 @@ function validarPedido_(datos) {
   if (!/^[0-9A-Z]{4}$/.test(ubicacion)) return { ok: false, motivo: 'ubicacion_invalida' };
 
   var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
-  if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
-  if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
+  var usoEnEntrega = !!(datos.uso_en_entrega && datos.proyecto_id);
+  if (uso) {
+    if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
+    if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
+  } else if (!usoEnEntrega) {
+    return { ok: false, motivo: 'uso_invalido' };
+  }
 
   var obs = String(datos.observaciones || '').replace(/\s+/g, ' ').trim();
   if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
@@ -428,6 +461,17 @@ function validarEntrega_(datos, accion) {
   // escribir nada. Si escribe, queda guardado en las observaciones.
   if (accion === 'pedido_anular') return { ok: true };
   if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
+
+  var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+  var metaUso = datos.nro_pedido ? leerMetaPedido_(datos.nro_pedido) : {};
+  var requiereUso = !!datos.uso_en_entrega || !!(metaUso && metaUso.uso_en_entrega && !metaUso.uso);
+  if (requiereUso && !uso) {
+    return { ok: false, motivo: 'uso_obligatorio' };
+  }
+  if (uso) {
+    if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
+    if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
+  }
 
   var items = datos.items || [];
   if (!items.length) return { ok: false, motivo: 'sin_items' };
@@ -475,27 +519,34 @@ function nombreSolicitante_(datos) {
 function completarDatosEntrega_(datos) {
   if (!datos) return datos;
   var p = (datos.nro_pedido ? datosDelPedido_(datos.nro_pedido) : {}) || {};
+  var meta = (datos.nro_pedido ? leerMetaPedido_(datos.nro_pedido) : {}) || {};
   if (!datos.legajo_pedido && !datos.solicitante_legajo) {
     var delIndice = buscarSolicitante_(datos.nro_pedido);
     if (delIndice) datos.legajo_pedido = delIndice;
   }
-  if (!p.legajo && !p.empleado && !datos.legajo_pedido) return datos;
-
-  if (!datos.legajo_pedido && !datos.solicitante_legajo) {
-    // 1º el índice del script (siempre disponible), 2º la planilla
-    var delIndice = buscarSolicitante_(datos.nro_pedido);
-    if (delIndice) datos.legajo_pedido = delIndice;
-    else if (p.legajo) datos.legajo_pedido = p.legajo;   // ← el mail depende de esto
+  if (!datos.legajo_pedido && !datos.solicitante_legajo && p.legajo) {
+    datos.legajo_pedido = p.legajo;
   }
   if (!datos.usuario_pedido && p.empleado) {
     datos.usuario_pedido = p.empleado + (p.legajo ? ' · Leg. ' + p.legajo : '');
   }
-  if (!datos.obra) datos.obra = p.obra;
-  if (!datos.imputacion) datos.imputacion = p.imputacion;
-  if (!datos.cuenta) datos.cuenta = p.cuenta;
-  if (!datos.centro_costo) datos.centro_costo = p.centro_costo;
-  if (!datos.ubicacion) datos.ubicacion = p.ubicacion;
-  if (!datos.uso) datos.uso = p.uso;
+  if (!datos.obra) datos.obra = p.obra || meta.obra || '';
+  if (!datos.cuenta) datos.cuenta = p.cuenta || meta.cuenta || '';
+  if (!datos.centro_costo) datos.centro_costo = p.centro_costo || meta.centro_costo || '';
+  if (!datos.ubicacion) datos.ubicacion = p.ubicacion || meta.ubicacion || '';
+  if (!datos.uso) datos.uso = p.uso || meta.uso || '';
+  if (!datos.proyecto_id && meta.proyecto_id) datos.proyecto_id = meta.proyecto_id;
+  if (!datos.proyecto_referencia && meta.proyecto_referencia) datos.proyecto_referencia = meta.proyecto_referencia;
+  var impNueva = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
+  if (impNueva) datos.imputacion = impNueva;
+  else if (!datos.imputacion) datos.imputacion = p.imputacion || '';
+  if (meta && meta.proyecto_id && datos.uso && datos.uso !== meta.uso && datos.nro_pedido) {
+    try {
+      meta.uso = String(datos.uso).replace(/[^0-9]/g, '');
+      PropertiesService.getScriptProperties()
+        .setProperty('pedido_meta_' + String(datos.nro_pedido).trim().toUpperCase(), JSON.stringify(meta));
+    } catch (e) {}
+  }
   return datos;
 }
 
@@ -676,6 +727,39 @@ function registrarIndicePedido_(nroPedido, legajo, empleado) {
       .setProperty('pedido_' + nro, leg + '|' + String(empleado || ''));
   } catch (e) {
     Logger.log('No se pudo anotar el pedido en el índice: ' + e);
+  }
+}
+
+/** Guarda en clave aparte la metadata de proyecto/imputación del pedido. */
+function registrarMetaPedido_(datos) {
+  if (!datos || !datos.nro_pedido || !datos.proyecto_id) return;
+  var nro = String(datos.nro_pedido).trim().toUpperCase();
+  try {
+    var meta = {
+      obra: norm_(datos.obra).slice(0, 8),
+      cuenta: String(datos.cuenta || '').replace(/[^0-9]/g, ''),
+      centro_costo: String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
+      ubicacion: String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
+      uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
+      proyecto_id: String(datos.proyecto_id || '').slice(0, 120),
+      proyecto_referencia: String(datos.proyecto_referencia || '').slice(0, 200),
+      uso_en_entrega: !!datos.uso_en_entrega
+    };
+    PropertiesService.getScriptProperties()
+      .setProperty('pedido_meta_' + nro, JSON.stringify(meta));
+  } catch (e) {
+    Logger.log('No se pudo guardar la metadata del proyecto: ' + e);
+  }
+}
+
+function leerMetaPedido_(nroPedido) {
+  var nro = String(nroPedido || '').trim().toUpperCase();
+  if (!nro) return {};
+  try {
+    var crudo = PropertiesService.getScriptProperties().getProperty('pedido_meta_' + nro);
+    return crudo ? JSON.parse(crudo) : {};
+  } catch (e) {
+    return {};
   }
 }
 
@@ -867,7 +951,21 @@ function enviarMailPedido_(datos) {
     };
   });
 
-  var imputacion = datos.imputacion || imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
+  var imputacion = imputacionVisible_(datos);
+  var usoTexto = datos.uso
+    ? (datos.uso + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : ''))
+    : (datos.uso_en_entrega ? 'A DEFINIR POR EL ENCARGADO DEL ALMACÉN AL ENTREGAR' : '');
+  var usoHtml = datos.uso
+    ? (datos.uso + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : ''))
+    : (datos.uso_en_entrega ? 'A definir por el encargado del almacén al entregar' : '');
+  var lineaProyTexto = '';
+  if (datos.proyecto_codigo || datos.proyecto_requerimiento) {
+    lineaProyTexto += 'Proyecto PDF : ' + (datos.proyecto_codigo || '(sin código)') +
+      (datos.proyecto_requerimiento ? ' · Req. ' + datos.proyecto_requerimiento : '') + '\n';
+  }
+  if (datos.proyecto_referencia) {
+    lineaProyTexto += 'Referencia   : ' + datos.proyecto_referencia + '\n';
+  }
 
   /* ---- Texto plano (respaldo para clientes que no muestran HTML) ---- */
   var lineasTexto = items.map(function (it, i) {
@@ -879,10 +977,11 @@ function enviarMailPedido_(datos) {
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
     'Solicitante  : ' + (datos.usuario || '') + ' (Leg. ' + norm_(datos.legajo) + ')\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
+    lineaProyTexto +
     'Obra         : ' + norm_(datos.obra).slice(0, 8) + '\n' +
     'Cuenta       : ' + (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' - ' + nombreCuenta_(datos.cuenta) : '') + '\n' +
     'Centro costo : ' + datos.centro_costo + (datos.ubicacion ? ' · Ubicación: ' + datos.ubicacion : '') + '\n' +
-    'Uso          : ' + (datos.uso || '') + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : '') + '\n' +
+    'Uso          : ' + usoTexto + '\n' +
     'Imputación   : ' + imputacion + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n' +
     repetir_('-', 62) + '\n' +
@@ -898,18 +997,28 @@ function enviarMailPedido_(datos) {
     { titulo: 'UM', clave: 'um', ancho: '76px' },
     { titulo: 'Cantidad', clave: 'cantidad', tipo: 'num', ancho: '76px' }
   ];
-  var datosCab = datosHtml_([
+  var paresCab = [
     ['Pedido', datos.nro_pedido || ''],
     ['Solicitante', (datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo)],
-    ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
+    ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')]
+  ];
+  if (datos.proyecto_codigo || datos.proyecto_requerimiento) {
+    paresCab.push(['Proyecto PDF', (datos.proyecto_codigo || '(sin código)') +
+      (datos.proyecto_requerimiento ? ' · Req. ' + datos.proyecto_requerimiento : '')]);
+  }
+  if (datos.proyecto_referencia) {
+    paresCab.push(['Referencia', datos.proyecto_referencia]);
+  }
+  paresCab.push(
     ['Obra', norm_(datos.obra).slice(0, 8)],
     ['Cuenta', (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : '')],
     ['Centro de costo', datos.centro_costo || ''],
     ['Localización', datos.ubicacion || ''],
-    ['Uso', (datos.uso || '') + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : '')],
+    ['Uso', usoHtml],
     ['Imputación', imputacion],
     ['Observaciones', datos.observaciones || '—']
-  ]);
+  );
+  var datosCab = datosHtml_(paresCab);
   var tabla = tablaHtml_(columnas, filas,
     ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(total)]);
   var pie = 'Pedido pendiente de despacho por el encargado de suministro (Leg. 11123).<br>' +
@@ -955,12 +1064,18 @@ function enviarMailEntrega_(datos) {
     return fila;
   }).join('\n');
 
+  var impEntrega = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra) || datos.imputacion || '';
+  var usoEntregaTxt = datos.uso
+    ? (datos.uso + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : ''))
+    : '';
   var cuerpoTexto =
     'ENTREGA DE MATERIALES · PEDIDO ' + (datos.nro_pedido || '') + ' · REMITO ' + numeroRemito_(datos.nro_pedido) + '\n' +
     NOMBRE_ALMACEN + '\n' + repetir_('-', 62) + '\n' +
     'Solicitante  : ' + nombreSolicitante_(datos) + '\n' +
     'Obra         : ' + norm_(datos.obra || '').slice(0, 8) + '\n' +
-    'Imputación   : ' + (datos.imputacion || '') + '\n' +
+    (datos.proyecto_referencia ? 'Referencia   : ' + datos.proyecto_referencia + '\n' : '') +
+    (usoEntregaTxt ? 'Uso          : ' + usoEntregaTxt + '\n' : '') +
+    'Imputación   : ' + impEntrega + '\n' +
     'Despachó     : ' + (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones del despacho: ' + (datos.observaciones || '') + '\n' +
@@ -979,16 +1094,21 @@ function enviarMailEntrega_(datos) {
     { titulo: 'Pendiente', clave: 'pendiente', tipo: 'num', ancho: '68px' },
     { titulo: 'Causa', clave: 'causa' }
   ];
-  var datosCab = datosHtml_([
+  var paresEnt = [
     ['Remito', numeroRemito_(datos.nro_pedido)],
     ['Pedido', datos.nro_pedido || ''],
     ['Solicitante', nombreSolicitante_(datos)],
     ['Despachó', (datos.encargado || datos.usuario || '') + ' · Leg. ' + norm_(datos.legajo)],
     ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
-    ['Obra', norm_(datos.obra || '').slice(0, 8)],
-    ['Imputación', datos.imputacion || ''],
+    ['Obra', norm_(datos.obra || '').slice(0, 8)]
+  ];
+  if (datos.proyecto_referencia) paresEnt.push(['Referencia', datos.proyecto_referencia]);
+  if (datos.uso) paresEnt.push(['Uso', datos.uso + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : '')]);
+  paresEnt.push(
+    ['Imputación', impEntrega],
     ['Observaciones', datos.observaciones || '—']
-  ]);
+  );
+  var datosCab = datosHtml_(paresEnt);
   var tabla = tablaHtml_(columnas, filas,
     ['Total', '', items.length + ' ítem(s)', '', cantidadTexto_(pedido), cantidadTexto_(entregado), cantidadTexto_(pendiente), '']);
   var pie = 'Entregado ' + cantidadTexto_(entregado) + ' · Pedido ' + cantidadTexto_(pedido) +
@@ -1225,25 +1345,50 @@ function dispararGitHub_(datos) {
       }
     };
   } else if (datos.accion === 'pedido_entregar' || datos.accion === 'pedido_anular') {
+    /* Entrega / anulación: se agrupan los campos extra en "entrega" para
+       respetar el límite de 10 claves de primer nivel de repository_dispatch. */
+    var bloqueEntrega = {
+      admin_legajo: norm_(datos.admin_legajo || datos.legajo),
+      observaciones: datos.observaciones || '',
+      encargado: datos.encargado || datos.usuario || ''
+    };
+    var usoEnt = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+    if (usoEnt) bloqueEntrega.uso = usoEnt;
+    if (datos.uso_en_entrega) bloqueEntrega.uso_en_entrega = true;
+    if (datos.proyecto_id) bloqueEntrega.proyecto_id = String(datos.proyecto_id).slice(0, 120);
     payload = {
       event_type: 'actualizar_pedidos',
       client_payload: {
         accion: datos.accion,                          // 1
         nro_pedido: datos.nro_pedido || '',            // 2
         legajo: norm_(datos.legajo),                   // 3
-        admin_legajo: norm_(datos.admin_legajo || datos.legajo), // 4
-        observaciones: datos.observaciones || '',      // 5
-        fecha: datos.fecha || new Date().toString(),   // 6
-        items: datos.items || [],                      // 7
-        encargado: datos.encargado || datos.usuario || '', // 8
-        dispositivo: dispositivo,                      // 9
-        legajo_pedido: norm_(datos.legajo_pedido || datos.solicitante_legajo || '') // 10
+        fecha: datos.fecha || new Date().toString(),   // 4
+        items: datos.items || [],                      // 5
+        entrega: bloqueEntrega,                        // 6
+        dispositivo: dispositivo,                      // 7
+        legajo_pedido: norm_(datos.legajo_pedido || datos.solicitante_legajo || '') // 8
       }
     };
   } else {
     /* Pedido nuevo. repository_dispatch admite 10 claves de primer nivel, así
        que obra/cuenta/centro de costo/uso/observaciones viajan agrupadas en
        "pedido" y el script de la Action las aplana. */
+    var bloquePedido = {
+      obra: norm_(datos.obra).slice(0, 8),
+      cuenta: String(datos.cuenta || '').replace(/[^0-9]/g, ''),
+      centro_costo: String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
+      uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
+      ubicacion: norm_(datos.ubicacion || ''),
+      observaciones: datos.observaciones || ''
+    };
+    if (datos.proyecto_id) {
+      bloquePedido.proyecto_id = String(datos.proyecto_id).slice(0, 120);
+      bloquePedido.proyecto_codigo = norm_(datos.proyecto_codigo || datos.obra || '').slice(0, 16);
+      bloquePedido.proyecto_requerimiento = String(datos.proyecto_requerimiento || '').slice(0, 60);
+      bloquePedido.proyecto_referencia = String(datos.proyecto_referencia || '').slice(0, 200);
+      bloquePedido.uso_en_entrega = !!datos.uso_en_entrega;
+      bloquePedido.pdf_version = Number(datos.pdf_version) || 1;
+    }
     payload = {
       event_type: 'actualizar_pedidos',
       client_payload: {
@@ -1252,14 +1397,7 @@ function dispararGitHub_(datos) {
         fecha: datos.fecha || new Date().toString(),   // 3
         legajo: norm_(datos.legajo),                   // 4
         usuario: datos.usuario || '',                  // 5
-        pedido: {                                      // 6
-          obra: norm_(datos.obra).slice(0, 8),
-          cuenta: String(datos.cuenta || '').replace(/[^0-9]/g, ''),
-          centro_costo: String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
-          uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
-          ubicacion: norm_(datos.ubicacion || ''),
-          observaciones: datos.observaciones || ''
-        },
+        pedido: bloquePedido,                          // 6
         items: datos.items || [],                      // 7
         dispositivo: dispositivo,                      // 8
         origen: datos.origen || ''                     // 9
@@ -1284,6 +1422,382 @@ function dispararGitHub_(datos) {
     return false;
   }
   return true;
+}
+
+/* =========================================================================
+ * PROYECTOS (PDF / EXCEL) — almacenamiento directo en GitHub (Contents API)
+ * ========================================================================= */
+
+const PROYECTOS_INDICE_RUTA = 'proyectos/indice.json';
+const PROYECTOS_PDF_DIR = 'proyectos/pdfs';
+const MAX_PDF_BASE64_LEN = 32 * 1024 * 1024; // ~24 MB binarios
+
+function ghUrlContenido_(rutaRel) {
+  var limpia = String(rutaRel || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
+  return 'https://api.github.com/repos/' + GH_OWNER + '/' + GH_REPO + '/contents/' + limpia;
+}
+
+function ghDecodificarUtf8_(b64) {
+  var limpio = String(b64 || '').replace(/\s/g, '');
+  var bytes = Utilities.base64Decode(limpio);
+  return Utilities.newBlob(bytes).getDataAsString('UTF-8');
+}
+
+function ghCodificarUtf8_(texto) {
+  var bytes = Utilities.newBlob(String(texto || ''), 'application/json', 'data.json').getBytes();
+  return Utilities.base64Encode(bytes);
+}
+
+function ghLeerArchivo_(rutaRel) {
+  var res = UrlFetchApp.fetch(ghUrlContenido_(rutaRel), {
+    method: 'get',
+    headers: {
+      Authorization: 'Bearer ' + GH_TOKEN,
+      Accept: 'application/vnd.github+json'
+    },
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  if (code === 404) return { ok: true, existe: false, sha: '', texto: '' };
+  if (code < 200 || code >= 300) {
+    return { ok: false, existe: false, code: code, detalle: String(res.getContentText() || '').slice(0, 300) };
+  }
+  var data = JSON.parse(res.getContentText() || '{}');
+  return {
+    ok: true,
+    existe: true,
+    sha: data.sha || '',
+    texto: data.content ? ghDecodificarUtf8_(data.content) : ''
+  };
+}
+
+function ghEscribirArchivo_(rutaRel, contenidoBase64, mensaje, sha) {
+  var body = {
+    message: mensaje,
+    content: String(contenidoBase64 || '').replace(/\s/g, '')
+  };
+  if (sha) body.sha = sha;
+  var res = UrlFetchApp.fetch(ghUrlContenido_(rutaRel), {
+    method: 'put',
+    contentType: 'application/json',
+    headers: {
+      Authorization: 'Bearer ' + GH_TOKEN,
+      Accept: 'application/vnd.github+json'
+    },
+    payload: JSON.stringify(body),
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  if (code >= 200 && code < 300) {
+    var out = {};
+    try { out = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+    return { ok: true, code: code, sha: (out.content && out.content.sha) || '' };
+  }
+  return { ok: false, code: code, detalle: String(res.getContentText() || '').slice(0, 300) };
+}
+
+function ghBorrarArchivo_(rutaRel, mensaje, sha) {
+  if (!sha) return { ok: true };
+  var res = UrlFetchApp.fetch(ghUrlContenido_(rutaRel), {
+    method: 'delete',
+    contentType: 'application/json',
+    headers: {
+      Authorization: 'Bearer ' + GH_TOKEN,
+      Accept: 'application/vnd.github+json'
+    },
+    payload: JSON.stringify({ message: mensaje, sha: sha }),
+    muteHttpExceptions: true
+  });
+  var code = res.getResponseCode();
+  return { ok: code >= 200 && code < 300, code: code };
+}
+
+function sanitizarNombreArchivo_(nombre) {
+  var base = String(nombre || '').split(/[/\\]/).pop() || '';
+  base = base.replace(/[\x00-\x1f<>:"/\\|?*]+/g, ' ').replace(/\.\.+/g, '.').replace(/\s+/g, ' ').trim();
+  if (!/\.(pdf|xlsx|xls)$/i.test(base)) return '';
+  if (base.length > 140) {
+    var m = base.match(/(\.[^.]+)$/);
+    var ext = m ? m[1] : '.pdf';
+    base = base.slice(0, 140 - ext.length).trim() + ext;
+  }
+  return base;
+}
+
+function ahoraTextoAr_() {
+  try {
+    return Utilities.formatDate(new Date(), 'America/Argentina/Buenos_Aires', 'yyyy-MM-dd HH:mm:ss');
+  } catch (e) {
+    return new Date().toISOString().replace('T', ' ').slice(0, 19);
+  }
+}
+
+function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
+  if (!p || typeof p !== 'object') return null;
+  var id = String(p.id || '').replace(/[^0-9A-Za-z_.-]/g, '').slice(0, 120);
+  if (!id) return null;
+  var codigo = norm_(p.codigo || '').slice(0, 16);
+  var tieneCodigo = !!codigo && codigo !== '00000000' && p.tiene_codigo !== false;
+  var itemsRaw = Array.isArray(p.items) ? p.items : [];
+  var items = [];
+  for (var i = 0; i < itemsRaw.length; i++) {
+    var it = itemsRaw[i] || {};
+    var mat = norm_(it.matricula).slice(0, 24);
+    if (!mat) continue;
+    var tot = Math.max(0, Number(String(it.cantidad_total === undefined ? 0 : it.cantidad_total).replace(',', '.')) || 0);
+    var ent = Math.max(0, Number(String(it.cantidad_entregada_pdf === undefined ? 0 : it.cantidad_entregada_pdf).replace(',', '.')) || 0);
+    var pendRaw = it.cantidad_pendiente_pdf;
+    var pend = (pendRaw === undefined || pendRaw === null)
+      ? Math.max(0, tot - ent)
+      : Math.max(0, Number(String(pendRaw).replace(',', '.')) || 0);
+    items.push({
+      linea: String(it.linea || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+      matricula: mat,
+      descripcion: String(it.descripcion || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+      um: String(it.um || 'Pieza').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Pieza',
+      en_maestro: it.en_maestro !== false,
+      cantidad_total: Math.round(tot * 1000) / 1000,
+      cantidad_entregada_pdf: Math.round(ent * 1000) / 1000,
+      cantidad_pendiente_pdf: Math.round(pend * 1000) / 1000
+    });
+  }
+  if (!items.length) return null;
+  return {
+    id: id,
+    codigo: tieneCodigo ? codigo : '',
+    requerimiento: String(p.requerimiento || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60),
+    fecha_requisicion: String(p.fecha_requisicion || '').replace(/\s+/g, ' ').trim().slice(0, 32),
+    referencia: String(p.referencia || '').replace(/\s+/g, ' ').trim().slice(0, 200),
+    tiene_codigo: tieneCodigo,
+    cuenta: tieneCodigo ? '1555111' : '',
+    centro_costo: tieneCodigo ? '0642' : '',
+    ubicacion: tieneCodigo ? '1551' : '',
+    uso_en_entrega: tieneCodigo,
+    archivo_pdf: archivoPdf,
+    pdf_version: 1,
+    corte_en: '',
+    subido_por: String(usuario || NOMBRES_POR_LEGAJO[legajo] || legajo).slice(0, 80),
+    subido_legajo: legajo,
+    subido_en: ahora,
+    items: items
+  };
+}
+
+function leerIndiceProyectosGitHub_() {
+  if (!GH_TOKEN) return { ok: false, motivo: 'sin_token_github' };
+  var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+  if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
+  if (!lect.existe || !lect.texto) {
+    return { ok: true, version: 1, actualizado_en: '', proyectos: [] };
+  }
+  try {
+    var data = JSON.parse(lect.texto);
+    return {
+      ok: true,
+      version: Number(data.version) || 1,
+      actualizado_en: String(data.actualizado_en || ''),
+      proyectos: Array.isArray(data.proyectos) ? data.proyectos : []
+    };
+  } catch (e) {
+    return { ok: false, motivo: 'indice_corrupto', detalle: String(e) };
+  }
+}
+
+function cargarProyectoGitHub_(datos) {
+  if (!GH_TOKEN) return { ok: false, motivo: 'sin_token_github' };
+  var legajo = norm_(datos.legajo);
+  if (!legajo) return { ok: false, motivo: 'falta_legajo' };
+  var usuario = String(datos.usuario || NOMBRES_POR_LEGAJO[legajo] || '').trim();
+  var nombreArchivo = sanitizarNombreArchivo_(datos.nombre_archivo);
+  if (!nombreArchivo) return { ok: false, motivo: 'nombre_archivo_invalido' };
+  var b64 = String(datos.archivo_base64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s/g, '');
+  if (!b64) return { ok: false, motivo: 'falta_archivo' };
+  if (b64.length > MAX_PDF_BASE64_LEN) return { ok: false, motivo: 'archivo_muy_grande' };
+
+  var listaRaw = Array.isArray(datos.proyectos) ? datos.proyectos : [];
+  if (!listaRaw.length) return { ok: false, motivo: 'sin_proyectos' };
+
+  var rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
+  var ahora = ahoraTextoAr_();
+  var nuevos = [];
+  for (var i = 0; i < listaRaw.length; i++) {
+    var normP = normalizarProyectoEntrada_(listaRaw[i], rutaPdf, legajo, usuario, ahora);
+    if (normP) nuevos.push(normP);
+  }
+  if (!nuevos.length) return { ok: false, motivo: 'sin_items_proyecto' };
+
+  var sobrescribir = !!datos.sobrescribir;
+  var reiniciarCorte = !!datos.reiniciar_corte;
+  var lock = null;
+  try {
+    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+      lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+    }
+  } catch (e) {
+    return { ok: false, motivo: 'ocupado', detalle: 'Otro usuario está subiendo un proyecto. Intentá en unos segundos.' };
+  }
+
+  try {
+    // 1) Comprobar índice antes de subir el binario
+    var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+    if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
+    var indice = { version: 1, actualizado_en: '', proyectos: [] };
+    if (lectIdx.existe && lectIdx.texto) {
+      try { indice = JSON.parse(lectIdx.texto); } catch (e) {}
+      if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
+    }
+
+    var mapaExist = {};
+    for (var j = 0; j < indice.proyectos.length; j++) {
+      if (indice.proyectos[j] && indice.proyectos[j].id) mapaExist[indice.proyectos[j].id] = j;
+    }
+    var existentes = nuevos.filter(function (np) { return mapaExist[np.id] !== undefined; }).map(function (np) { return np.id; });
+    if (existentes.length && !sobrescribir) {
+      return { ok: false, motivo: 'proyecto_existente', existentes: existentes };
+    }
+
+    // 2) Subir el PDF / Excel original a proyectos/pdfs/
+    var lectPdf = ghLeerArchivo_(rutaPdf);
+    if (!lectPdf.ok) return { ok: false, motivo: 'error_github', detalle: lectPdf.detalle || '' };
+    if (lectPdf.existe && !sobrescribir && !existentes.length) {
+      var mExt = nombreArchivo.match(/(\.[^.]+)$/);
+      var ext = mExt ? mExt[1] : '.pdf';
+      nombreArchivo = nombreArchivo.slice(0, nombreArchivo.length - ext.length) + '-' + Date.now() + ext;
+      rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
+      nuevos.forEach(function (np) { np.archivo_pdf = rutaPdf; });
+      lectPdf = { ok: true, existe: false, sha: '' };
+    }
+    var etiquetas = nuevos.map(function (np) { return np.codigo || np.id; }).slice(0, 3).join(', ');
+    var resPdf = ghEscribirArchivo_(
+      rutaPdf, b64,
+      'Proyecto PDF: ' + etiquetas + (nuevos.length > 3 ? ' (+' + (nuevos.length - 3) + ')' : '') + ' · Legajo ' + legajo,
+      lectPdf.existe ? lectPdf.sha : ''
+    );
+    if (!resPdf.ok) {
+      return { ok: false, motivo: 'error_subir_pdf', detalle: resPdf.detalle || ('HTTP ' + resPdf.code) };
+    }
+
+    // 3) Actualizar proyectos/indice.json (con reintento ante conflicto 409)
+    var intentos = 0;
+    while (intentos < 3) {
+      intentos++;
+      if (intentos > 1) {
+        lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+        if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
+        indice = (lectIdx.existe && lectIdx.texto) ? JSON.parse(lectIdx.texto) : { version: 1, proyectos: [] };
+        if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
+        mapaExist = {};
+        for (var k = 0; k < indice.proyectos.length; k++) {
+          if (indice.proyectos[k] && indice.proyectos[k].id) mapaExist[indice.proyectos[k].id] = k;
+        }
+      }
+      var guardados = [];
+      for (var n = 0; n < nuevos.length; n++) {
+        var np = JSON.parse(JSON.stringify(nuevos[n]));
+        if (mapaExist[np.id] !== undefined) {
+          var prev = indice.proyectos[mapaExist[np.id]];
+          np.pdf_version = (Number(prev.pdf_version) || 1) + (reiniciarCorte ? 1 : 0);
+          np.corte_en = reiniciarCorte ? ahora : String(prev.corte_en || '');
+          var hist = Array.isArray(prev.historial_pdfs) ? prev.historial_pdfs.slice() : [];
+          if (prev.archivo_pdf && (prev.archivo_pdf !== np.archivo_pdf || reiniciarCorte)) {
+            hist.push({
+              archivo_pdf: prev.archivo_pdf,
+              pdf_version: Number(prev.pdf_version) || 1,
+              subido_en: prev.subido_en || '',
+              subido_por: prev.subido_por || ''
+            });
+          }
+          if (hist.length) np.historial_pdfs = hist.slice(-20);
+          indice.proyectos[mapaExist[np.id]] = np;
+        } else {
+          indice.proyectos.push(np);
+          mapaExist[np.id] = indice.proyectos.length - 1;
+        }
+        guardados.push(np);
+      }
+      indice.version = 1;
+      indice.actualizado_en = ahora;
+      indice.proyectos.sort(function (a, b) {
+        return String((b && b.subido_en) || '').localeCompare(String((a && a.subido_en) || ''));
+      });
+      var jsonTexto = JSON.stringify(indice, null, 2) + '\n';
+      var resIdx = ghEscribirArchivo_(
+        PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(jsonTexto),
+        'Índice proyectos: ' + etiquetas + ' · Legajo ' + legajo,
+        lectIdx.existe ? lectIdx.sha : ''
+      );
+      if (resIdx.ok) {
+        return {
+          ok: true,
+          accion: 'proyecto_cargar',
+          archivo_pdf: rutaPdf,
+          guardados: guardados,
+          indice: indice
+        };
+      }
+      if (resIdx.code !== 409) {
+        return { ok: false, motivo: 'error_guardar_indice', detalle: resIdx.detalle || ('HTTP ' + resIdx.code) };
+      }
+    }
+    return { ok: false, motivo: 'conflicto_indice' };
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (e) {} }
+  }
+}
+
+function eliminarProyectoGitHub_(datos) {
+  if (!GH_TOKEN) return { ok: false, motivo: 'sin_token_github' };
+  var operador = norm_(datos.legajo || datos.admin_legajo);
+  if (!puedeDespachar_(operador)) return { ok: false, motivo: 'no_autorizado' };
+  var pid = String(datos.proyecto_id || datos.id || '').trim();
+  if (!pid) return { ok: false, motivo: 'falta_proyecto_id' };
+
+  var lock = null;
+  try {
+    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+      lock = LockService.getScriptLock();
+      lock.waitLock(25000);
+    }
+  } catch (e) {
+    return { ok: false, motivo: 'ocupado' };
+  }
+
+  try {
+    var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
+    if (!lectIdx.ok || !lectIdx.existe) return { ok: false, motivo: 'proyecto_inexistente' };
+    var indice = JSON.parse(lectIdx.texto || '{"proyectos":[]}');
+    var lista = Array.isArray(indice.proyectos) ? indice.proyectos : [];
+    var idx = -1;
+    for (var i = 0; i < lista.length; i++) {
+      if (lista[i] && lista[i].id === pid) { idx = i; break; }
+    }
+    if (idx < 0) return { ok: false, motivo: 'proyecto_inexistente' };
+    var eliminado = lista.splice(idx, 1)[0];
+    var ahora = ahoraTextoAr_();
+    indice.version = 1;
+    indice.actualizado_en = ahora;
+    indice.proyectos = lista;
+    var resIdx = ghEscribirArchivo_(
+      PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(JSON.stringify(indice, null, 2) + '\n'),
+      'Proyecto eliminado: ' + (eliminado.codigo || pid) + ' · Legajo ' + operador,
+      lectIdx.sha
+    );
+    if (!resIdx.ok) return { ok: false, motivo: 'error_guardar_indice', detalle: resIdx.detalle || '' };
+
+    if (eliminado.archivo_pdf && datos.borrar_archivo !== false) {
+      var usado = lista.some(function (x) { return x && x.archivo_pdf === eliminado.archivo_pdf; });
+      if (!usado) {
+        var lp = ghLeerArchivo_(eliminado.archivo_pdf);
+        if (lp.ok && lp.existe && lp.sha) {
+          ghBorrarArchivo_(eliminado.archivo_pdf, 'Borra PDF sin uso: ' + eliminado.archivo_pdf + ' · Legajo ' + operador, lp.sha);
+        }
+      }
+    }
+    return { ok: true, accion: 'proyecto_eliminar', proyecto_id: pid, indice: indice };
+  } finally {
+    if (lock) { try { lock.releaseLock(); } catch (e) {} }
+  }
 }
 
 function json_(obj) {

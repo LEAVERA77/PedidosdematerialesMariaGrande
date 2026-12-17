@@ -55,6 +55,10 @@ document.addEventListener('DOMContentLoaded', function () {
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
         CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v1',
         CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1',
+        PROYECTOS_INDICE: 'proyectos/indice.json',
+        CLAVE_PROYECTOS_RECIENTES: 'pedidos_mg_proyectos_recientes_v1',
+        PDFJS_URL: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
+        PDFJS_WORKER_URL: 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
 
         // Cada cuánto se pregunta si hay una versión nueva del sitio.
         MS_REVISION_VERSION: 120000,
@@ -517,11 +521,11 @@ document.addEventListener('DOMContentLoaded', function () {
         if (location.protocol === 'http:' || location.protocol === 'https:') {
             fuentes.push({ url: './' + relativa + '?' + bust, api: false });
         }
-        // 2) raw.githubusercontent.com
-        fuentes.push({ url: 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + absoluta + '?' + bust, api: false });
+        // 2) raw.githubusercontent.com (preserva subcarpetas como proyectos/indice.json)
+        fuentes.push({ url: 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + relativa + '?' + bust, api: false });
         // La API solo como último recurso: en muchas redes de empresa está bloqueada.
         if (!CONFIG.SIN_API_GITHUB) {
-            fuentes.push({ url: 'https://api.github.com/repos/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/contents/' + absoluta + '?ref=' + CONFIG.GH_RAMA + '&' + bust, api: true });
+            fuentes.push({ url: 'https://api.github.com/repos/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/contents/' + relativa + '?ref=' + CONFIG.GH_RAMA + '&' + bust, api: true });
         }
         return fuentes;
     }
@@ -542,10 +546,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 const inicio = new TextDecoder().decode(buffer.slice(0, 48)).trimStart();
                 if (inicio.startsWith('{')) {
                     const json = JSON.parse(new TextDecoder().decode(buffer));
-                    const bin = atob(String(json.content || '').replace(/\s/g, ''));
-                    const bytes = new Uint8Array(bin.length);
-                    for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
-                    buffer = bytes.buffer;
+                    if ((fuente.api || json.encoding === 'base64') && typeof json.content === 'string') {
+                        const bin = atob(String(json.content || '').replace(/\s/g, ''));
+                        const bytes = new Uint8Array(bin.length);
+                        for (let j = 0; j < bin.length; j++) bytes[j] = bin.charCodeAt(j);
+                        buffer = bytes.buffer;
+                    }
                 }
                 return buffer;
             } catch (e) {
@@ -1058,8 +1064,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (!texto) return { ok: true };
             const data = JSON.parse(texto);
             if (data && typeof data === 'object') {
-                if (data.ok === false) return { ok: false, motivo: data.motivo || data.detalle || 'rechazado' };
-                return { ok: true, data: data };
+                if (data.ok === false) {
+                    return Object.assign({}, data, { ok: false, motivo: data.motivo || data.detalle || 'rechazado', data: data });
+                }
+                return Object.assign({}, data, { ok: true, data: data });
             }
             return { ok: true };
         } catch (e) {
@@ -1327,6 +1335,8 @@ document.addEventListener('DOMContentLoaded', function () {
         $('usuarioDisplay').value = sesion.nombre + ' — Leg. ' + sesion.legajo;
         $('deviceChipText').textContent = DISPOSITIVO.id + ' · ' + DISPOSITIVO.huellaCorta;
         $('adminPinBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
+        if ($('verProyectosBtn')) $('verProyectosBtn').style.display = 'inline-flex';
+        if ($('proyectosBanner')) $('proyectosBanner').style.display = 'flex';
         // "Mis pedidos" se llama distinto si además puede ver los de todos.
         $('verMisPedidosBtn').style.display = 'inline-flex';
         $('verMisPedidosBtn').innerHTML = puedeVerTodos(sesion.legajo)
@@ -1349,6 +1359,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         if (!puedeVerTodos(sesion.legajo)) $('pedidosModal').style.display = 'none';
         if (!puedeDespachar(sesion.legajo)) $('despachoModal').style.display = 'none';
+        if (typeof precargarResumenProyectos === 'function') precargarResumenProyectos();
         $('despachoTitulo').textContent = esEncargado(sesion.legajo) ? 'Despacho · Encargado de suministro' : 'Despacho de pedidos';
         modeBadge.textContent = 'Listo para cargar el pedido';
         modeBadge.style.color = 'var(--text-muted)';
@@ -1357,6 +1368,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function aplicarBloqueoUI() {
         const tiene = !!sesion;
+        if (!tiene) {
+            if ($('verProyectosBtn')) $('verProyectosBtn').style.display = 'none';
+            if ($('proyectosBanner')) $('proyectosBanner').style.display = 'none';
+            if ($('proyectosModal')) $('proyectosModal').style.display = 'none';
+        }
         $('enviarPedidoBtn').disabled = !tiene;
         $('observacionesPedido').disabled = !tiene;
         ['cuenta', 'centroCosto', 'usoCodigo', 'ubicacion', 'cuentaValor', 'centroCostoValor',
@@ -2199,7 +2215,11 @@ document.addEventListener('DOMContentLoaded', function () {
         const c = combos[campo];
         if (c && c.valor()) return c.valor();
         // compatibilidad: si el campo se completó a mano y coincide con el plan
-        const directo = buscarEnPlan(campo === 'cuenta' ? CUENTAS : campo === 'centroCosto' ? CENTROS : campo === 'usoCodigo' ? USOS : UBICACIONES, $(campo) ? $(campo).value : '');
+        const planCampo = (campo === 'cuenta' || campo === 'proyCuenta') ? CUENTAS
+            : (campo === 'centroCosto' || campo === 'proyCentro') ? CENTROS
+            : (campo === 'usoCodigo' || campo === 'proyUso' || campo === 'despachoUso') ? USOS
+            : UBICACIONES;
+        const directo = buscarEnPlan(planCampo, $(campo) ? $(campo).value : '');
         return directo ? directo.codigo : '';
     }
 
@@ -2349,6 +2369,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<p><span>Empleado:</span> <strong>' + escaparHTML(sesion ? sesion.nombre : '') + '</strong></p>' +
                 '<p><span>Legajo:</span> <strong>' + escaparHTML(sesion ? sesion.legajo : '') + '</strong></p>' +
                 '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.obra) + '</strong></p>' +
+                (datos.proyectoReferencia ? '<p class="ancho-total"><span>Referencia:</span> <strong>' + escaparHTML(datos.proyectoReferencia) + '</strong></p>' : '') +
+                (!datos.usoCodigo && datos.usoEnEntrega ? '<p class="ancho-total"><span>Uso:</span> <strong>A definir por el almacén al entregar</strong></p>' : '') +
                 '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
             '</div>' +
             bloqueObservaciones(datos.observaciones) +
@@ -2531,7 +2553,10 @@ document.addEventListener('DOMContentLoaded', function () {
         'cantidadEntregada': 'CANTIDAD ENTREGADA',
         'fechaEntrega': 'FECHA ENTREGA',
         'entregadoPor': 'ENTREGADO POR',
-        'dispositivo': 'DISPOSITIVO'
+        'dispositivo': 'DISPOSITIVO',
+        'proyectoId': 'PROYECTO_ID',
+        'referenciaProyecto': 'REFERENCIA_PROYECTO',
+        'pdfVersion': 'PDF_VERSION'
     };
 
     function mapaDeColumnas(fila) {
@@ -2571,7 +2596,10 @@ document.addEventListener('DOMContentLoaded', function () {
             cantidadEntregada: numero('cantidadEntregada'),
             fechaEntrega: texto('fechaEntrega'),
             entregadoPor: texto('entregadoPor'),
-            dispositivo: texto('dispositivo')
+            dispositivo: texto('dispositivo'),
+            proyectoId: texto('proyectoId'),
+            referenciaProyecto: texto('referenciaProyecto'),
+            pdfVersion: numero('pdfVersion') || 1
         };
     }
 
@@ -2651,7 +2679,7 @@ document.addEventListener('DOMContentLoaded', function () {
             p.ubicacion, nombreDeUbicacion(p.ubicacion),
             p.usoCodigo, nombreDeUso(p.usoCodigo),
             p.imputacion, p.entregadoPor, p.observaciones, p.estado,
-            p.dispositivo
+            p.dispositivo, p.proyectoId, p.referenciaProyecto
         ];
         (p.detalle || []).forEach(function (d) {
             partes.push(d.matricula, d.descripcion, d.um, d.causa);
@@ -2680,7 +2708,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function chipEstado(estado) {
         const e = String(estado || '').toUpperCase();
-        const clase = e === 'ENTREGADO' ? 'entregado' : (e === 'ANULADO' ? 'anulado' : 'pendiente');
+        const clase = e === 'ENTREGADO' ? 'entregado' : (e === 'ANULADO' ? 'anulado' : (e === 'PARCIAL' ? 'parcial' : 'pendiente'));
         return '<span class="estado ' + clase + '">' + escaparHTML(e || 'PENDIENTE') + '</span>';
     }
 
@@ -2723,6 +2751,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
                     (opts.mostrarEmpleado !== false ? '<span class="quien">' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</span>' : '') +
                     '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                    (p.proyectoId ? '<span class="chip proyecto"><i class="fas fa-folder-open"></i> PROYECTO</span>' : '') +
+                    (!p.usoCodigo && p.estado !== 'ANULADO' ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '') +
                 '</div>' +
                 '<div style="text-align:right; font-size:0.8rem; color:var(--text-muted);">' +
                     (p.detalle || []).length + ' ítem(s) · pedido ' + escaparHTML(N.formatearCantidad(tot.pedido)) +
@@ -2732,8 +2762,9 @@ document.addEventListener('DOMContentLoaded', function () {
             '</summary>' +
             '<div class="pedido-meta">' +
                 '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta) || '—') + '</span>' +
-                '<span><strong>Uso:</strong> ' + escaparHTML(etiquetaUso(p.usoCodigo) || '—') + '</span>' +
+                '<span><strong>Uso:</strong> ' + (p.usoCodigo ? escaparHTML(etiquetaUso(p.usoCodigo)) : '<em>A definir al entregar</em>') + '</span>' +
                 '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto || '—') + '</span>' +
+                (p.referenciaProyecto ? '<span><strong>Referencia:</strong> ' + escaparHTML(p.referenciaProyecto) + '</span>' : '') +
                 '<span><strong>Imputación:</strong> <span class="mono">' + escaparHTML(p.imputacion || '—') + '</span></span>' +
                 '<span><strong>Observaciones:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
                 (p.fechaEntrega ? '<span><strong>Despachado:</strong> ' + escaparHTML(formatearFecha(p.fechaEntrega)) + (p.entregadoPor ? ' · ' + escaparHTML(p.entregadoPor) : '') + '</span>' : '') +
@@ -2995,7 +3026,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function renderPedidosAlmacen() {
         const lista = pedidosFiltradosAlmacen();
-        const pendientes = lista.filter(function (p) { return p.estado === 'PENDIENTE'; }).length;
+        const pendientes = lista.filter(function (p) { return p.estado === 'PENDIENTE' || p.estado === 'PARCIAL'; }).length;
         const entregados = lista.filter(function (p) { return p.estado === 'ENTREGADO'; }).length;
         $('pedidosResumen').innerHTML =
             '<span style="font-size:0.82rem; color:#7c2d12; display:flex; gap:1.1rem; flex-wrap:wrap; align-items:center;">' +
@@ -3046,6 +3077,18 @@ document.addEventListener('DOMContentLoaded', function () {
     async function cambiarEstadoPedido(nro, nuevoEstado) {
         if (!sesion || !puedeDespachar(sesion.legajo)) { showToast('Solo el encargado de suministro y los administradores pueden cambiar el estado de un pedido.', true); return; }
         const esEntrega = nuevoEstado === 'ENTREGADO';
+        if (esEntrega) {
+            const pChk = (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (x) {
+                return String(x.nro || '').trim().toUpperCase() === String(nro || '').trim().toUpperCase();
+            });
+            if (pChk && !pChk.usoCodigo) {
+                $('pedidosModal').style.display = 'none';
+                $('despachoModal').style.display = 'flex';
+                abrirDespacho(nro);
+                showToast('Este pedido de proyecto requiere cargar el Uso antes de registrar la entrega.');
+                return;
+            }
+        }
         const pregunta = esEntrega
             ? '¿Marcar el pedido ' + nro + ' como ENTREGADO?\nConfirmá que el material ya se entregó físicamente.'
             : '¿Anular el pedido ' + nro + '?';
@@ -3061,17 +3104,18 @@ document.addEventListener('DOMContentLoaded', function () {
         if (esEntrega) {
             observaciones = 'Todos los materiales fueron entregados';
             itemsEntrega = (pedido && Array.isArray(pedido.detalle) ? pedido.detalle : [])
-                .filter(function (d) { return Number(d.cantidad) > 0; })
                 .map(function (d) {
+                    const resto = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - (Number(d.cantidadEntregada) || 0)));
                     return {
                         matricula: d.matricula,
                         descripcion: d.descripcion || '',
                         um: d.um || '',
                         pedido: Number(d.cantidad),
-                        cantidad: Number(d.cantidad),
+                        cantidad: resto,
                         causa: ''
                     };
-                });
+                })
+                .filter(function (d) { return d.cantidad > 0; });
             if (!itemsEntrega.length) {
                 showToast('No se encontró el detalle de materiales del pedido ' + nro + '.', true);
                 return;
@@ -3154,10 +3198,11 @@ document.addEventListener('DOMContentLoaded', function () {
         const q = normalizarTexto($('despachoBuscar').value || '');
         const filtro = String($('despachoFiltro').value || 'PENDIENTE').toUpperCase();
         return pedidosAgrupados.filter(function (p) {
-            if (filtro === 'PENDIENTE' && p.estado !== 'PENDIENTE') return false;
-            if (filtro === 'PARCIAL' && !(p.estado === 'PENDIENTE' && tot(p, 'entregado') > 0)) return false;
+            const esParcial = p.estado === 'PARCIAL' || (p.estado === 'PENDIENTE' && tot(p, 'entregado') > 0);
+            if (filtro === 'PENDIENTE' && p.estado !== 'PENDIENTE' && p.estado !== 'PARCIAL') return false;
+            if (filtro === 'PARCIAL' && !esParcial) return false;
             if (filtro !== 'TODOS' && filtro !== 'PENDIENTE' && filtro !== 'PARCIAL' && p.estado !== filtro) return false;
-            if (q && textoBuscablePedido(p).indexOf(q) < 0) return false;
+            if (q && !coincidePedido(textoBuscablePedido(p), q)) return false;
             return true;
         });
     }
@@ -3170,8 +3215,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function renderDespacho() {
         const lista = pedidosParaDespacho();
-        const pendientes = pedidosAgrupados.filter(function (p) { return p.estado === 'PENDIENTE'; });
-        const parciales = pendientes.filter(function (p) { return tot(p, 'entregado') > 0; });
+        const pendientes = pedidosAgrupados.filter(function (p) { return p.estado === 'PENDIENTE' || p.estado === 'PARCIAL'; });
+        const parciales = pendientes.filter(function (p) { return p.estado === 'PARCIAL' || tot(p, 'entregado') > 0; });
         $('despachoResumen').innerHTML =
             '<span style="font-size:0.82rem; color:#065f46; display:flex; gap:1.1rem; flex-wrap:wrap; align-items:center;">' +
             '<strong><i class="fas fa-hourglass-half"></i> ' + pendientes.length + ' pendiente(s)</strong>' +
@@ -3202,21 +3247,53 @@ document.addEventListener('DOMContentLoaded', function () {
         renderFormularioDespacho();
     }
 
+    function leerUsoDespacho() {
+        if (!despachoActual) return '';
+        if (despachoActual.usoCodigo) return despachoActual.usoCodigo;
+        const hid = $('despachoUsoValor') ? String($('despachoUsoValor').value || '').trim() : '';
+        if (hid && buscarEnPlan(USOS, hid)) return buscarEnPlan(USOS, hid).codigo;
+        const txt = $('despachoUso') ? String($('despachoUso').value || '').trim() : '';
+        const directo = buscarEnPlan(USOS, txt);
+        return directo ? directo.codigo : '';
+    }
+
     function renderFormularioDespacho() {
         const p = despachoActual;
         if (!p) return;
+        const faltaUso = !p.usoCodigo;
+        const tienePrevio = (p.detalle || []).some(function (d) { return (d.cantidadEntregada || 0) > 0; });
         const filas = (p.detalle || []).map(function (d, i) {
-            const entregada = (d.cantidadEntregada || 0);
-            const resto = Math.max(0, (d.cantidad || 0) - entregada);
-            return '<tr data-linea="' + i + '">' +
+            const entregada = Number(d.cantidadEntregada || 0);
+            const resto = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - entregada));
+            const completo = resto <= 0;
+            return '<tr data-linea="' + i + '" class="' + (completo ? 'agotado' : '') + '">' +
                 '<td><span class="chip">' + escaparHTML(d.matricula) + '</span></td>' +
-                '<td>' + escaparHTML(d.descripcion) + '<div class="restaante">UM: ' + escaparHTML(d.um) + ' · pedido ' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</div></td>' +
-                '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(d.cantidad)) + '</td>' +
-                '<td class="cant-input"><input type="text" inputmode="decimal" class="entrada-cantidad" data-linea="' + i + '" value="' + (entregada ? escaparHTML(N.formatearCantidad(entregada)) : '') + '" placeholder="0"></td>' +
+                '<td>' + escaparHTML(d.descripcion) + '<div class="restaante">UM: ' + escaparHTML(d.um) +
+                    ' · pedido ' + escaparHTML(N.formatearCantidad(d.cantidad)) +
+                    (entregada > 0 ? ' · <strong>ya entregado ' + escaparHTML(N.formatearCantidad(entregada)) + '</strong>' : '') +
+                '</div></td>' +
+                '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(resto)) + '</td>' +
+                '<td class="cant-input">' + (completo
+                    ? '<span class="estado-linea completo">Completo</span>'
+                    : '<input type="text" inputmode="decimal" class="entrada-cantidad" data-linea="' + i + '" data-max="' + resto + '" value="" placeholder="0">') +
+                '</td>' +
                 '<td style="text-align:right;" class="saldo-linea">' + escaparHTML(N.formatearCantidad(resto)) + '</td>' +
-                '<td class="causa-input"><input type="text" class="entrada-causa" data-linea="' + i + '" maxlength="120" value="' + escaparHTML(d.causa || '') + '" placeholder="Causa si no se entrega todo"></td>' +
+                '<td class="causa-input"><input type="text" class="entrada-causa" data-linea="' + i + '" maxlength="120" value="' + escaparHTML(d.causa || '') + '" placeholder="' + (completo ? '—' : 'Causa si no se entrega todo') + '"' + (completo ? ' disabled' : '') + '></td>' +
             '</tr>';
         }).join('');
+
+        const cajaUso = faltaUso
+            ? '<div class="despacho-uso-box">' +
+                '<label for="despachoUso"><i class="fas fa-tag"></i> Uso contable (obligatorio para este pedido de proyecto) <span class="required"></span></label>' +
+                '<div class="combo" id="combodespachoUso">' +
+                    '<input type="text" id="despachoUso" autocomplete="off" spellcheck="false" placeholder="Escribí el código o el nombre del uso…" aria-autocomplete="list" aria-controls="despachoUsoLista" role="combobox" aria-expanded="false">' +
+                    '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver usos"><i class="fas fa-chevron-down"></i></button>' +
+                    '<input type="hidden" id="despachoUsoValor" value="">' +
+                    '<ul class="combo-lista" id="despachoUsoLista" role="listbox"></ul>' +
+                '</div>' +
+                '<div class="despacho-uso-hint" id="despachoUsoHint">Elegí el Uso del plan oficial para completar la imputación antes de registrar la entrega.</div>' +
+              '</div>'
+            : '';
 
         $('despachoBody').innerHTML =
             '<div class="despacho-card" id="despachoForm">' +
@@ -3225,17 +3302,26 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
                     '<span><strong>' + escaparHTML(p.empleado) + '</strong> · Leg. ' + escaparHTML(p.legajo) + '</span>' +
                     '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                    (p.proyectoId ? '<span class="chip proyecto"><i class="fas fa-folder-open"></i> PROYECTO</span>' : '') +
+                    (faltaUso ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '') +
                 '</div>' +
                 '<div class="despacho-meta">' +
                     '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta)) + '</span>' +
-                    '<span><strong>Uso:</strong> ' + escaparHTML(etiquetaUso(p.usoCodigo)) + '</span>' +
+                    '<span><strong>Uso:</strong> <span id="despachoUsoResumen">' + (faltaUso ? '<em>A definir al entregar</em>' : escaparHTML(etiquetaUso(p.usoCodigo))) + '</span></span>' +
                     '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto) + '</span>' +
-                    '<span><strong>Imputación:</strong> <span class="imp">' + escaparHTML(p.imputacion) + '</span></span>' +
+                    (p.ubicacion ? '<span><strong>Localización:</strong> ' + escaparHTML(p.ubicacion) + '</span>' : '') +
+                    (p.referenciaProyecto ? '<span><strong>Referencia:</strong> ' + escaparHTML(p.referenciaProyecto) + '</span>' : '') +
+                    '<span><strong>Imputación:</strong> <span class="imp" id="despachoImpPreview">' + escaparHTML(p.imputacion) + '</span></span>' +
                     '<span><strong>Observaciones del solicitante:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
                 '</div>' +
+                cajaUso +
+                (tienePrevio ? '<div class="proy-aviso info"><i class="fas fa-circle-info"></i><span>Este pedido ya tiene entregas previas. Ingresá únicamente las cantidades que entregás <strong>ahora</strong> (se suman al acumulado).</span></div>' : '') +
+                '<div style="display:flex; justify-content:flex-end; margin-bottom:0.45rem;">' +
+                    '<button type="button" class="btn btn-secondary btn-sm" id="despachoCompletarTodoBtn"><i class="fas fa-check-double"></i> Completar todo lo pendiente</button>' +
+                '</div>' +
                 '<div class="table-responsive"><table class="despacho-tabla"><thead><tr>' +
-                    '<th>Matrícula</th><th>Material</th><th style="text-align:right;">Pedido</th>' +
-                    '<th>Entrega</th><th style="text-align:right;">Pendiente</th><th>Causa</th>' +
+                    '<th>Matrícula</th><th>Material</th><th style="text-align:right;">' + (tienePrevio ? 'Resta' : 'Pedido') + '</th>' +
+                    '<th>' + (tienePrevio ? 'Entrega hoy' : 'Entrega') + '</th><th style="text-align:right;">Pendiente</th><th>Causa</th>' +
                 '</tr></thead><tbody>' + filas + '</tbody></table></div>' +
                 '<div class="despacho-campos">' +
                     '<div><label for="despachoObservaciones">Observaciones del despacho <span class="required"></span></label>' +
@@ -3253,6 +3339,25 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>' +
             '</div>';
 
+        if (faltaUso) {
+            combos.despachoUso = prepararCombo('despachoUso', function () { return USOS; }, {
+                alElegir: function () { recalcularDespacho(); },
+                alEscribir: function () { recalcularDespacho(); }
+            });
+            if (combos.despachoUso) combos.despachoUso.cargar(USOS, 'No se pudo cargar el plan de usos.');
+            $('despachoUso').addEventListener('blur', function () { setTimeout(recalcularDespacho, 150); });
+        }
+
+        $('despachoCompletarTodoBtn').addEventListener('click', function () {
+            $('despachoBody').querySelectorAll('.entrada-cantidad').forEach(function (inp) {
+                const maxVal = Number(inp.dataset.max || 0);
+                if (maxVal > 0) inp.value = N.formatearCantidad(maxVal);
+            });
+            if (!String($('despachoObservaciones').value || '').trim()) {
+                $('despachoObservaciones').value = 'Todos los materiales pendientes fueron entregados';
+            }
+            recalcularDespacho();
+        });
         $('despachoBody').querySelectorAll('.entrada-cantidad').forEach(function (inp) {
             inp.addEventListener('input', function () {
                 inp.value = inp.value.replace(/[^0-9.,]/g, '');
@@ -3272,36 +3377,62 @@ document.addEventListener('DOMContentLoaded', function () {
     // Recalcula pendientes y totales mientras Enzo escribe.
     function recalcularDespacho() {
         if (!despachoActual) return;
-        let totalPedido = 0, totalEntrega = 0;
+        let totalPendInicial = 0, totalEntrega = 0;
         const errores = [], avisos = [];
         $('despachoBody').querySelectorAll('tr[data-linea]').forEach(function (tr) {
             const i = Number(tr.dataset.linea);
             const d = despachoActual.detalle[i];
+            const entregadaPrev = Number(d.cantidadEntregada || 0);
+            const pendPrev = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - entregadaPrev));
             const inp = tr.querySelector('.entrada-cantidad');
             const causa = tr.querySelector('.entrada-causa');
-            const crudo = inp.value.trim();
             let valor = 0;
-            if (crudo) {
-                const problema = N.validarCantidad(crudo);
-                if (problema) errores.push(d.descripcion + ': ' + problema);
-                else {
-                    valor = Number(crudo.replace(',', '.'));
-                    if (valor > d.cantidad) { errores.push(d.descripcion + ': la entrega no puede superar lo pedido (' + N.formatearCantidad(d.cantidad) + ').'); valor = 0; }
+            if (inp && pendPrev > 0) {
+                const crudo = inp.value.trim();
+                if (crudo) {
+                    const problema = N.validarCantidad(crudo);
+                    if (problema) errores.push(d.descripcion + ': ' + problema);
+                    else {
+                        valor = Number(crudo.replace(',', '.'));
+                        if (valor > pendPrev + 0.0001) {
+                            errores.push(d.descripcion + ': la entrega no puede superar el pendiente (' + N.formatearCantidad(pendPrev) + ').');
+                            valor = 0;
+                        }
+                    }
                 }
             }
-            const resto = Math.max(0, d.cantidad - valor);
+            const resto = Math.max(0, N.redondearCantidad(pendPrev - valor));
             tr.querySelector('.saldo-linea').textContent = N.formatearCantidad(resto);
-            totalPedido += d.cantidad;
+            totalPendInicial += pendPrev;
             totalEntrega += valor;
-            if (resto > 0 && String(causa.value || '').trim().length < 3) avisos.push(d.descripcion);
+            if (resto > 0 && causa && String(causa.value || '').trim().length < 3) avisos.push(d.descripcion);
         });
+
+        const faltaUso = !despachoActual.usoCodigo;
+        const usoElegido = leerUsoDespacho();
+        if (faltaUso) {
+            const ub = despachoActual.ubicacion || LOCALIZACION_FIJA || '1551';
+            const imp = usoElegido
+                ? (N.armarImputacion(despachoActual.cuenta, despachoActual.centroCosto, ub, usoElegido, despachoActual.obra) || despachoActual.imputacion)
+                : despachoActual.imputacion;
+            if ($('despachoImpPreview')) $('despachoImpPreview').textContent = imp;
+            if ($('despachoUsoResumen')) $('despachoUsoResumen').innerHTML = usoElegido ? escaparHTML(etiquetaUso(usoElegido)) : '<em>A definir al entregar</em>';
+            if ($('despachoUsoHint')) {
+                $('despachoUsoHint').innerHTML = usoElegido
+                    ? '<i class="fas fa-circle-check" style="color:var(--success-color);"></i> Imputación final: <strong>' + escaparHTML(imp) + '</strong>'
+                    : 'Elegí el Uso del plan oficial para completar la imputación antes de registrar la entrega.';
+            }
+            if (!usoElegido) errores.unshift('Seleccioná el Uso contable del pedido.');
+        }
+
         const obs = String($('despachoObservaciones').value || '').trim();
         if (totalEntrega <= 0) errores.push('Cargá al menos una cantidad entregada.');
         if (!errores.length && obs.length < 3) errores.push('Completá las observaciones del despacho.');
+        const saldoFinal = Math.max(0, N.redondearCantidad(totalPendInicial - totalEntrega));
         $('despachoTotales').innerHTML =
-            '<span>Pedido: <strong>' + escaparHTML(N.formatearCantidad(totalPedido)) + '</strong></span>' +
+            '<span>Pendiente inicial: <strong>' + escaparHTML(N.formatearCantidad(totalPendInicial)) + '</strong></span>' +
             '<span>Entrega: <strong>' + escaparHTML(N.formatearCantidad(totalEntrega)) + '</strong></span>' +
-            '<span>Pendiente: <strong style="color:' + (totalPedido - totalEntrega > 0 ? '#b45309' : '#047857') + ';">' + escaparHTML(N.formatearCantidad(Math.max(0, totalPedido - totalEntrega))) + '</strong></span>' +
+            '<span>Queda pendiente: <strong style="color:' + (saldoFinal > 0 ? '#b45309' : '#047857') + ';">' + escaparHTML(N.formatearCantidad(saldoFinal)) + '</strong></span>' +
             (errores.length ? '<span style="color:var(--danger-color);"><i class="fas fa-triangle-exclamation"></i> ' + escaparHTML(errores[0]) + '</span>' : '') +
             (!errores.length && avisos.length ? '<span style="color:#b45309;"><i class="fas fa-triangle-exclamation"></i> Faltan causas: ' + escaparHTML(avisos[0]) + (avisos.length > 1 ? ' (+' + (avisos.length - 1) + ')' : '') + '</span>' : '');
         const boton = $('despachoGuardarBtn');
@@ -3319,24 +3450,43 @@ document.addEventListener('DOMContentLoaded', function () {
         $('despachoBody').querySelectorAll('tr[data-linea]').forEach(function (tr) {
             const i = Number(tr.dataset.linea);
             const d = despachoActual.detalle[i];
-            const crudo = tr.querySelector('.entrada-cantidad').value.trim();
+            const inp = tr.querySelector('.entrada-cantidad');
+            if (!inp) return;
+            const entregadaPrev = Number(d.cantidadEntregada || 0);
+            const pendPrev = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - entregadaPrev));
+            if (pendPrev <= 0) return;
+            const crudo = inp.value.trim();
             const causa = String(tr.querySelector('.entrada-causa').value || '').replace(/\s+/g, ' ').trim();
-            if (!crudo) return;
-            const problema = N.validarCantidad(crudo);
-            if (problema) { problemas.push(d.descripcion + ': ' + problema); return; }
-            const valor = Number(crudo.replace(',', '.'));
-            if (valor > d.cantidad) { problemas.push(d.descripcion + ': entrega mayor a lo pedido.'); return; }
-            if (valor < d.cantidad && causa.length < 3) { problemas.push(d.descripcion + ': falta la causa de la entrega parcial.'); return; }
+            const valor = crudo ? Number(crudo.replace(',', '.')) : 0;
+            if (crudo) {
+                const problema = N.validarCantidad(crudo);
+                if (problema) { problemas.push(d.descripcion + ': ' + problema); return; }
+                if (valor > pendPrev + 0.0001) { problemas.push(d.descripcion + ': entrega mayor al pendiente.'); return; }
+            }
+            const restoDespues = Math.max(0, N.redondearCantidad(pendPrev - valor));
+            if (restoDespues > 0 && causa.length < 3) { problemas.push(d.descripcion + ': falta la causa de la entrega parcial.'); return; }
             items.push({
                 matricula: d.matricula,
                 descripcion: d.descripcion || '',
                 um: d.um || '',
                 pedido: Number(d.cantidad),
                 cantidad: valor,
-                causa: valor < d.cantidad ? causa : ''
+                causa: restoDespues > 0 ? causa : ''
             });
             total += valor;
         });
+
+        const faltaUso = !despachoActual.usoCodigo;
+        const usoFinal = leerUsoDespacho();
+        if (faltaUso && !usoFinal && !soloRemito) {
+            showToast('Seleccioná el Uso contable antes de registrar la entrega.', true);
+            if ($('despachoUso')) $('despachoUso').focus();
+            return;
+        }
+        const ubDesp = despachoActual.ubicacion || LOCALIZACION_FIJA || '1551';
+        const impFinal = (faltaUso && usoFinal)
+            ? (N.armarImputacion(despachoActual.cuenta, despachoActual.centroCosto, ubDesp, usoFinal, despachoActual.obra) || despachoActual.imputacion)
+            : (despachoActual.imputacion || '');
 
         if (problemas.length) { showToast(problemas[0], true); return; }
         if (!items.length || total <= 0) { showToast('Cargá al menos una cantidad entregada.', true); return; }
@@ -3344,6 +3494,8 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (soloRemito) {
             mostrarRemito(Object.assign({}, despachoActual, {
+                usoCodigo: usoFinal || despachoActual.usoCodigo,
+                imputacion: impFinal,
                 entrega: items, observacionesDespacho: obs,
                 entregadoPor: sesion.nombre + ' · Leg. ' + sesion.legajo,
                 fechaEntrega: fechaHoraLocal(), numeroRemito: '(vista previa sin registrar)'
@@ -3378,7 +3530,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 usuario_pedido: (despachoActual.empleado || '') +
                     (legajoSolicitante ? ' · Leg. ' + legajoSolicitante : ''),
                 obra: despachoActual.obra || '',
-                imputacion: despachoActual.imputacion || '',
+                cuenta: despachoActual.cuenta || '',
+                centro_costo: despachoActual.centroCosto || '',
+                ubicacion: ubDesp,
+                uso: usoFinal || despachoActual.usoCodigo || '',
+                uso_en_entrega: faltaUso,
+                proyecto_id: despachoActual.proyectoId || '',
+                proyecto_referencia: despachoActual.referenciaProyecto || '',
+                imputacion: impFinal,
                 observaciones: obs,
                 items: items,
                 fecha: fechaHoraLocal(),
@@ -3387,6 +3546,8 @@ document.addEventListener('DOMContentLoaded', function () {
             if (resp.ok === false) throw new Error(resp.motivo || 'el servidor rechazó la entrega');
             const numeroRemito = (resp && resp.remito) || ('R-' + String(despachoActual.nro || '').replace('P-', ''));
             const remito = Object.assign({}, despachoActual, {
+                usoCodigo: usoFinal || despachoActual.usoCodigo,
+                imputacion: impFinal,
                 entrega: items,
                 observacionesDespacho: obs,
                 entregadoPor: sesion.nombre + ' · Leg. ' + sesion.legajo,
@@ -3420,6 +3581,1266 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    // =========================================================================
+    // 10C. PROYECTOS (PDF / EXCEL)
+    //      Permite subir el listado de materiales pendientes del ERP, buscarlo
+    //      por código (col. B) o referencia (col. J), ver lo ya pedido/entregado
+    //      y solicitar solo las cantidades disponibles sin duplicar.
+    // =========================================================================
+    let proyectosIndice = [];
+    let proyectosIndiceTs = 0;
+    let proyectosTabActual = 'buscar';
+    let proyectosBusqueda = '';
+    let proyectosFiltro = 'TODOS';
+    let proyectoActivoId = '';
+    let proyectoDetalleFiltro = '';
+    let proyectoOcultarAgotados = false;
+    let proyectoSeleccion = {};       // { matricula: { marcado, cantidad } }
+    let proyectoCargaEstado = null;   // { nombreArchivo, base64, proyectos, sobrescribir, reiniciarCorte }
+    let proyectoObsBorrador = '';
+    let proyectoObsPid = '';
+    let proyectoImpBorrador = {};
+    let backendSoportaProyectos = null;
+    let promesaPdfJs = null;
+
+    function escSel(s) {
+        return (window.CSS && typeof window.CSS.escape === 'function')
+            ? window.CSS.escape(String(s || ''))
+            : String(s || '').replace(/["\\]/g, '\\$&');
+    }
+
+    function cargarPdfJs() {
+        if (window.pdfjsLib && window.pdfjsLib.getDocument) {
+            try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = CONFIG.PDFJS_WORKER_URL; } catch (e) {}
+            return Promise.resolve(window.pdfjsLib);
+        }
+        if (promesaPdfJs) return promesaPdfJs;
+        promesaPdfJs = new Promise(function (resolve, reject) {
+            const timeout = setTimeout(function () {
+                promesaPdfJs = null;
+                reject(new Error('No se pudo cargar el lector de PDF (tiempo agotado). Podés subir el archivo Excel (.xls/.xlsx) como alternativa.'));
+            }, 15000);
+            function listo() {
+                clearTimeout(timeout);
+                if (window.pdfjsLib && window.pdfjsLib.getDocument) {
+                    try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = CONFIG.PDFJS_WORKER_URL; } catch (e) {}
+                    resolve(window.pdfjsLib);
+                } else {
+                    promesaPdfJs = null;
+                    reject(new Error('El lector de PDF no quedó disponible.'));
+                }
+            }
+            const existente = document.querySelector('script[src*="pdf.min.js"]');
+            if (existente) {
+                existente.addEventListener('load', listo, { once: true });
+                existente.addEventListener('error', function () {
+                    clearTimeout(timeout);
+                    promesaPdfJs = null;
+                    reject(new Error('No se pudo descargar pdf.js desde el CDN.'));
+                }, { once: true });
+                setTimeout(function () { if (window.pdfjsLib) listo(); }, 250);
+                return;
+            }
+            const s = document.createElement('script');
+            s.src = CONFIG.PDFJS_URL;
+            s.async = true;
+            s.onload = listo;
+            s.onerror = function () {
+                clearTimeout(timeout);
+                promesaPdfJs = null;
+                reject(new Error('No se pudo descargar el lector de PDF. Verificá tu conexión o subí un archivo Excel (.xls/.xlsx).'));
+            };
+            document.head.appendChild(s);
+        });
+        return promesaPdfJs;
+    }
+
+    function leerArchivoComoBase64(file) {
+        return new Promise(function (resolve, reject) {
+            const reader = new FileReader();
+            reader.onload = function () {
+                const res = String(reader.result || '');
+                const coma = res.indexOf(',');
+                resolve(coma >= 0 ? res.slice(coma + 1) : res);
+            };
+            reader.onerror = function () { reject(new Error('No se pudo leer el archivo seleccionado.')); };
+            reader.readAsDataURL(file);
+        });
+    }
+
+    async function extraerProyectosDeArchivo(file) {
+        if (!file) throw new Error('No se seleccionó ningún archivo.');
+        const nombre = N.sanitizarNombrePdf(file.name);
+        if (!/\.(pdf|xlsx|xls)$/i.test(nombre)) {
+            throw new Error('Formato no soportado. Subí un archivo .pdf, .xlsx o .xls.');
+        }
+        if (file.size > 24 * 1024 * 1024) {
+            throw new Error('El archivo supera el límite de 24 MB.');
+        }
+        const buffer = await file.arrayBuffer();
+        const base64 = await leerArchivoComoBase64(file);
+        let proyectos = [];
+
+        if (/\.pdf$/i.test(nombre)) {
+            const pdfjs = await cargarPdfJs();
+            const bytes = new Uint8Array(buffer);
+            let doc;
+            try {
+                doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+            } catch (errWorker) {
+                doc = await pdfjs.getDocument({ data: bytes.slice(), disableWorker: true }).promise;
+            }
+            const paginas = [];
+            for (let num = 1; num <= doc.numPages; num++) {
+                const page = await doc.getPage(num);
+                const tc = await page.getTextContent({ disableCombineTextItems: false });
+                paginas.push(tc.items || []);
+            }
+            proyectos = N.parsearFilasPdfProyecto(paginas, { nombreArchivo: nombre, maestro: MATERIALES });
+        } else {
+            if (typeof XLSX === 'undefined') {
+                throw new Error('El lector de Excel no está disponible en este momento.');
+            }
+            const wb = XLSX.read(buffer, { type: 'array' });
+            const todasFilas = [];
+            wb.SheetNames.forEach(function (sn) {
+                const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' });
+                aoa.forEach(function (r) { todasFilas.push(r); });
+            });
+            proyectos = N.parsearTablaProyecto(todasFilas, { nombreArchivo: nombre, maestro: MATERIALES });
+        }
+        return { nombreArchivo: nombre, base64: base64, proyectos: proyectos };
+    }
+
+    function leerRecientesProyectos() {
+        try {
+            const crudo = localStorage.getItem(CONFIG.CLAVE_PROYECTOS_RECIENTES);
+            const lista = crudo ? JSON.parse(crudo) : [];
+            if (!Array.isArray(lista)) return [];
+            const limite = Date.now() - 20 * 60 * 1000;
+            const vigentes = lista.filter(function (x) { return x && Number(x.ts || 0) > limite; });
+            if (vigentes.length !== lista.length) {
+                localStorage.setItem(CONFIG.CLAVE_PROYECTOS_RECIENTES, JSON.stringify(vigentes));
+            }
+            return vigentes;
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function guardarRecienteProyecto(entry) {
+        try {
+            const lista = leerRecientesProyectos().filter(function (x) { return x.nro !== entry.nro; });
+            lista.unshift(Object.assign({}, entry, { ts: Date.now() }));
+            localStorage.setItem(CONFIG.CLAVE_PROYECTOS_RECIENTES, JSON.stringify(lista.slice(0, 30)));
+        } catch (e) {}
+    }
+
+    function limpiarRecientesConfirmados(pedidos) {
+        try {
+            const lista = leerRecientesProyectos();
+            if (!lista.length || !Array.isArray(pedidos)) return;
+            const nros = {};
+            pedidos.forEach(function (p) { if (p && p.nro) nros[String(p.nro).toUpperCase()] = true; });
+            const restantes = lista.filter(function (r) { return !nros[String(r.nro || '').toUpperCase()]; });
+            if (restantes.length !== lista.length) {
+                localStorage.setItem(CONFIG.CLAVE_PROYECTOS_RECIENTES, JSON.stringify(restantes));
+            }
+        } catch (e) {}
+    }
+
+    function construirUrlPdfProyecto(rutaRel) {
+        if (!rutaRel) return '';
+        const limpia = String(rutaRel).split('/').filter(Boolean).map(encodeURIComponent).join('/');
+        if (location.protocol === 'http:' || location.protocol === 'https:') {
+            return './' + limpia;
+        }
+        return 'https://raw.githubusercontent.com/' + CONFIG.GH_USUARIO + '/' + CONFIG.GH_REPO + '/' + CONFIG.GH_RAMA + '/' + limpia;
+    }
+
+    function actualizarBadgeProyectosBanner() {
+        const badge = $('proyectosBannerCount');
+        if (!badge) return;
+        const n = Array.isArray(proyectosIndice) ? proyectosIndice.length : 0;
+        if (n > 0) {
+            badge.textContent = n === 1 ? '1 cargado' : (n + ' cargados');
+            badge.hidden = false;
+        } else {
+            badge.hidden = true;
+        }
+    }
+
+    async function cargarIndiceProyectos(forzar) {
+        if (!forzar && proyectosIndiceTs && (Date.now() - proyectosIndiceTs) < 30000) {
+            return proyectosIndice;
+        }
+        const url = urlBackend();
+        if (url) {
+            try {
+                const sep = url.indexOf('?') >= 0 ? '&' : '?';
+                const res = await fetchConTiempo(url + sep + 'proyectos=1&t=' + Date.now(), { cache: 'no-store' }, 10000);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && data.ok !== false && Array.isArray(data.proyectos)) {
+                        backendSoportaProyectos = true;
+                        proyectosIndice = data.proyectos;
+                        proyectosIndiceTs = Date.now();
+                        actualizarBadgeProyectosBanner();
+                        return proyectosIndice;
+                    }
+                    if (data && data.version && parseFloat(data.version) < 2.1) {
+                        backendSoportaProyectos = false;
+                    }
+                }
+            } catch (e) { /* sigue con respaldo del repo */ }
+        }
+        try {
+            const buf = await descargarArchivoRepo(CONFIG.PROYECTOS_INDICE, 10000);
+            const data = JSON.parse(new TextDecoder('utf-8').decode(buf));
+            proyectosIndice = (data && Array.isArray(data.proyectos)) ? data.proyectos : [];
+            proyectosIndiceTs = Date.now();
+            actualizarBadgeProyectosBanner();
+            return proyectosIndice;
+        } catch (e) {
+            if (!proyectosIndiceTs) proyectosIndice = [];
+            actualizarBadgeProyectosBanner();
+            throw e;
+        }
+    }
+
+    function precargarResumenProyectos() {
+        cargarIndiceProyectos(false).catch(function () {});
+    }
+
+    async function refrescarDatosProyectos(forzar) {
+        const resultados = await Promise.allSettled([
+            cargarIndiceProyectos(forzar),
+            obtenerPedidos(forzar)
+        ]);
+        if (resultados[1].status === 'fulfilled') {
+            limpiarRecientesConfirmados(pedidosAgrupados);
+        }
+        if ($('proyectosUpdatedAt')) {
+            $('proyectosUpdatedAt').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR');
+        }
+        return {
+            indiceOk: resultados[0].status === 'fulfilled',
+            indiceErr: resultados[0].status === 'rejected' ? resultados[0].reason : null,
+            pedidosOk: resultados[1].status === 'fulfilled'
+        };
+    }
+
+    function actualizarTabsProyectosUI() {
+        const tabDet = $('proyTabDetalle');
+        if (tabDet) {
+            tabDet.style.display = proyectoActivoId ? 'inline-flex' : 'none';
+            const activo = proyectosIndice.find(function (x) { return x.id === proyectoActivoId; });
+            if ($('proyTabDetalleTexto')) {
+                $('proyTabDetalleTexto').textContent = activo
+                    ? (activo.codigo || activo.requerimiento || 'Sin código')
+                    : 'Detalle';
+            }
+        }
+        ['buscar', 'cargar', 'detalle'].forEach(function (t) {
+            const btn = document.querySelector('[data-proy-tab="' + t + '"]');
+            if (!btn) return;
+            const on = proyectosTabActual === t;
+            btn.classList.toggle('activo', on);
+            btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+    }
+
+    async function abrirProyectos(tab, forzar) {
+        if (!sesion) { abrirLogin('Identifícate con tu legajo para ver los proyectos.'); return; }
+        proyectosTabActual = tab || 'buscar';
+        if (proyectosTabActual === 'detalle' && !proyectoActivoId) proyectosTabActual = 'buscar';
+        $('proyectosModal').style.display = 'flex';
+        actualizarTabsProyectosUI();
+        if (proyectosTabActual === 'cargar') {
+            renderVistaCargar();
+            cargarIndiceProyectos(false).catch(function () {});
+            return;
+        }
+        $('proyectosBody').innerHTML = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Leyendo proyectos y saldos...</p>';
+        const res = await refrescarDatosProyectos(!!forzar);
+        actualizarTabsProyectosUI();
+        if (!res.indiceOk && !proyectosIndice.length) {
+            $('proyectosBody').innerHTML =
+                '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
+                '<strong>No se pudo leer el índice de proyectos.</strong> ' + escaparHTML(res.indiceErr ? res.indiceErr.message : '') +
+                '<div style="margin-top:0.5rem;"><button type="button" class="btn btn-primary btn-sm" id="proyIrCargarErr"><i class="fas fa-file-arrow-up"></i> Cargar primer PDF</button></div>' +
+                '</div></div>';
+            if ($('proyIrCargarErr')) $('proyIrCargarErr').addEventListener('click', function () { abrirProyectos('cargar'); });
+            return;
+        }
+        renderVistaProyectosActual();
+    }
+
+    function renderVistaProyectosActual() {
+        actualizarTabsProyectosUI();
+        if (proyectosTabActual === 'cargar') renderVistaCargar();
+        else if (proyectosTabActual === 'detalle' && proyectoActivoId) renderDetalleProyecto(proyectoActivoId);
+        else renderListaProyectos();
+    }
+
+    function chipEstadoProyecto(est) {
+        const e = String(est || 'PENDIENTE').toUpperCase();
+        if (e === 'COMPLETO') return '<span class="estado entregado">COMPLETO</span>';
+        if (e === 'SOLICITADO') return '<span class="estado parcial">SOLICITADO</span>';
+        if (e === 'PARCIAL') return '<span class="estado parcial">PARCIAL</span>';
+        return '<span class="estado pendiente">PENDIENTE</span>';
+    }
+
+    function renderListaProyectos() {
+        const recientes = leerRecientesProyectos();
+        const conEstado = proyectosIndice.map(function (p) {
+            return { proyecto: p, estado: N.calcularEstadoProyecto(p, pedidosAgrupados, recientes) };
+        });
+        const filtrados = N.buscarProyectos(conEstado, proyectosBusqueda, proyectosFiltro);
+
+        const filtrosDef = [
+            { id: 'TODOS', label: 'Todos (' + conEstado.length + ')' },
+            { id: 'PENDIENTES', label: 'Con pendiente' },
+            { id: 'EN_CURSO', label: 'En curso' },
+            { id: 'COMPLETOS', label: 'Completos' },
+            { id: 'SIN_CODIGO', label: 'Sin código' }
+        ];
+
+        const cards = filtrados.map(function (entry) {
+            const p = entry.proyecto;
+            const r = entry.estado.resumen;
+            const urlPdf = construirUrlPdfProyecto(p.archivo_pdf);
+            const tituloCod = p.tiene_codigo
+                ? '<span class="chip obra">' + escaparHTML(p.codigo) + '</span>'
+                : '<span class="chip sin-codigo">SIN CÓDIGO</span>';
+            return '<div class="proy-card" data-abrir-proy="' + escaparHTML(p.id) + '" tabindex="0" role="button">' +
+                '<div class="proy-card-top">' +
+                    '<div class="proy-card-titulo">' +
+                        tituloCod +
+                        (p.requerimiento ? '<span class="chip">Req. ' + escaparHTML(p.requerimiento) + '</span>' : '') +
+                        chipEstadoProyecto(r.estado_proyecto) +
+                        (r.sincronizando_count > 0 ? '<span class="proy-mov-badge sync"><i class="fas fa-rotate fa-spin"></i> ' + r.sincronizando_count + ' sincronizando</span>' : '') +
+                    '</div>' +
+                    '<div style="display:flex; gap:0.4rem; align-items:center;">' +
+                        (urlPdf ? '<a class="btn btn-secondary btn-sm" href="' + escaparHTML(urlPdf) + '" target="_blank" rel="noopener" data-stop-card="1" title="Abrir archivo original"><i class="fas fa-file-pdf"></i> PDF</a>' : '') +
+                        '<span class="btn btn-primary btn-sm">Abrir <i class="fas fa-chevron-right"></i></span>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="proy-card-ref">' + escaparHTML(p.referencia || '(Sin referencia)') + '</div>' +
+                '<div class="proy-barra" title="Entregado ' + r.pct_entregado + '% · En curso ' + r.pct_en_curso + '%">' +
+                    '<div class="proy-barra-ent" style="width:' + r.pct_entregado + '%"></div>' +
+                    '<div class="proy-barra-cur" style="width:' + r.pct_en_curso + '%"></div>' +
+                '</div>' +
+                '<div class="proy-card-stats">' +
+                    '<span><strong>' + r.items_disponibles + '</strong> de ' + r.total_items + ' ítems con saldo · ' +
+                        'Disponible: <strong style="color:var(--primary-color);">' + escaparHTML(N.formatearCantidad(r.disponible)) + '</strong>' +
+                        (r.en_curso_app > 0 ? ' · En curso: <strong style="color:#b45309;">' + escaparHTML(N.formatearCantidad(r.en_curso_app)) + '</strong>' : '') +
+                        (r.entregada_total > 0 ? ' · Entregado: <strong style="color:var(--success-color);">' + escaparHTML(N.formatearCantidad(r.entregada_total)) + '</strong>' : '') +
+                    '</span>' +
+                    '<span class="proy-card-meta">' +
+                        (p.fecha_requisicion ? '<span><i class="far fa-calendar"></i> ' + escaparHTML(p.fecha_requisicion) + '</span>' : '') +
+                        (p.subido_por ? '<span><i class="far fa-user"></i> ' + escaparHTML(p.subido_por.split(',')[0]) + '</span>' : '') +
+                    '</span>' +
+                '</div>' +
+            '</div>';
+        }).join('');
+
+        $('proyectosBody').innerHTML =
+            '<div class="modal-search" style="padding:0 0 0.75rem 0; background:transparent; border:none;">' +
+                '<div class="campo-buscar" style="flex:1 1 280px;">' +
+                    '<input type="text" id="proyBuscarInput" value="' + escaparHTML(proyectosBusqueda) + '" placeholder="Buscar por código (ej. 26P03M12), referencia (ej. Valdez), requerimiento o material..." autocomplete="off" spellcheck="false">' +
+                    '<button type="button" class="limpiar-buscar" id="proyBuscarLimpiar" aria-label="Borrar búsqueda"' + (proyectosBusqueda ? '' : ' hidden') + '><i class="fas fa-times"></i></button>' +
+                '</div>' +
+                '<button type="button" class="btn btn-primary btn-sm" id="proyNuevoBtn"><i class="fas fa-plus"></i> Cargar PDF / Excel</button>' +
+            '</div>' +
+            '<div class="proy-filtros">' +
+                filtrosDef.map(function (f) {
+                    return '<button type="button" class="proy-pill' + (proyectosFiltro === f.id ? ' activo' : '') + '" data-proy-filtro="' + f.id + '">' + escaparHTML(f.label) + '</button>';
+                }).join('') +
+            '</div>' +
+            (filtrados.length
+                ? '<div class="proy-lista">' + cards + '</div>'
+                : '<p class="tabla-vacia">' + (conEstado.length
+                    ? 'Ningún proyecto coincide con tu búsqueda.<br><small>Probá con otra palabra o limpiá el filtro.</small>'
+                    : 'Todavía no hay proyectos cargados.<br><small>Hacé clic en <strong>«Cargar PDF / Excel»</strong> para subir el primero.</small>') +
+                  '</p>');
+
+        const inp = $('proyBuscarInput');
+        if (inp) {
+            inp.addEventListener('input', function () {
+                proyectosBusqueda = inp.value;
+                renderListaProyectos();
+                const nuevo = $('proyBuscarInput');
+                if (nuevo) { nuevo.focus(); nuevo.setSelectionRange(nuevo.value.length, nuevo.value.length); }
+            });
+        }
+        if ($('proyBuscarLimpiar')) {
+            $('proyBuscarLimpiar').addEventListener('click', function () {
+                proyectosBusqueda = '';
+                renderListaProyectos();
+                if ($('proyBuscarInput')) $('proyBuscarInput').focus();
+            });
+        }
+        if ($('proyNuevoBtn')) {
+            $('proyNuevoBtn').addEventListener('click', function () {
+                proyectosTabActual = 'cargar';
+                renderVistaProyectosActual();
+            });
+        }
+        $('proyectosBody').querySelectorAll('[data-proy-filtro]').forEach(function (b) {
+            b.addEventListener('click', function () {
+                proyectosFiltro = b.dataset.proyFiltro;
+                renderListaProyectos();
+            });
+        });
+        $('proyectosBody').querySelectorAll('[data-stop-card]').forEach(function (a) {
+            a.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        });
+        $('proyectosBody').querySelectorAll('[data-abrir-proy]').forEach(function (card) {
+            function abrir() {
+                const pid = card.dataset.abrirProy;
+                if (proyectoActivoId !== pid) {
+                    proyectoActivoId = pid;
+                    proyectoSeleccion = {};
+                    proyectoDetalleFiltro = '';
+                }
+                proyectosTabActual = 'detalle';
+                renderVistaProyectosActual();
+            }
+            card.addEventListener('click', abrir);
+            card.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); abrir(); }
+            });
+        });
+    }
+
+    function recalcularIdProyectoEditado(pr, nombreArchivo) {
+        const cod = N.normalizarCodigoProyecto(pr.codigo);
+        pr.codigo = (cod && cod !== '00000000') ? cod : '';
+        pr.tiene_codigo = !!pr.codigo;
+        pr.cuenta = pr.tiene_codigo ? N.PROYECTO_DEFECTO.cuenta : '';
+        pr.centro_costo = pr.tiene_codigo ? N.PROYECTO_DEFECTO.centro_costo : '';
+        pr.ubicacion = pr.tiene_codigo ? N.PROYECTO_DEFECTO.ubicacion : '';
+        pr.uso_en_entrega = pr.tiene_codigo;
+        const req = String(pr.requerimiento || '').trim().toUpperCase().replace(/[^0-9A-Za-z_-]/g, '');
+        if (pr.tiene_codigo) {
+            pr.id = req ? (pr.codigo + '__' + req) : pr.codigo;
+        } else if (!pr.id || pr.id.indexOf('SIN-COD__') !== 0) {
+            const base = (pr.referencia || nombreArchivo || 'PROYECTO').replace(/[^0-9A-Za-z]+/g, '_').toUpperCase().slice(0, 28) || 'PROYECTO';
+            let h = 2166136261;
+            const semilla = base + '|' + req + '|' + (pr.items || []).map(function (i) { return i.matricula; }).join(',');
+            for (let i = 0; i < semilla.length; i++) { h ^= semilla.charCodeAt(i); h = Math.imul(h, 16777619); }
+            pr.id = 'SIN-COD__' + base + '_' + (h >>> 0).toString(16).slice(0, 6).toUpperCase();
+        }
+    }
+
+    function renderVistaCargar(mensajeError, cargando) {
+        const avisoBackend = backendSoportaProyectos === false
+            ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
+              '<strong>Falta actualizar el Apps Script a la versión 2.1.</strong> Podés previsualizar el archivo acá, pero para guardarlo en el repositorio un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
+              '</div></div>'
+            : '';
+
+        let contenidoPreview = '';
+        if (cargando) {
+            contenidoPreview = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Analizando el archivo…</p>';
+        } else if (proyectoCargaEstado) {
+            const st = proyectoCargaEstado;
+            const existentes = st.proyectos.filter(function (pr) {
+                return proyectosIndice.some(function (x) { return x.id === pr.id; });
+            });
+            const cajaExistente = existentes.length
+                ? '<div class="proy-aviso warn"><i class="fas fa-code-branch"></i><div>' +
+                  '<strong>Ya existe un proyecto guardado con este código/requerimiento:</strong> ' +
+                  existentes.map(function (e) { return '<code>' + escaparHTML(e.codigo || e.id) + '</code>'; }).join(', ') +
+                  '<div style="margin-top:0.45rem; display:flex; flex-direction:column; gap:0.3rem;">' +
+                      '<label style="display:flex; gap:0.4rem; align-items:flex-start; cursor:pointer;">' +
+                          '<input type="radio" name="proyModoResubida" value="corregir"' + (!st.reiniciarCorte ? ' checked' : '') + '>' +
+                          '<span><strong>Corregir archivo / mantener entregas de la app:</strong> reemplaza el PDF pero sigue descontando las entregas ya registradas acá.</span>' +
+                      '</label>' +
+                      '<label style="display:flex; gap:0.4rem; align-items:flex-start; cursor:pointer;">' +
+                          '<input type="radio" name="proyModoResubida" value="corte"' + (st.reiniciarCorte ? ' checked' : '') + '>' +
+                          '<span><strong>Nuevo corte del ERP:</strong> el PDF ya tiene descontadas las entregas anteriores (las entregas viejas de la app no se restan dos veces).</span>' +
+                      '</label>' +
+                  '</div></div></div>'
+                : '';
+
+            const bloques = st.proyectos.map(function (pr, pi) {
+                const impInfo = pr.tiene_codigo
+                    ? '<div class="proy-aviso ok" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-wand-magic-sparkles"></i><span>Con código de proyecto: se completará solo <strong>Cuenta 1555111 · C. costo 0642 · Loc. 1551</strong> y el <strong>Uso</strong> lo ingresará el encargado del almacén al entregar.</span></div>'
+                    : '<div class="proy-aviso warn" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-triangle-exclamation"></i><span>Sin código en columna B: al solicitar materiales de este proyecto el usuario deberá completar la imputación manualmente (o escribí el código arriba si lo conocés).</span></div>';
+                const filas = (pr.items || []).map(function (it, ii) {
+                    return '<tr>' +
+                        '<td><input type="text" class="proy-edit" style="width:46px; min-width:40px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="linea" value="' + escaparHTML(it.linea || '') + '"></td>' +
+                        '<td><input type="text" class="proy-edit" style="width:110px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="matricula" value="' + escaparHTML(it.matricula || '') + '">' +
+                            (it.en_maestro === false ? '<div style="font-size:0.68rem; color:#92400e;"><i class="fas fa-circle-exclamation"></i> No en Maestro</div>' : '') +
+                        '</td>' +
+                        '<td><input type="text" class="proy-edit" style="min-width:190px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="descripcion" value="' + escaparHTML(it.descripcion || '') + '"></td>' +
+                        '<td><input type="text" class="proy-edit" style="width:68px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="um" value="' + escaparHTML(it.um || 'Pieza') + '"></td>' +
+                        '<td class="num"><input type="text" inputmode="decimal" class="proy-edit" style="width:68px; text-align:right;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="cantidad_total" value="' + escaparHTML(N.formatearCantidad(it.cantidad_total)) + '"></td>' +
+                        '<td class="num"><input type="text" inputmode="decimal" class="proy-edit" style="width:68px; text-align:right;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="cantidad_entregada_pdf" value="' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) + '"></td>' +
+                        '<td class="num"><input type="text" inputmode="decimal" class="proy-edit" style="width:68px; text-align:right; font-weight:700;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="cantidad_pendiente_pdf" value="' + escaparHTML(N.formatearCantidad(it.cantidad_pendiente_pdf)) + '"></td>' +
+                        '<td><button type="button" class="btn-icon" title="Quitar fila" data-del-pi="' + pi + '" data-del-ii="' + ii + '"><i class="fas fa-trash-can"></i></button></td>' +
+                    '</tr>';
+                }).join('');
+                return '<div class="proy-preview-bloque">' +
+                    '<div class="proy-preview-grid">' +
+                        '<div><label>Código proyecto (col. B)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="codigo" value="' + escaparHTML(pr.codigo || '') + '" placeholder="Ej. 26P03M12" maxlength="16"></div>' +
+                        '<div><label>Requerimiento (col. A)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="requerimiento" value="' + escaparHTML(pr.requerimiento || '') + '" placeholder="Ej. 26P03M12_1"></div>' +
+                        '<div><label>Fecha requisición</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="fecha_requisicion" value="' + escaparHTML(pr.fecha_requisicion || '') + '"></div>' +
+                        '<div class="ancho-2"><label>Referencia (col. J)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="referencia" value="' + escaparHTML(pr.referencia || '') + '" placeholder="Nombre / cliente / localidad"></div>' +
+                    '</div>' +
+                    impInfo +
+                    '<div class="table-responsive" style="max-height:320px; overflow:auto;">' +
+                        '<table class="proy-tabla"><thead><tr>' +
+                            '<th>Lín.</th><th>Matrícula</th><th>Descripción</th><th>UM</th>' +
+                            '<th class="num">Total</th><th class="num">Entreg.</th><th class="num">Pendiente</th><th></th>' +
+                        '</tr></thead><tbody>' + filas + '</tbody></table>' +
+                    '</div>' +
+                    '<div style="margin-top:0.5rem;">' +
+                        '<button type="button" class="btn btn-secondary btn-sm" data-add-row-pi="' + pi + '"><i class="fas fa-plus"></i> Agregar fila</button>' +
+                    '</div>' +
+                '</div>';
+            }).join('');
+
+            const totalItems = st.proyectos.reduce(function (a, pr) { return a + (pr.items || []).length; }, 0);
+            contenidoPreview =
+                '<div class="proy-aviso info"><i class="fas fa-file-circle-check"></i><span>Archivo: <strong>' + escaparHTML(st.nombreArchivo) + '</strong> · ' +
+                st.proyectos.length + ' proyecto(s) · ' + totalItems + ' material(es). Revisá o editá cualquier dato antes de guardar.</span></div>' +
+                cajaExistente +
+                bloques +
+                '<div class="proy-submit-bar">' +
+                    '<button type="button" class="btn btn-secondary btn-sm" id="proyCancelarCargaBtn"><i class="fas fa-rotate-left"></i> Elegir otro archivo</button>' +
+                    '<button type="button" class="btn btn-primary" id="proyGuardarCargaBtn"><i class="fas fa-cloud-arrow-up"></i> ' +
+                        (existentes.length ? 'Actualizar proyecto en el repositorio' : 'Guardar proyecto en el repositorio') +
+                    '</button>' +
+                '</div>';
+        }
+
+        $('proyectosBody').innerHTML =
+            avisoBackend +
+            (mensajeError ? '<div class="proy-aviso danger"><i class="fas fa-circle-exclamation"></i><span>' + escaparHTML(mensajeError) + '</span></div>' : '') +
+            (!proyectoCargaEstado
+                ? '<div class="proy-dropzone" id="proyDropzone" tabindex="0" role="button">' +
+                      '<i class="fas fa-file-arrow-up"></i>' +
+                      '<p><strong>Arrastrá el PDF o Excel del proyecto acá</strong> o hacé clic para elegirlo</p>' +
+                      '<small>Acepta PDF generado desde Excel (<code>Materiales pendientes PROYECTOS</code>) y archivos <code>.xls</code> / <code>.xlsx</code> (máx. 24 MB).</small>' +
+                      '<input type="file" id="proyFileInput" accept=".pdf,.xlsx,.xls" hidden>' +
+                  '</div>' +
+                  '<div class="proy-aviso info" style="margin-top:0.85rem;"><i class="fas fa-circle-info"></i><div>' +
+                      'El archivo original queda guardado en el repositorio (<code>proyectos/pdfs/</code>) junto con el índice de materiales para que cualquier compañero pueda buscarlo por <strong>código</strong> o <strong>referencia</strong>.' +
+                  '</div></div>'
+                : '') +
+            contenidoPreview;
+
+        const dz = $('proyDropzone');
+        const fi = $('proyFileInput');
+        async function manejarArchivo(file) {
+            if (!file) return;
+            proyectoCargaEstado = null;
+            renderVistaCargar('', true);
+            try {
+                const ext = await extraerProyectosDeArchivo(file);
+                if (!ext.proyectos.length) {
+                    renderVistaCargar('No se detectaron filas de materiales en "' + file.name + '". Si el PDF es una imagen escaneada (sin texto seleccionable), subí el archivo Excel (.xls/.xlsx) original.', false);
+                    return;
+                }
+                proyectoCargaEstado = {
+                    nombreArchivo: ext.nombreArchivo,
+                    base64: ext.base64,
+                    proyectos: ext.proyectos,
+                    sobrescribir: false,
+                    reiniciarCorte: false
+                };
+                renderVistaCargar('', false);
+            } catch (err) {
+                renderVistaCargar(err.message || 'Error al procesar el archivo.', false);
+            }
+        }
+        if (dz && fi) {
+            dz.addEventListener('click', function () { fi.click(); });
+            dz.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fi.click(); } });
+            dz.addEventListener('dragover', function (ev) { ev.preventDefault(); dz.classList.add('sobre'); });
+            dz.addEventListener('dragleave', function () { dz.classList.remove('sobre'); });
+            dz.addEventListener('drop', function (ev) {
+                ev.preventDefault();
+                dz.classList.remove('sobre');
+                if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0]) {
+                    manejarArchivo(ev.dataTransfer.files[0]);
+                }
+            });
+            fi.addEventListener('change', function () {
+                if (fi.files && fi.files[0]) manejarArchivo(fi.files[0]);
+            });
+        }
+
+        if (proyectoCargaEstado) {
+            const st = proyectoCargaEstado;
+            $('proyectosBody').querySelectorAll('input[name="proyModoResubida"]').forEach(function (r) {
+                r.addEventListener('change', function () { st.reiniciarCorte = (r.value === 'corte'); });
+            });
+            $('proyectosBody').querySelectorAll('[data-hdr-pi]').forEach(function (inp) {
+                inp.addEventListener('change', function () {
+                    const pr = st.proyectos[Number(inp.dataset.hdrPi)];
+                    if (!pr) return;
+                    pr[inp.dataset.hdr] = String(inp.value || '').trim();
+                    if (inp.dataset.hdr === 'codigo' || inp.dataset.hdr === 'requerimiento') {
+                        recalcularIdProyectoEditado(pr, st.nombreArchivo);
+                        renderVistaCargar('', false);
+                    }
+                });
+            });
+            $('proyectosBody').querySelectorAll('[data-pi][data-ii]').forEach(function (inp) {
+                inp.addEventListener('change', function () {
+                    const pr = st.proyectos[Number(inp.dataset.pi)];
+                    const it = pr && pr.items[Number(inp.dataset.ii)];
+                    if (!it) return;
+                    const campo = inp.dataset.campo;
+                    if (campo.indexOf('cantidad_') === 0) {
+                        const v = Math.max(0, N.parsearNumeroLocal(inp.value) || 0);
+                        it[campo] = N.redondearCantidad(v);
+                        if (campo === 'cantidad_total' || campo === 'cantidad_entregada_pdf') {
+                            it.cantidad_pendiente_pdf = Math.max(0, N.redondearCantidad((it.cantidad_total || 0) - (it.cantidad_entregada_pdf || 0)));
+                            renderVistaCargar('', false);
+                        }
+                    } else if (campo === 'matricula') {
+                        it.matricula = N.normalizarMatricula(inp.value);
+                        const enc = N.buscarPorMatricula(MATERIALES, it.matricula);
+                        it.en_maestro = !!enc;
+                        if (enc) {
+                            if (!it.descripcion) it.descripcion = enc.descripcion;
+                            it.um = enc.um || it.um;
+                        }
+                    } else {
+                        it[campo] = String(inp.value || '').trim();
+                    }
+                });
+            });
+            $('proyectosBody').querySelectorAll('[data-del-pi]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const pr = st.proyectos[Number(btn.dataset.delPi)];
+                    if (!pr) return;
+                    pr.items.splice(Number(btn.dataset.delIi), 1);
+                    if (!pr.items.length) st.proyectos.splice(Number(btn.dataset.delPi), 1);
+                    if (!st.proyectos.length) proyectoCargaEstado = null;
+                    renderVistaCargar('', false);
+                });
+            });
+            $('proyectosBody').querySelectorAll('[data-add-row-pi]').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    const pr = st.proyectos[Number(btn.dataset.addRowPi)];
+                    if (!pr) return;
+                    pr.items.push({
+                        linea: String(pr.items.length + 1),
+                        matricula: '', descripcion: '', um: 'Pieza', en_maestro: false,
+                        cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1
+                    });
+                    renderVistaCargar('', false);
+                });
+            });
+            if ($('proyCancelarCargaBtn')) {
+                $('proyCancelarCargaBtn').addEventListener('click', function () {
+                    proyectoCargaEstado = null;
+                    renderVistaCargar('', false);
+                });
+            }
+            if ($('proyGuardarCargaBtn')) {
+                $('proyGuardarCargaBtn').addEventListener('click', enviarCargaProyecto);
+            }
+        }
+    }
+
+    async function enviarCargaProyecto() {
+        const st = proyectoCargaEstado;
+        if (!st || !st.proyectos.length) return;
+        const limpios = [];
+        for (let i = 0; i < st.proyectos.length; i++) {
+            const pr = JSON.parse(JSON.stringify(st.proyectos[i]));
+            recalcularIdProyectoEditado(pr, st.nombreArchivo);
+            pr.items = (pr.items || []).filter(function (it) { return it.matricula && (it.cantidad_total > 0 || it.cantidad_pendiente_pdf > 0); });
+            if (pr.items.length) limpios.push(pr);
+        }
+        if (!limpios.length) {
+            showToast('Cada proyecto necesita al menos un material con matrícula y cantidad.', true);
+            return;
+        }
+        const hayExistentes = limpios.some(function (pr) {
+            return proyectosIndice.some(function (x) { return x.id === pr.id; });
+        });
+        const btn = $('proyGuardarCargaBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Guardando en GitHub…';
+        }
+        try {
+            const resp = await enviarAlBackend({
+                accion: 'proyecto_cargar',
+                legajo: sesion.legajo,
+                usuario: sesion.nombre,
+                nombre_archivo: st.nombreArchivo,
+                archivo_base64: st.base64,
+                proyectos: limpios,
+                sobrescribir: hayExistentes,
+                reiniciar_corte: !!st.reiniciarCorte
+            });
+            if (resp.ok === false) {
+                if (resp.motivo === 'proyecto_existente') {
+                    await cargarIndiceProyectos(true).catch(function () {});
+                    renderVistaCargar('El proyecto ya existe en el repositorio. Elegí si querés corregir el archivo o tomarlo como un corte nuevo del ERP y volvé a guardar.', false);
+                    return;
+                }
+                if (resp.motivo === 'payload_invalido') {
+                    backendSoportaProyectos = false;
+                    renderVistaCargar('El servidor de Apps Script todavía está en una versión anterior (2.0). Hay que volver a implementar apps-script/Code.gs (versión 2.1) para guardar PDFs.', false);
+                    return;
+                }
+                throw new Error(resp.detalle || resp.motivo || 'No se pudo guardar el proyecto.');
+            }
+            const r = resp.data || resp;
+            if (r.indice && Array.isArray(r.indice.proyectos)) {
+                proyectosIndice = r.indice.proyectos;
+                proyectosIndiceTs = Date.now();
+                actualizarBadgeProyectosBanner();
+            } else {
+                proyectosIndiceTs = 0;
+                await cargarIndiceProyectos(true).catch(function () {});
+            }
+            const guardados = Array.isArray(r.guardados) ? r.guardados : limpios;
+            proyectoCargaEstado = null;
+            showToast('✅ ' + (hayExistentes ? 'Proyecto actualizado' : 'Proyecto guardado') + ' en el repositorio (' + guardados.length + ').');
+            if (guardados.length === 1) {
+                proyectoActivoId = guardados[0].id;
+                proyectoSeleccion = {};
+                proyectosTabActual = 'detalle';
+            } else {
+                proyectosTabActual = 'buscar';
+            }
+            renderVistaProyectosActual();
+        } catch (err) {
+            showToast('Error al guardar: ' + err.message, true);
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-cloud-arrow-up"></i> Guardar proyecto en el repositorio';
+            }
+        }
+    }
+
+    function leerComboSimple(campo, plan) {
+        const hid = $(campo + 'Valor') ? String($(campo + 'Valor').value || '').trim() : '';
+        if (hid && buscarEnPlan(plan, hid)) return buscarEnPlan(plan, hid).codigo;
+        const txt = $(campo) ? String($(campo).value || '').trim() : '';
+        const d = buscarEnPlan(plan, txt);
+        return d ? d.codigo : '';
+    }
+
+    function renderDetalleProyecto(pid) {
+        const p = proyectosIndice.find(function (x) { return x.id === pid; });
+        if (!p) {
+            proyectoActivoId = '';
+            proyectosTabActual = 'buscar';
+            renderListaProyectos();
+            return;
+        }
+        const recientes = leerRecientesProyectos();
+        const est = N.calcularEstadoProyecto(p, pedidosAgrupados, recientes);
+        const r = est.resumen;
+        const urlPdf = construirUrlPdfProyecto(p.archivo_pdf);
+        const puedeBorrar = sesion && puedeDespachar(sesion.legajo);
+
+        if (proyectoObsPid !== pid) {
+            proyectoObsPid = pid;
+            proyectoObsBorrador = 'Proyecto ' + (p.codigo ? p.codigo : '(sin código)') +
+                (p.referencia ? ' — ' + p.referencia : '');
+            proyectoImpBorrador = { ubicacion: '1551' };
+        }
+        const ubDef = proyectoImpBorrador.ubicacion || '1551';
+        const ubTxt = ubDef + (nombreDeUbicacion(ubDef) ? ' — ' + nombreDeUbicacion(ubDef) : '');
+
+        const qItem = N.palabrasClave(proyectoDetalleFiltro || '');
+        const terminos = qItem ? qItem.split(' ').filter(Boolean) : [];
+        const itemsVisibles = est.items.filter(function (it) {
+            if (proyectoOcultarAgotados && it.disponible <= 0) return false;
+            if (!terminos.length) return true;
+            const bolsa = N.palabrasClave([it.linea, it.matricula, it.descripcion, it.um].join(' '));
+            return terminos.every(function (t) { return bolsa.indexOf(t) >= 0; });
+        });
+
+        const filasHtml = itemsVisibles.map(function (it) {
+            const agotado = it.disponible <= 0;
+            const sel = proyectoSeleccion[it.matricula] || { marcado: false, cantidad: '' };
+            const marcado = !agotado && !!sel.marcado;
+            const valCant = !agotado ? (sel.cantidad !== undefined ? sel.cantidad : '') : '';
+            const movsHtml = (it.movimientos || []).map(function (m) {
+                const ape = String(m.empleado || m.legajo || '').split(',')[0].trim();
+                const corto = String(m.nro || '').slice(-4);
+                const cls = m.sincronizando ? 'sync' : (m.estado === 'ENTREGADO' ? 'ent' : 'cur');
+                const txt = m.sincronizando
+                    ? ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.cantidad) + ' (enviando…)')
+                    : ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.estado === 'ENTREGADO' ? m.entregada : m.cantidad) + ' ' + m.estado.slice(0, 4));
+                return '<span class="proy-mov-badge ' + cls + '" title="' + escaparHTML(m.nro + ' · ' + m.empleado + ' · ' + m.fecha) + '">' + escaparHTML(txt) + '</span>';
+            }).join('');
+
+            let celdaPedir = '';
+            if (agotado) {
+                const lbl = it.estado_item === 'solicitado' ? 'Solicitado'
+                    : (it.estado_item === 'completo_erp' ? 'Completo ERP' : 'Completo');
+                const cls = it.estado_item === 'solicitado' ? 'parcial' : 'completo';
+                celdaPedir = '<span class="estado-linea ' + cls + '">' + lbl + '</span>';
+            } else {
+                celdaPedir = '<input type="text" inputmode="decimal" class="proy-cant" data-proy-cant="' + escaparHTML(it.matricula) + '" data-max="' + it.disponible + '" value="' + escaparHTML(valCant) + '" placeholder="0">';
+            }
+
+            return '<tr data-proy-mat="' + escaparHTML(it.matricula) + '" class="' + (agotado ? 'agotado' : (marcado ? 'seleccionado' : '')) + '">' +
+                '<td style="text-align:center;"><input type="checkbox" data-proy-chk="' + escaparHTML(it.matricula) + '" data-max="' + it.disponible + '"' + (marcado ? ' checked' : '') + (agotado ? ' disabled' : '') + ' aria-label="Seleccionar ' + escaparHTML(it.matricula) + '"></td>' +
+                '<td class="num" style="color:var(--text-muted);">' + escaparHTML(it.linea || '') + '</td>' +
+                '<td>' +
+                    '<span class="chip">' + escaparHTML(it.matricula) + '</span> ' +
+                    (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas ENERSA">Fuera de Maestro</span> ' : '') +
+                    '<strong>' + escaparHTML(it.descripcion) + '</strong>' +
+                    '<div style="font-size:0.73rem; color:var(--text-muted);">UM: ' + escaparHTML(it.um || 'Pieza') +
+                        (it.cantidad_entregada_pdf > 0 ? ' · Entreg. ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) : '') +
+                    '</div>' +
+                    (movsHtml ? '<div class="proy-mov-lista">' + movsHtml + '</div>' : '') +
+                '</td>' +
+                '<td class="num">' + escaparHTML(N.formatearCantidad(it.cantidad_total)) + '</td>' +
+                '<td class="num" style="color:var(--success-color);">' + escaparHTML(N.formatearCantidad(it.entregada_total)) + '</td>' +
+                '<td class="num" style="color:#b45309;">' + (it.en_curso_app > 0 ? escaparHTML(N.formatearCantidad(it.en_curso_app)) : '—') + '</td>' +
+                '<td class="num" style="font-weight:700; color:' + (it.disponible > 0 ? 'var(--primary-color)' : 'var(--text-muted)') + ';">' + escaparHTML(N.formatearCantidad(it.disponible)) + '</td>' +
+                '<td class="num">' + celdaPedir + '</td>' +
+            '</tr>';
+        }).join('');
+
+        const impPanel = p.tiene_codigo
+            ? '<div class="proy-imputacion">' +
+                  '<div class="proy-imputacion-fila">' +
+                      '<span><strong>Obra:</strong> ' + escaparHTML(p.codigo) + '</span>' +
+                      '<span><strong>Cuenta:</strong> 1555111 — ' + escaparHTML(nombreDeCuenta('1555111') || 'Materiales') + '</span>' +
+                      '<span><strong>C. costo:</strong> 0642 — ' + escaparHTML(nombreDeCentro('0642') || 'Distribución Distrito Zona Oeste') + '</span>' +
+                      '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> Uso: lo define el almacén al entregar</span>' +
+                  '</div>' +
+                  '<div class="proy-imputacion-fila" style="align-items:flex-end;">' +
+                      '<div style="flex:1 1 260px; max-width:360px;">' +
+                          '<label for="proyUbicacion" style="display:block; font-size:0.74rem; font-weight:600; color:var(--text-muted); margin-bottom:0.2rem;">Localización (por defecto 1551 · modificable)</label>' +
+                          '<div class="combo" id="comboproyUbicacion">' +
+                              '<input type="text" id="proyUbicacion" autocomplete="off" spellcheck="false" value="' + escaparHTML(ubTxt) + '" aria-controls="proyUbicacionLista" role="combobox" aria-expanded="false">' +
+                              '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver ubicaciones"><i class="fas fa-chevron-down"></i></button>' +
+                              '<input type="hidden" id="proyUbicacionValor" value="' + escaparHTML(ubDef) + '">' +
+                              '<ul class="combo-lista" id="proyUbicacionLista" role="listbox"></ul>' +
+                          '</div>' +
+                      '</div>' +
+                      '<div><div style="font-size:0.72rem; color:var(--text-muted);">Imputación preliminar</div>' +
+                          '<span class="proy-imputacion-codigo" id="proyImpPreview">' + escaparHTML(N.armarImputacionVisible('1555111', '0642', '1551', '', p.codigo, true)) + '</span>' +
+                      '</div>' +
+                  '</div>' +
+              '</div>'
+            : '<div class="proy-imputacion manual">' +
+                  '<div class="proy-aviso warn" style="margin-top:0;"><i class="fas fa-triangle-exclamation"></i><span>Este proyecto no tiene código en la columna B. Completá la imputación manualmente para enviar el pedido.</span></div>' +
+                  '<div class="proy-preview-grid">' +
+                      '<div><label for="proyObra">Código de Obra (8 car.) *</label><input type="text" id="proyObra" maxlength="8" placeholder="OBRA0001" style="text-transform:uppercase;"></div>' +
+                      '<div><label for="proyCuenta">Cuenta contable *</label><div class="combo" id="comboproyCuenta"><input type="text" id="proyCuenta" autocomplete="off" placeholder="Código o nombre…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyCuentaValor"><ul class="combo-lista" id="proyCuentaLista" role="listbox"></ul></div></div>' +
+                      '<div><label for="proyCentro">Centro de costo *</label><div class="combo" id="comboproyCentro"><input type="text" id="proyCentro" autocomplete="off" placeholder="Código o nombre…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyCentroValor"><ul class="combo-lista" id="proyCentroLista" role="listbox"></ul></div></div>' +
+                      '<div><label for="proyUbicacion">Localización *</label><div class="combo" id="comboproyUbicacion"><input type="text" id="proyUbicacion" autocomplete="off" value="1551 — ' + escaparHTML(nombreDeUbicacion('1551') || 'Area María Grande') + '"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyUbicacionValor" value="1551"><ul class="combo-lista" id="proyUbicacionLista" role="listbox"></ul></div></div>' +
+                      '<div class="ancho-2"><label for="proyUso">Uso contable *</label><div class="combo" id="comboproyUso"><input type="text" id="proyUso" autocomplete="off" placeholder="Código o nombre del uso…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyUsoValor"><ul class="combo-lista" id="proyUsoLista" role="listbox"></ul></div></div>' +
+                  '</div>' +
+                  '<div><span style="font-size:0.74rem; color:var(--text-muted);">Imputación: </span><span class="proy-imputacion-codigo" id="proyImpPreview">1-E-…</span></div>' +
+              '</div>';
+
+        const historialHtml = est.pedidos_vinculados.length
+            ? '<details style="margin-top:1rem;"><summary style="cursor:pointer; font-weight:700; font-size:0.86rem; color:var(--primary-color); padding:0.4rem 0;"><i class="fas fa-clock-rotate-left"></i> Historial de pedidos de este proyecto (' + est.pedidos_vinculados.length + ')</summary>' +
+              '<div style="margin-top:0.5rem;">' +
+              est.pedidos_vinculados.map(function (pv) {
+                  if (pv.sincronizando) {
+                      return '<div class="proy-aviso info"><i class="fas fa-rotate fa-spin"></i><div><strong>' + escaparHTML(pv.nro) + '</strong> · ' + escaparHTML(pv.empleado || '') + ' · ' + escaparHTML(pv.fecha || '') + ' · ' + (pv.detalle || []).length + ' ítem(s) — sincronizando con el Excel…</div></div>';
+                  }
+                  return renderPedidoCard(pv, { mostrarEmpleado: true, acciones: 'solo-remito' });
+              }).join('') +
+              '</div></details>'
+            : '';
+
+        const manualesHtml = est.pedidos_manuales_obra.length
+            ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
+              '<strong>Aviso:</strong> hay <strong>' + est.pedidos_manuales_obra.length + '</strong> pedido(s) manual(es) previo(s) con el código de obra <strong>' + escaparHTML(p.codigo) + '</strong> (cargados fuera de esta pantalla). Revisalos antes de pedir para no duplicar.' +
+              '<details style="margin-top:0.35rem;"><summary style="cursor:pointer; font-weight:600;">Ver pedidos manuales</summary><div style="margin-top:0.4rem;">' +
+              est.pedidos_manuales_obra.map(function (pm) { return renderPedidoCard(pm, { mostrarEmpleado: true, acciones: 'solo-remito' }); }).join('') +
+              '</div></details></div></div>'
+            : '';
+
+        $('proyectosBody').innerHTML =
+            '<div class="proy-detalle-cab">' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="proyVolverBtn"><i class="fas fa-arrow-left"></i> Volver a proyectos</button>' +
+                '<div style="display:flex; gap:0.45rem; flex-wrap:wrap;">' +
+                    (urlPdf ? '<a class="btn btn-secondary btn-sm" href="' + escaparHTML(urlPdf) + '" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> Ver PDF original</a>' : '') +
+                    '<button type="button" class="btn btn-secondary btn-sm" id="proyActualizarPdfBtn"><i class="fas fa-file-arrow-up"></i> Actualizar PDF</button>' +
+                    (puedeBorrar ? '<button type="button" class="btn btn-danger btn-sm" id="proyEliminarBtn"><i class="fas fa-trash-can"></i> Eliminar</button>' : '') +
+                '</div>' +
+            '</div>' +
+            '<div class="proy-detalle-hero">' +
+                '<div class="proy-card-titulo">' +
+                    (p.tiene_codigo ? '<span class="chip obra">OBRA ' + escaparHTML(p.codigo) + '</span>' : '<span class="chip sin-codigo">SIN CÓDIGO</span>') +
+                    (p.requerimiento ? '<span class="chip">Req. ' + escaparHTML(p.requerimiento) + '</span>' : '') +
+                    chipEstadoProyecto(r.estado_proyecto) +
+                    ((p.pdf_version || 1) > 1 ? '<span class="chip">v' + Number(p.pdf_version) + '</span>' : '') +
+                '</div>' +
+                '<h3 style="margin:0.4rem 0 0.2rem; font-size:1.05rem; color:var(--text-main);">' + escaparHTML(p.referencia || '(Sin referencia)') + '</h3>' +
+                '<div class="proy-card-meta">' +
+                    (p.fecha_requisicion ? '<span><i class="far fa-calendar"></i> Requisición: ' + escaparHTML(p.fecha_requisicion) + '</span>' : '') +
+                    (p.subido_por ? '<span><i class="far fa-user"></i> Subido por ' + escaparHTML(p.subido_por) + (p.subido_en ? ' · ' + escaparHTML(p.subido_en.slice(0, 16)) : '') + '</span>' : '') +
+                    (p.corte_en ? '<span><i class="fas fa-scissors"></i> Corte ERP: ' + escaparHTML(p.corte_en.slice(0, 16)) + '</span>' : '') +
+                '</div>' +
+                '<div class="proy-barra" style="margin-top:0.65rem;">' +
+                    '<div class="proy-barra-ent" style="width:' + r.pct_entregado + '%"></div>' +
+                    '<div class="proy-barra-cur" style="width:' + r.pct_en_curso + '%"></div>' +
+                '</div>' +
+                '<div class="proy-kpis">' +
+                    '<div class="proy-kpi"><span>Total PDF</span><strong>' + escaparHTML(N.formatearCantidad(r.total_pdf)) + '</strong></div>' +
+                    '<div class="proy-kpi ent"><span>Entregado</span><strong>' + escaparHTML(N.formatearCantidad(r.entregada_total)) + ' (' + r.pct_entregado + '%)</strong></div>' +
+                    '<div class="proy-kpi cur"><span>En curso / pedido</span><strong>' + escaparHTML(N.formatearCantidad(r.en_curso_app)) + '</strong></div>' +
+                    '<div class="proy-kpi disp"><span>Disponible</span><strong>' + escaparHTML(N.formatearCantidad(r.disponible)) + '</strong></div>' +
+                '</div>' +
+            '</div>' +
+            (r.sincronizando_count > 0 ? '<div class="proy-aviso info"><i class="fas fa-rotate fa-spin"></i><span>Tenés <strong>' + r.sincronizando_count + '</strong> pedido(s) recién enviado(s) desde este equipo. Sus cantidades ya están reservadas para evitar duplicados mientras se actualiza el Excel (1–2 min).</span></div>' : '') +
+            manualesHtml +
+            '<div class="proy-toolbar">' +
+                '<input type="text" id="proyDetBuscar" value="' + escaparHTML(proyectoDetalleFiltro) + '" placeholder="Filtrar materiales de este proyecto por matrícula o nombre…">' +
+                '<label class="chk"><input type="checkbox" id="proyOcultarChk"' + (proyectoOcultarAgotados ? ' checked' : '') + '> Ocultar sin saldo</label>' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="proySelTodoBtn"' + (r.items_disponibles <= 0 ? ' disabled' : '') + '><i class="fas fa-check-double"></i> Seleccionar disponibles</button>' +
+                '<button type="button" class="btn btn-secondary btn-sm" id="proyLimpiarSelBtn"><i class="fas fa-eraser"></i> Limpiar</button>' +
+            '</div>' +
+            '<div class="table-responsive" style="max-height:360px; overflow:auto; border:1px solid var(--border-color); border-radius:var(--radius-sm);">' +
+                '<table class="proy-tabla"><thead><tr>' +
+                    '<th style="width:32px;"></th><th class="num" style="width:36px;">Lín.</th><th>Material / Seguimiento</th>' +
+                    '<th class="num">Total</th><th class="num">Entreg.</th><th class="num">En curso</th>' +
+                    '<th class="num">Disponible</th><th class="num" style="width:105px;">Pedir ahora</th>' +
+                '</tr></thead><tbody>' +
+                    (filasHtml || '<tr><td colspan="8" class="tabla-vacia">No hay materiales para mostrar con este filtro.</td></tr>') +
+                '</tbody></table>' +
+            '</div>' +
+            impPanel +
+            '<div class="field-group" style="margin-top:0.75rem;">' +
+                '<label for="proyObservaciones">Observaciones del pedido <span class="required"></span></label>' +
+                '<input type="text" id="proyObservaciones" maxlength="400" value="' + escaparHTML(proyectoObsBorrador) + '" placeholder="Referencia, urgencia, aclaraciones…">' +
+            '</div>' +
+            '<div class="proy-submit-bar">' +
+                '<div id="proySelResumen" style="font-size:0.83rem;"></div>' +
+                '<button type="button" class="btn btn-primary" id="proyEnviarPedidoBtn" disabled><i class="fas fa-paper-plane"></i> Solicitar materiales seleccionados</button>' +
+            '</div>' +
+            historialHtml;
+
+        function actualizarImpDetalle() {
+            const prev = $('proyImpPreview');
+            if (!prev) return;
+            const ubAct = leerComboSimple('proyUbicacion', UBICACIONES);
+            if (ubAct) proyectoImpBorrador.ubicacion = ubAct;
+            if (p.tiene_codigo) {
+                const ub = ubAct || '1551';
+                prev.textContent = N.armarImputacionVisible('1555111', '0642', ub, '', p.codigo, true);
+            } else {
+                const ob = N.normalizarObra($('proyObra') ? $('proyObra').value : '');
+                if ($('proyObra') && $('proyObra').value !== ob) $('proyObra').value = ob;
+                const cta = leerComboSimple('proyCuenta', CUENTAS);
+                const cc = leerComboSimple('proyCentro', CENTROS);
+                const ub = ubAct;
+                const uso = leerComboSimple('proyUso', USOS);
+                proyectoImpBorrador.obra = ob;
+                proyectoImpBorrador.cuenta = cta;
+                proyectoImpBorrador.centro = cc;
+                proyectoImpBorrador.uso = uso;
+                prev.textContent = N.armarImputacion(cta, cc, ub, uso, ob) || '1-E-…';
+            }
+            actualizarResumenSeleccion(p, est);
+        }
+
+        function montarComboProy(id, plan, inicial) {
+            if (!$(id)) return;
+            combos[id] = prepararCombo(id, function () { return plan; }, {
+                alElegir: actualizarImpDetalle,
+                alEscribir: actualizarImpDetalle
+            });
+            if (combos[id]) combos[id].cargar(plan);
+            if (inicial) {
+                const enc = buscarEnPlan(plan, inicial);
+                if (enc) {
+                    $(id + 'Valor').value = enc.codigo;
+                    $(id).value = enc.codigo + ' — ' + enc.nombre;
+                }
+            }
+            $(id).addEventListener('blur', function () { setTimeout(actualizarImpDetalle, 150); });
+        }
+        montarComboProy('proyUbicacion', UBICACIONES, ubDef);
+        if (!p.tiene_codigo) {
+            if ($('proyObra') && proyectoImpBorrador.obra) $('proyObra').value = proyectoImpBorrador.obra;
+            montarComboProy('proyCuenta', CUENTAS, proyectoImpBorrador.cuenta);
+            montarComboProy('proyCentro', CENTROS, proyectoImpBorrador.centro);
+            montarComboProy('proyUso', USOS, proyectoImpBorrador.uso);
+            if ($('proyObra')) $('proyObra').addEventListener('input', actualizarImpDetalle);
+        }
+
+        $('proyVolverBtn').addEventListener('click', function () {
+            proyectosTabActual = 'buscar';
+            renderVistaProyectosActual();
+        });
+        $('proyActualizarPdfBtn').addEventListener('click', function () {
+            proyectoCargaEstado = null;
+            proyectosTabActual = 'cargar';
+            renderVistaProyectosActual();
+        });
+        if ($('proyEliminarBtn')) {
+            $('proyEliminarBtn').addEventListener('click', function () { eliminarProyecto(p); });
+        }
+        $('proyDetBuscar').addEventListener('input', function (ev) {
+            proyectoDetalleFiltro = ev.target.value;
+            renderDetalleProyecto(pid);
+            const nb = $('proyDetBuscar');
+            if (nb) { nb.focus(); nb.setSelectionRange(nb.value.length, nb.value.length); }
+        });
+        $('proyOcultarChk').addEventListener('change', function (ev) {
+            proyectoOcultarAgotados = !!ev.target.checked;
+            renderDetalleProyecto(pid);
+        });
+        $('proySelTodoBtn').addEventListener('click', function () {
+            est.items.forEach(function (it) {
+                if (it.disponible > 0) {
+                    proyectoSeleccion[it.matricula] = { marcado: true, cantidad: N.formatearCantidad(it.disponible) };
+                }
+            });
+            renderDetalleProyecto(pid);
+        });
+        $('proyLimpiarSelBtn').addEventListener('click', function () {
+            proyectoSeleccion = {};
+            renderDetalleProyecto(pid);
+        });
+        $('proyectosBody').querySelectorAll('[data-proy-chk]').forEach(function (chk) {
+            chk.addEventListener('change', function () {
+                const mat = chk.dataset.proyChk;
+                const maxV = Number(chk.dataset.max || 0);
+                const cur = proyectoSeleccion[mat] || { marcado: false, cantidad: '' };
+                cur.marcado = chk.checked;
+                if (chk.checked && (!cur.cantidad || Number(String(cur.cantidad).replace(',', '.')) <= 0)) {
+                    cur.cantidad = N.formatearCantidad(maxV);
+                }
+                proyectoSeleccion[mat] = cur;
+                const tr = chk.closest('tr');
+                if (tr) {
+                    tr.classList.toggle('seleccionado', chk.checked);
+                    const inpC = tr.querySelector('[data-proy-cant]');
+                    if (inpC && chk.checked) inpC.value = cur.cantidad;
+                }
+                actualizarResumenSeleccion(p, est);
+            });
+        });
+        $('proyectosBody').querySelectorAll('[data-proy-cant]').forEach(function (inp) {
+            inp.addEventListener('input', function () {
+                inp.value = inp.value.replace(/[^0-9.,]/g, '');
+                const mat = inp.dataset.proyCant;
+                const v = Number(inp.value.replace(',', '.')) || 0;
+                const marcado = v > 0;
+                proyectoSeleccion[mat] = { marcado: marcado, cantidad: inp.value };
+                const tr = inp.closest('tr');
+                if (tr) {
+                    const chk = tr.querySelector('[data-proy-chk]');
+                    if (chk) chk.checked = marcado;
+                    tr.classList.toggle('seleccionado', marcado);
+                }
+                actualizarResumenSeleccion(p, est);
+            });
+        });
+        $('proyObservaciones').addEventListener('input', function (ev) {
+            proyectoObsBorrador = ev.target.value;
+            actualizarResumenSeleccion(p, est);
+        });
+        $('proyEnviarPedidoBtn').addEventListener('click', function () { enviarPedidoProyecto(p, est); });
+        $('proyectosBody').querySelectorAll('[data-remito]').forEach(function (b) {
+            b.addEventListener('click', function () { imprimirRemito(b.dataset.remito); });
+        });
+
+        actualizarImpDetalle();
+    }
+
+    function actualizarResumenSeleccion(p, est) {
+        let cantItems = 0, totalU = 0;
+        const errores = [];
+        est.items.forEach(function (it) {
+            const sel = proyectoSeleccion[it.matricula];
+            const inp = $('proyectosBody').querySelector('[data-proy-cant="' + escSel(it.matricula) + '"]');
+            if (inp) inp.classList.remove('invalido');
+            if (!sel || !sel.marcado) return;
+            const crudo = String(sel.cantidad || '').trim();
+            if (!crudo) { errores.push('Ingresá cantidad para ' + it.matricula); if (inp) inp.classList.add('invalido'); return; }
+            const prob = N.validarCantidad(crudo);
+            if (prob) { errores.push(it.matricula + ': ' + prob); if (inp) inp.classList.add('invalido'); return; }
+            const v = Number(crudo.replace(',', '.'));
+            if (v > it.disponible + 0.0001) {
+                errores.push(it.matricula + ': supera el disponible (' + N.formatearCantidad(it.disponible) + ').');
+                if (inp) inp.classList.add('invalido');
+                return;
+            }
+            cantItems++;
+            totalU += v;
+        });
+
+        if (cantItems === 0 && !errores.length) errores.push('Marcá al menos un material disponible.');
+        if (!errores.length) {
+            const obs = String($('proyObservaciones') ? $('proyObservaciones').value : '').trim();
+            if (obs.length < 3) errores.push('Completá las observaciones.');
+        }
+        if (!errores.length && !p.tiene_codigo) {
+            const ob = N.normalizarObra($('proyObra') ? $('proyObra').value : '');
+            if (!N.validarObra(ob).ok) errores.push('Completá el Código de Obra (8 caracteres).');
+            else if (!leerComboSimple('proyCuenta', CUENTAS)) errores.push('Seleccioná una Cuenta contable.');
+            else if (!leerComboSimple('proyCentro', CENTROS)) errores.push('Seleccioná un Centro de costo.');
+            else if (!leerComboSimple('proyUbicacion', UBICACIONES)) errores.push('Seleccioná una Localización.');
+            else if (!leerComboSimple('proyUso', USOS)) errores.push('Seleccioná un Uso contable.');
+        } else if (!errores.length && p.tiene_codigo) {
+            if (!leerComboSimple('proyUbicacion', UBICACIONES)) errores.push('Seleccioná una Localización válida.');
+        }
+
+        const resEl = $('proySelResumen');
+        if (resEl) {
+            resEl.innerHTML = '<strong>' + cantItems + '</strong> material(es) · <strong>' + escaparHTML(N.formatearCantidad(N.redondearCantidad(totalU))) + '</strong> unidades' +
+                (errores.length ? ' <span style="color:var(--danger-color); margin-left:0.5rem;"><i class="fas fa-circle-info"></i> ' + escaparHTML(errores[0]) + '</span>'
+                    : ' <span style="color:var(--success-color); margin-left:0.5rem;"><i class="fas fa-circle-check"></i> Listo para enviar</span>');
+        }
+        const btn = $('proyEnviarPedidoBtn');
+        if (btn) btn.disabled = errores.length > 0;
+    }
+
+    async function enviarPedidoProyecto(p, est) {
+        const items = [];
+        for (let i = 0; i < est.items.length; i++) {
+            const it = est.items[i];
+            const sel = proyectoSeleccion[it.matricula];
+            if (!sel || !sel.marcado) continue;
+            const v = Number(String(sel.cantidad || '').replace(',', '.'));
+            if (!v || v <= 0 || v > it.disponible + 0.0001) {
+                showToast('Revisá la cantidad de ' + it.matricula + '.', true);
+                return;
+            }
+            items.push({
+                matricula: it.matricula,
+                descripcion: it.descripcion || '',
+                um: it.um || 'Pieza',
+                cantidad: N.redondearCantidad(v)
+            });
+        }
+        if (!items.length) { showToast('Seleccioná al menos un material.', true); return; }
+
+        const obs = String($('proyObservaciones') ? $('proyObservaciones').value : '').replace(/\s+/g, ' ').trim();
+        if (obs.length < 3) { showToast('Las observaciones son obligatorias.', true); return; }
+
+        const obra = p.tiene_codigo ? p.codigo : N.normalizarObra($('proyObra').value);
+        const cuenta = p.tiene_codigo ? '1555111' : leerComboSimple('proyCuenta', CUENTAS);
+        const cc = p.tiene_codigo ? '0642' : leerComboSimple('proyCentro', CENTROS);
+        const ub = leerComboSimple('proyUbicacion', UBICACIONES) || (p.tiene_codigo ? '1551' : '');
+        const uso = p.tiene_codigo ? '' : leerComboSimple('proyUso', USOS);
+        const usoEnEntrega = !!p.tiene_codigo;
+        const imp = usoEnEntrega
+            ? N.armarImputacionVisible(cuenta, cc, ub, '', obra, true)
+            : N.armarImputacion(cuenta, cc, ub, uso, obra);
+
+        const btn = $('proyEnviarPedidoBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i> Enviando pedido…';
+        }
+        const nroPedido = generarNroPedido();
+        const fecha = fechaHoyLocal() + ' ' + horaLocal();
+        try {
+            const payload = {
+                accion: 'pedido',
+                nro_pedido: nroPedido,
+                fecha: fecha,
+                legajo: sesion.legajo,
+                usuario: sesion.nombre,
+                obra: obra,
+                cuenta: cuenta,
+                centro_costo: cc,
+                uso: uso,
+                ubicacion: ub,
+                imputacion: imp,
+                observaciones: obs,
+                proyecto_id: p.id,
+                proyecto_codigo: p.codigo || '',
+                proyecto_requerimiento: p.requerimiento || '',
+                proyecto_referencia: p.referencia || '',
+                uso_en_entrega: usoEnEntrega,
+                pdf_version: Number(p.pdf_version) || 1,
+                items: items,
+                dispositivo: datosDispositivo(),
+                origen: location.origin + location.pathname
+            };
+            const resp = await enviarAlBackend(payload);
+            if (resp.ok === false) {
+                if (resp.motivo === 'uso_invalido' && usoEnEntrega) {
+                    throw new Error('El Apps Script aún está en la versión 2.0 y exige Uso al pedir. Implementá Code.gs v2.1 primero.');
+                }
+                throw new Error(resp.detalle || resp.motivo || 'El servidor rechazó el pedido.');
+            }
+            const r = resp.data || resp;
+            guardarRecienteProyecto({
+                nro: nroPedido,
+                proyectoId: p.id,
+                pdfVersion: Number(p.pdf_version) || 1,
+                fecha: fecha,
+                legajo: sesion.legajo,
+                empleado: sesion.nombre,
+                obra: obra,
+                detalle: items.map(function (x) { return { matricula: x.matricula, cantidad: x.cantidad, cantidadEntregada: 0 }; })
+            });
+            registroCache = null;
+            proyectoSeleccion = {};
+
+            const estadoMail = r.mail || null;
+            if (estadoMail && estadoMail.enviado === false) {
+                showToast('⚠ Pedido ' + nroPedido + ' registrado, pero el mail NO salió: ' + (estadoMail.error || 'error'), true);
+            } else {
+                showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.' + (usoEnEntrega ? ' El Uso lo definirá el encargado al entregar.' : ''));
+            }
+            const datosComp = {
+                fecha: fecha, obra: obra, cuenta: cuenta, centroCosto: cc,
+                ubicacion: ub, usoCodigo: uso, usoEnEntrega: usoEnEntrega,
+                proyectoReferencia: p.referencia || '',
+                imputacion: imp, observaciones: obs, items: items
+            };
+            renderDetalleProyecto(p.id);
+            mostrarComprobante(datosComp, nroPedido);
+            confirmarPedidoEnRegistro(datosComp, nroPedido);
+        } catch (err) {
+            showToast('No se pudo enviar el pedido: ' + err.message, true);
+            if (btn) {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fas fa-paper-plane"></i> Solicitar materiales seleccionados';
+            }
+        }
+    }
+
+    async function eliminarProyecto(p) {
+        if (!p || !sesion || !puedeDespachar(sesion.legajo)) return;
+        if (!confirm('¿Eliminar el proyecto "' + (p.codigo || p.id) + '" del índice?\nLos pedidos ya registrados en el Excel NO se borran.')) return;
+        try {
+            const resp = await enviarAlBackend({
+                accion: 'proyecto_eliminar',
+                proyecto_id: p.id,
+                legajo: sesion.legajo,
+                admin_legajo: sesion.legajo
+            });
+            if (resp.ok === false) throw new Error(resp.detalle || resp.motivo || 'rechazado');
+            const r = resp.data || resp;
+            if (r.indice && Array.isArray(r.indice.proyectos)) {
+                proyectosIndice = r.indice.proyectos;
+                proyectosIndiceTs = Date.now();
+                actualizarBadgeProyectosBanner();
+            } else {
+                proyectosIndice = proyectosIndice.filter(function (x) { return x.id !== p.id; });
+            }
+            proyectoActivoId = '';
+            proyectosTabActual = 'buscar';
+            showToast('Proyecto eliminado.');
+            renderVistaProyectosActual();
+        } catch (err) {
+            showToast('No se pudo eliminar: ' + err.message, true);
+        }
+    }
+
     // ---- Remito imprimible (entregado + pendiente con causa) ----
     function mostrarRemito(p) {
         const ent = {};
@@ -3448,6 +4869,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<p><span>Solicitante:</span> <strong>' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</strong></p>' +
                 '<p><span>Entrega:</span> <strong>' + escaparHTML(p.entregadoPor || (sesion ? sesion.nombre + ' · Leg. ' + sesion.legajo : '')) + '</strong></p>' +
                 '<p><span>Código de Obra:</span> <strong>' + escaparHTML(p.obra) + '</strong></p>' +
+                (p.referenciaProyecto ? '<p class="ancho-total"><span>Referencia:</span> <strong>' + escaparHTML(p.referenciaProyecto) + '</strong></p>' : '') +
+                (p.usoCodigo ? '<p><span>Uso:</span> <strong>' + escaparHTML(etiquetaUso(p.usoCodigo)) + '</strong></p>' : '') +
                 '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(p.imputacion) + '</strong></p>' +
             '</div>' +
             // Las dos observaciones, siempre: la del pedido y la del despacho.
@@ -3915,6 +5338,24 @@ document.addEventListener('DOMContentLoaded', function () {
     $('pedidosEstado').addEventListener('change', renderPedidosAlmacen);
     $('pedidosFecha').addEventListener('change', renderPedidosAlmacen);
 
+    // Proyectos (PDF / Excel)
+    if ($('verProyectosBtn')) $('verProyectosBtn').addEventListener('click', function () { abrirProyectos('buscar', false); });
+    if ($('abrirProyectosBannerBtn')) $('abrirProyectosBannerBtn').addEventListener('click', function () { abrirProyectos('buscar', false); });
+    if ($('cargarProyectoBannerBtn')) $('cargarProyectoBannerBtn').addEventListener('click', function () { proyectoCargaEstado = null; abrirProyectos('cargar', false); });
+    if ($('closeProyectosBtn')) $('closeProyectosBtn').addEventListener('click', function () { $('proyectosModal').style.display = 'none'; });
+    if ($('closeProyectosBtn2')) $('closeProyectosBtn2').addEventListener('click', function () { $('proyectosModal').style.display = 'none'; });
+    if ($('refreshProyectosBtn')) $('refreshProyectosBtn').addEventListener('click', function () { abrirProyectos(proyectosTabActual, true); });
+    if ($('proyectosTabs')) {
+        $('proyectosTabs').querySelectorAll('[data-proy-tab]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                const t = btn.dataset.proyTab;
+                if (t === 'detalle' && !proyectoActivoId) return;
+                proyectosTabActual = t;
+                renderVistaProyectosActual();
+            });
+        });
+    }
+
     // Ayuda
     $('ayudaBtn').addEventListener('click', function () {
         $('ayudaModal').style.display = 'flex';
@@ -3924,7 +5365,7 @@ document.addEventListener('DOMContentLoaded', function () {
     // Cierre de modales con Escape
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape') return;
-        ['deviceModal', 'adminModal', 'misPedidosModal', 'pedidosModal', 'receiptModal', 'ayudaModal', 'remitoModal', 'despachoModal'].forEach(function (id) {
+        ['deviceModal', 'adminModal', 'misPedidosModal', 'pedidosModal', 'proyectosModal', 'receiptModal', 'ayudaModal', 'remitoModal', 'despachoModal'].forEach(function (id) {
             const el = $(id);
             if (el && el.style.display === 'flex') el.style.display = 'none';
         });

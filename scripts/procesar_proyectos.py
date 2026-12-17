@@ -1,0 +1,579 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+ENERSA · Pedidos de Materiales · Almacén María Grande
+----------------------------------------------------------------------------
+Parsea PDFs (y Excel .xls/.xlsx) de materiales pendientes de proyectos y
+actualiza el índice del repositorio: proyectos/indice.json.
+
+Columnas esperadas (A..J):
+  A: Numero de requerimiento   (ej. 26P03M12_1)
+  B: Proyecto                  (ej. 26P03M12) — si tiene código:
+                               cuenta 1555111 · CC 0642 · loc. 1551 · uso al entregar
+  C: Fecha requisición         (ej. 28-oct-26)
+  D: Número línea              (ej. 1)
+  E: Matrícula                 (ej. 03001080024)
+  F: Descripción               (ej. Poste de eucalipto CCA 8m)
+  G: Cantidad Total            (ej. 2)
+  H: Cantidad entregada SUM    (ej. 0)
+  I: Cantidad Pendiente        (ej. 2)
+  J: Referencia                (ej. VALDEZ VALERIA - USPALLATA - SANTA ELENA)
+
+Uso:
+  python3 scripts/procesar_proyectos.py archivo.pdf [--copiar] [--sobrescribir]
+  python3 scripts/procesar_proyectos.py --reindexar
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import sys
+import unicodedata
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+from typing import Any
+
+RAIZ = Path(__file__).resolve().parent.parent
+DIR_PROYECTOS = RAIZ / "proyectos"
+DIR_PDFS = DIR_PROYECTOS / "pdfs"
+INDICE_PATH = DIR_PROYECTOS / "indice.json"
+
+CUENTA_PROYECTO = "1555111"
+CENTRO_PROYECTO = "0642"
+UBICACION_PROYECTO = "1551"
+
+TZ_AR = timezone(timedelta(hours=-3))
+
+
+def ahora_iso() -> str:
+    return datetime.now(TZ_AR).strftime("%Y-%m-%d %H:%M:%S")
+
+
+def normalizar_texto(t: Any) -> str:
+    s = unicodedata.normalize("NFD", str(t if t is not None else ""))
+    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def limpiar_celda(t: Any) -> str:
+    if t is None:
+        return ""
+    return re.sub(r"\s+", " ", str(t).replace("\r", " ").replace("\n", " ")).strip()
+
+
+def normalizar_matricula(m: Any) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(m or "")).upper()
+
+
+def normalizar_codigo(c: Any) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(c or "")).upper()
+
+
+def slug_seguro(texto: str, maximo: int = 48) -> str:
+    s = normalizar_texto(texto)
+    s = re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+    return (s[:maximo] or "proyecto").upper()
+
+
+def sanitizar_nombre_archivo(nombre: str) -> str:
+    base = Path(nombre).name
+    base = re.sub(r"[\x00-\x1f<>:\"/\\|?*]+", " ", base)
+    base = re.sub(r"\s+", " ", base).strip()
+    if not base:
+        base = "proyecto.pdf"
+    return base
+
+
+def parsear_numero(valor: Any) -> float | None:
+    if valor is None:
+        return None
+    if isinstance(valor, (int, float)):
+        return float(valor)
+    s = re.sub(r"\s+", "", str(valor))
+    if not s:
+        return None
+    if "." in s and "," in s:
+        if s.rfind(",") > s.rfind("."):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+    elif "," in s:
+        s = s.replace(",", ".")
+    elif re.fullmatch(r"[1-9]\d{0,2}(\.\d{3})+", s):
+        s = s.replace(".", "")
+    try:
+        n = float(s)
+        return n if n == n else None  # noqa: PLR0124
+    except ValueError:
+        return None
+
+
+def numero_limpio(n: float) -> int | float:
+    r = round(float(n), 3)
+    return int(r) if r.is_integer() else r
+
+
+def cargar_maestro() -> dict[str, tuple[str, str]]:
+    """Devuelve {matricula: (descripcion, um)} desde el maestro del repo."""
+    xlsx = RAIZ / "Maestro de matrículas ENERSA.xlsx"
+    if not xlsx.exists():
+        return {}
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(xlsx, read_only=True, data_only=True)
+        ws = wb[wb.sheetnames[0]]
+        indice: dict[str, tuple[str, str]] = {}
+        for i, row in enumerate(ws.iter_rows(values_only=True)):
+            if i == 0 or not row or not row[0]:
+                continue
+            m = normalizar_matricula(row[0])
+            d = limpiar_celda(row[1] if len(row) > 1 else "")
+            u = limpiar_celda(row[2] if len(row) > 2 else "") or "Pieza"
+            if m and d:
+                indice[m] = (d, u)
+        wb.close()
+        return indice
+    except Exception:
+        return {}
+
+
+def _es_fila_encabezado(celdas: list[str]) -> bool:
+    texto = " ".join(normalizar_texto(c) for c in celdas)
+    pistas = ("matric", "descrip", "proyect", "requerim", "referenc", "cantidad", "pendien", "entrega", "linea")
+    return sum(1 for p in pistas if p in texto) >= 3
+
+
+def _mapear_columnas(cabecera: list[str]) -> dict[str, int]:
+    """Detecta los índices de columna (0..9) tolerando encabezados recortados."""
+    mapa: dict[str, int] = {}
+    for i, raw in enumerate(cabecera):
+        t = normalizar_texto(raw)
+        if not t:
+            continue
+        if "requerim" in t or ("numero" in t and "re" in t) or t.startswith("nro req"):
+            mapa.setdefault("requerimiento", i)
+        elif "proyect" in t and "requerim" not in t:
+            mapa.setdefault("proyecto", i)
+        elif "fecha" in t:
+            mapa.setdefault("fecha", i)
+        elif "linea" in t or "item" == t or "renglon" in t:
+            mapa.setdefault("linea", i)
+        elif "matric" in t:
+            mapa.setdefault("matricula", i)
+        elif "descrip" in t or "material" in t:
+            mapa.setdefault("descripcion", i)
+        elif "pend" in t:
+            mapa.setdefault("cantidad_pendiente", i)
+        elif "entr" in t or "sum" in t:
+            mapa.setdefault("cantidad_entregada", i)
+        elif "total" in t or "tota" in t or "solic" in t or "cant" in t:
+            mapa.setdefault("cantidad_total", i)
+        elif "referenc" in t or "observ" in t:
+            mapa.setdefault("referencia", i)
+    # Respaldo posicional A..J si tiene al menos 10 columnas y el encabezado
+    # vino recortado y mezclado (ej. Microsoft Print To PDF)
+    if len(cabecera) >= 10:
+        posiciones = {
+            "requerimiento": 0, "proyecto": 1, "fecha": 2, "linea": 3,
+            "matricula": 4, "descripcion": 5, "cantidad_total": 6,
+            "cantidad_entregada": 7, "cantidad_pendiente": 8, "referencia": 9,
+        }
+        # Si ya coincidió matrícula en la 4 y descripción en la 5 (o faltan claves),
+        # usar el layout oficial A..J para cualquier columna faltante o solapada.
+        if mapa.get("matricula") in (None, 4) and mapa.get("descripcion") in (None, 5):
+            return posiciones
+        for k, v in posiciones.items():
+            mapa.setdefault(k, v)
+    return mapa
+
+
+def _extraer_filas_pdfplumber(ruta: Path) -> list[list[str]]:
+    import pdfplumber
+    filas: list[list[str]] = []
+    with pdfplumber.open(str(ruta)) as pdf:
+        for page in pdf.pages:
+            # Preferir líneas explícitas de tabla (Microsoft Print To PDF dibuja bordes)
+            tables = page.extract_tables({
+                "vertical_strategy": "lines",
+                "horizontal_strategy": "lines",
+                "snap_tolerance": 3,
+                "join_tolerance": 3,
+                "text_x_tolerance": 2,
+            }) or []
+            if not tables:
+                tables = page.extract_tables({
+                    "vertical_strategy": "text",
+                    "horizontal_strategy": "text",
+                }) or []
+            for t in tables:
+                for row in t:
+                    if not row:
+                        continue
+                    limpias = [limpiar_celda(c) for c in row]
+                    if any(limpias):
+                        filas.append(limpias)
+    return filas
+
+
+def _extraer_filas_pymupdf(ruta: Path) -> list[list[str]]:
+    import pymupdf
+    filas: list[list[str]] = []
+    doc = pymupdf.open(str(ruta))
+    try:
+        for page in doc:
+            tabs = page.find_tables()
+            if tabs and tabs.tables:
+                for t in tabs.tables:
+                    for row in t.extract():
+                        limpias = [limpiar_celda(c) for c in row]
+                        if any(limpias):
+                            filas.append(limpias)
+    finally:
+        doc.close()
+    return filas
+
+
+def _extraer_filas_excel(ruta: Path) -> list[list[str]]:
+    ext = ruta.suffix.lower()
+    if ext == ".xlsx":
+        from openpyxl import load_workbook
+        wb = load_workbook(str(ruta), read_only=True, data_only=True)
+        try:
+            ws = wb[wb.sheetnames[0]]
+            return [[limpiar_celda(c) for c in r] for r in ws.iter_rows(values_only=True)]
+        finally:
+            wb.close()
+    import xlrd
+    libro = xlrd.open_workbook(str(ruta))
+    hoja = libro.sheet_by_index(0)
+    return [[limpiar_celda(hoja.cell_value(r, c)) for c in range(hoja.ncols)]
+            for r in range(hoja.nrows)]
+
+
+def _parsear_fila_cruda(row: list[str], mapa: dict[str, int]) -> dict[str, Any] | None:
+    def get(clave: str) -> str:
+        idx = mapa.get(clave, -1)
+        return limpiar_celda(row[idx]) if 0 <= idx < len(row) else ""
+
+    matricula = normalizar_matricula(get("matricula"))
+    # Manejar matrícula como float "3001080024.0" desde .xls si ocurriera
+    raw_mat = get("matricula")
+    if re.fullmatch(r"\d+\.0+", raw_mat):
+        matricula = raw_mat.split(".")[0]
+    if not matricula or not re.search(r"\d{4,}", matricula):
+        return None
+
+    tot = parsear_numero(get("cantidad_total"))
+    ent = parsear_numero(get("cantidad_entregada"))
+    pend = parsear_numero(get("cantidad_pendiente"))
+    if tot is None and pend is None:
+        return None
+    if ent is None:
+        ent = 0.0
+    if tot is None:
+        tot = (pend or 0.0) + ent
+    if pend is None:
+        pend = max(0.0, tot - ent)
+    if tot < 0 or ent < 0 or pend < 0:
+        return None
+
+    raw_linea = get("linea")
+    if re.fullmatch(r"\d+\.0+", raw_linea):
+        raw_linea = raw_linea.split(".")[0]
+
+    return {
+        "requerimiento": get("requerimiento"),
+        "proyecto": normalizar_codigo(get("proyecto")),
+        "fecha_requisicion": get("fecha"),
+        "linea": raw_linea,
+        "matricula": matricula,
+        "descripcion": get("descripcion"),
+        "cantidad_total": max(0.0, tot),
+        "cantidad_entregada_pdf": max(0.0, ent),
+        "cantidad_pendiente_pdf": max(0.0, pend),
+        "referencia": get("referencia"),
+    }
+
+
+def agrupar_proyectos(
+    filas: list[dict[str, Any]],
+    archivo_pdf: str,
+    maestro: dict[str, tuple[str, str]] | None = None,
+    subido_por: str = "",
+    subido_legajo: str = "",
+    subido_en: str | None = None,
+) -> list[dict[str, Any]]:
+    grupos: dict[str, dict[str, Any]] = {}
+    ahora = subido_en or ahora_iso()
+    maestro = maestro or {}
+    stem = Path(archivo_pdf).stem
+
+    for f in filas:
+        codigo = normalizar_codigo(f.get("proyecto"))
+        tiene_codigo = bool(codigo) and codigo != "00000000"
+        req = limpiar_celda(f.get("requerimiento")).upper()
+        req_id = re.sub(r"[^0-9A-Za-z_-]+", "", req)
+        if tiene_codigo:
+            pid = f"{codigo}__{req_id}" if req_id else codigo
+        else:
+            suf = req_id or slug_seguro(f.get("referencia") or stem)
+            h = hashlib.sha1(f"{stem}|{suf}".encode("utf-8")).hexdigest()[:6].upper()
+            pid = f"SIN-COD__{suf}_{h}"
+
+        g = grupos.get(pid)
+        if g is None:
+            g = {
+                "id": pid,
+                "codigo": codigo if tiene_codigo else "",
+                "requerimiento": req,
+                "fecha_requisicion": limpiar_celda(f.get("fecha_requisicion")),
+                "referencia": limpiar_celda(f.get("referencia")),
+                "tiene_codigo": tiene_codigo,
+                "cuenta": CUENTA_PROYECTO if tiene_codigo else "",
+                "centro_costo": CENTRO_PROYECTO if tiene_codigo else "",
+                "ubicacion": UBICACION_PROYECTO if tiene_codigo else "",
+                "uso_en_entrega": tiene_codigo,
+                "archivo_pdf": archivo_pdf,
+                "pdf_version": 1,
+                "corte_en": "",
+                "subido_por": subido_por,
+                "subido_legajo": subido_legajo,
+                "subido_en": ahora,
+                "_items": {},
+                "_orden": [],
+            }
+            grupos[pid] = g
+        else:
+            if not g["fecha_requisicion"] and f.get("fecha_requisicion"):
+                g["fecha_requisicion"] = limpiar_celda(f["fecha_requisicion"])
+            if not g["referencia"] and f.get("referencia"):
+                g["referencia"] = limpiar_celda(f["referencia"])
+
+        mat = normalizar_matricula(f["matricula"])
+        info_m = maestro.get(mat)
+        # Intentar completar con cero inicial si el PDF/Excel omitió el 0 de 11 dígitos
+        if info_m is None and len(mat) == 10 and ("0" + mat) in maestro:
+            mat = "0" + mat
+            info_m = maestro[mat]
+        desc = limpiar_celda(f.get("descripcion")) or (info_m[0] if info_m else "")
+        um = info_m[1] if info_m else "Pieza"
+        en_maestro = info_m is not None
+
+        prev = g["_items"].get(mat)
+        if prev is None:
+            g["_items"][mat] = {
+                "linea": limpiar_celda(f.get("linea")),
+                "matricula": mat,
+                "descripcion": desc,
+                "um": um,
+                "en_maestro": en_maestro,
+                "cantidad_total": float(f["cantidad_total"]),
+                "cantidad_entregada_pdf": float(f["cantidad_entregada_pdf"]),
+                "cantidad_pendiente_pdf": float(f["cantidad_pendiente_pdf"]),
+            }
+            g["_orden"].append(mat)
+        else:
+            if f.get("linea"):
+                lineas = [x for x in prev["linea"].split(", ") if x]
+                if limpiar_celda(f["linea"]) not in lineas:
+                    lineas.append(limpiar_celda(f["linea"]))
+                prev["linea"] = ", ".join(lineas)
+            prev["cantidad_total"] += float(f["cantidad_total"])
+            prev["cantidad_entregada_pdf"] += float(f["cantidad_entregada_pdf"])
+            prev["cantidad_pendiente_pdf"] += float(f["cantidad_pendiente_pdf"])
+
+    salida: list[dict[str, Any]] = []
+    for g in grupos.values():
+        items = []
+        for mat in g["_orden"]:
+            it = g["_items"][mat]
+            it["cantidad_total"] = numero_limpio(it["cantidad_total"])
+            it["cantidad_entregada_pdf"] = numero_limpio(it["cantidad_entregada_pdf"])
+            it["cantidad_pendiente_pdf"] = numero_limpio(it["cantidad_pendiente_pdf"])
+            items.append(it)
+        del g["_items"]
+        del g["_orden"]
+        g["items"] = items
+        if items:
+            salida.append(g)
+    return salida
+
+
+def parsear_archivo_proyecto(
+    ruta: Path,
+    archivo_pdf_rel: str | None = None,
+    maestro: dict[str, tuple[str, str]] | None = None,
+    subido_por: str = "",
+    subido_legajo: str = "",
+) -> list[dict[str, Any]]:
+    ext = ruta.suffix.lower()
+    if ext == ".pdf":
+        filas_crudas: list[list[str]] = []
+        try:
+            filas_crudas = _extraer_filas_pdfplumber(ruta)
+        except ImportError:
+            filas_crudas = []
+        if not filas_crudas:
+            filas_crudas = _extraer_filas_pymupdf(ruta)
+    elif ext in (".xlsx", ".xls"):
+        filas_crudas = _extraer_filas_excel(ruta)
+    else:
+        raise ValueError(f"Formato no soportado: {ext}")
+
+    mapa = {
+        "requerimiento": 0, "proyecto": 1, "fecha": 2, "linea": 3,
+        "matricula": 4, "descripcion": 5, "cantidad_total": 6,
+        "cantidad_entregada": 7, "cantidad_pendiente": 8, "referencia": 9,
+    }
+    cabecera_vista = False
+    registros: list[dict[str, Any]] = []
+    for row in filas_crudas:
+        if not any(row):
+            continue
+        if _es_fila_encabezado(row):
+            if not cabecera_vista:
+                mapa = _mapear_columnas(row)
+                cabecera_vista = True
+            continue
+        parsed = _parsear_fila_cruda(row, mapa)
+        if parsed:
+            registros.append(parsed)
+
+    rel = archivo_pdf_rel or f"proyectos/pdfs/{sanitizar_nombre_archivo(ruta.name)}"
+    return agrupar_proyectos(
+        registros, rel,
+        maestro=maestro if maestro is not None else cargar_maestro(),
+        subido_por=subido_por,
+        subido_legajo=subido_legajo,
+    )
+
+
+def leer_indice(ruta: Path = INDICE_PATH) -> dict[str, Any]:
+    if not ruta.exists():
+        return {"version": 1, "actualizado_en": "", "proyectos": []}
+    try:
+        data = json.loads(ruta.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("proyectos"), list):
+            return data
+    except Exception:
+        pass
+    return {"version": 1, "actualizado_en": "", "proyectos": []}
+
+
+def guardar_indice(indice: dict[str, Any], ruta: Path = INDICE_PATH) -> None:
+    ruta.parent.mkdir(parents=True, exist_ok=True)
+    indice["version"] = 1
+    indice["actualizado_en"] = ahora_iso()
+    indice["proyectos"].sort(key=lambda p: str(p.get("subido_en") or ""), reverse=True)
+    ruta.write_text(json.dumps(indice, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def fusionar_proyectos(
+    indice: dict[str, Any],
+    nuevos: list[dict[str, Any]],
+    sobrescribir: bool = False,
+    reiniciar_corte: bool = False,
+) -> tuple[list[str], list[str]]:
+    existentes = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
+    guardados: list[str] = []
+    omitidos: list[str] = []
+    for p in nuevos:
+        pid = p["id"]
+        if pid in existentes:
+            if not sobrescribir:
+                omitidos.append(pid)
+                continue
+            prev = indice["proyectos"][existentes[pid]]
+            p["pdf_version"] = int(prev.get("pdf_version") or 1) + (1 if reiniciar_corte else 0)
+            p["corte_en"] = ahora_iso() if reiniciar_corte else str(prev.get("corte_en") or "")
+            hist = list(prev.get("historial_pdfs") or [])
+            if prev.get("archivo_pdf") and (prev.get("archivo_pdf") != p.get("archivo_pdf") or reiniciar_corte):
+                hist.append({
+                    "archivo_pdf": prev.get("archivo_pdf"),
+                    "pdf_version": prev.get("pdf_version", 1),
+                    "subido_en": prev.get("subido_en", ""),
+                    "subido_por": prev.get("subido_por", ""),
+                })
+            if hist:
+                p["historial_pdfs"] = hist[-20:]
+            indice["proyectos"][existentes[pid]] = p
+            guardados.append(pid)
+        else:
+            indice["proyectos"].append(p)
+            existentes[pid] = len(indice["proyectos"]) - 1
+            guardados.append(pid)
+    return guardados, omitidos
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Indexa PDFs/Excel de proyectos en proyectos/indice.json")
+    parser.add_argument("archivo", nargs="?", help="Ruta al PDF o Excel de proyecto")
+    parser.add_argument("--copiar", action="store_true", help="Copia el archivo a proyectos/pdfs/")
+    parser.add_argument("--sobrescribir", action="store_true", help="Reemplaza proyectos ya existentes")
+    parser.add_argument("--reiniciar-corte", action="store_true", help="Al sobrescribir, toma el pendiente del nuevo PDF como base")
+    parser.add_argument("--reindexar", action="store_true", help="Escanea todos los PDFs/Excel en proyectos/pdfs/")
+    parser.add_argument("--usuario", default="", help="Nombre de quien carga")
+    parser.add_argument("--legajo", default="", help="Legajo de quien carga")
+    parser.add_argument("--solo-mostrar", action="store_true", help="Imprime el JSON parseado sin guardar")
+    args = parser.parse_args(argv)
+
+    maestro = cargar_maestro()
+
+    if args.reindexar:
+        DIR_PDFS.mkdir(parents=True, exist_ok=True)
+        indice = leer_indice()
+        total = 0
+        for arch in sorted(DIR_PDFS.iterdir()):
+            if arch.suffix.lower() not in (".pdf", ".xlsx", ".xls"):
+                continue
+            rel = f"proyectos/pdfs/{arch.name}"
+            nuevos = parsear_archivo_proyecto(arch, rel, maestro=maestro,
+                                              subido_por=args.usuario, subido_legajo=args.legajo)
+            g, _ = fusionar_proyectos(indice, nuevos, sobrescribir=args.sobrescribir,
+                                      reiniciar_corte=args.reiniciar_corte)
+            total += len(g)
+        guardar_indice(indice)
+        print(f"Índice actualizado: {len(indice['proyectos'])} proyecto(s) totales ({total} agregado/s o actualizado/s).")
+        return 0
+
+    if not args.archivo:
+        parser.print_help()
+        return 1
+
+    ruta = Path(args.archivo).resolve()
+    if not ruta.exists():
+        print(f"ERROR: no existe {ruta}", file=sys.stderr)
+        return 2
+
+    nombre = sanitizar_nombre_archivo(ruta.name)
+    rel = f"proyectos/pdfs/{nombre}"
+    nuevos = parsear_archivo_proyecto(ruta, rel, maestro=maestro,
+                                      subido_por=args.usuario, subido_legajo=args.legajo)
+    if not nuevos:
+        print("ERROR: no se detectaron filas válidas de materiales en el archivo.", file=sys.stderr)
+        return 3
+
+    if args.solo_mostrar:
+        print(json.dumps(nuevos, ensure_ascii=False, indent=2))
+        return 0
+
+    if args.copiar:
+        DIR_PDFS.mkdir(parents=True, exist_ok=True)
+        destino = DIR_PDFS / nombre
+        if destino.resolve() != ruta:
+            shutil.copy2(ruta, destino)
+
+    indice = leer_indice()
+    guardados, omitidos = fusionar_proyectos(indice, nuevos, sobrescribir=args.sobrescribir,
+                                             reiniciar_corte=args.reiniciar_corte)
+    if guardados:
+        guardar_indice(indice)
+    print(f"Guardados: {guardados} · Omitidos (ya existían): {omitidos}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

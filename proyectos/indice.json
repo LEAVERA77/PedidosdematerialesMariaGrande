@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "actualizado_en": "2026-12-17 06:30:54",
+  "proyectos": [
+    {
+      "id": "26P03M12__26P03M12_1",
+      "codigo": "26P03M12",
+      "requerimiento": "26P03M12_1",
+      "fecha_requisicion": "28-oct-26",
+      "referencia": "VALDEZ VALERIA - USPALLATA - SANTA ELENA",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "archivo_pdf": "proyectos/pdfs/26P03M12-VALDEZ VALERIA.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "VERA, LEANDRO FEDERICO",
+      "subido_legajo": "10246",
+      "subido_en": "2026-12-17 06:30:54",
+      "items": [
+        {
+          "linea": "1",
+          "matricula": "03001080024",
+          "descripcion": "Poste de eucalipto CCA 8m",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": "2",
+          "matricula": "03297500022",
+          "descripcion": "Tensor con ojal y grillete",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": "3",
+          "matricula": "03298000023",
+          "descripcion": "Tilla con ojal abierto 400 mm (MN 503)",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": "4",
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 6
+        },
+        {
+          "linea": "5",
+          "matricula": "03300103129",
+          "descripcion": "Arandela MN 31",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": "6",
+          "matricula": "03303051421",
+          "descripcion": "Tilla con ojal MN 514",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": "7",
+          "matricula": "03292502027",
+          "descripcion": "Grampa de Retención p/cable 50-70mm² Autoajustable",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": "8",
+          "matricula": "03010801027",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 1050daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": "9",
+          "matricula": "03291500527",
+          "descripcion": "Conector Dentado Línea-Línea 25-95/25-95mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 5,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 5
+        },
+        {
+          "linea": "10",
+          "matricula": "03292500520",
+          "descripcion": "Pinza de Suspensión Preensamblado con Fusible Mecánico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": "11",
+          "matricula": "03102013525",
+          "descripcion": "Cable preensamblado 1x35+50 mm² Al 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 74,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 74
+        },
+        {
+          "linea": "12",
+          "matricula": "03302738024",
+          "descripcion": "Ojal MN 380",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        }
+      ]
+    }
+  ]
+}

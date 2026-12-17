@@ -477,6 +477,764 @@
         }).filter(Boolean);
     }
 
+    // =====================================================================
+    // PROYECTOS (PDF / EXCEL) — parser puro, búsqueda y control de saldos
+    // =====================================================================
+    const PROYECTO_DEFECTO = {
+        cuenta: '1555111',
+        centroCosto: '0642',
+        ubicacion: '1551'
+    };
+
+    /**
+     * Imputación visible en pantalla/comprobante. Cuando un pedido proviene de
+     * un proyecto con código en col. B y el Uso aún lo debe definir el
+     * encargado del almacén al entregar, muestra el hueco de Uso explícito.
+     */
+    function armarImputacionVisible(cuenta, centroCosto, ubicacion, uso, codigoObra, usoEnEntrega) {
+        const completa = armarImputacion(cuenta, centroCosto, ubicacion, uso, codigoObra);
+        if (completa) return completa;
+        const cta = String(cuenta || '').replace(/[^0-9]/g, '');
+        const cc = String(centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const cod = String(codigoObra || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (usoEnEntrega && cta && cc && ub && cod) {
+            return '1-E-' + cta + '-' + cc + '-' + ub + '-PENDIENTE-' + cod;
+        }
+        return '';
+    }
+
+    /** Limpia espacios y saltos de línea de una celda de PDF/Excel. */
+    function limpiarCeldaProyecto(v) {
+        if (v === undefined || v === null) return '';
+        return String(v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+
+    /** Normaliza código de proyecto (solo letras y números en mayúscula). */
+    function normalizarCodigoProyecto(v) {
+        return String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    }
+
+    /**
+     * Parsea números en formato argentino o inglés:
+     *   "2" → 2 · "2,5" → 2.5 · "2.5" → 2.5 · "1.250,50" → 1250.5
+     *   "1,250.50" → 1250.5 · "1.250" → 1250 · "0.500" → 0.5
+     */
+    function parsearNumeroLocal(valor) {
+        if (valor === undefined || valor === null) return null;
+        if (typeof valor === 'number') return Number.isFinite(valor) ? valor : null;
+        let s = String(valor).replace(/\s+/g, '');
+        if (!s || !/^-?\d[\d.,]*$/.test(s)) return null;
+        const tienePunto = s.indexOf('.') >= 0;
+        const tieneComa = s.indexOf(',') >= 0;
+        if (tienePunto && tieneComa) {
+            if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+                s = s.replace(/\./g, '').replace(',', '.');
+            } else {
+                s = s.replace(/,/g, '');
+            }
+        } else if (tieneComa) {
+            s = s.replace(',', '.');
+        } else if (/^-?[1-9]\d{0,2}(\.\d{3})+$/.test(s)) {
+            s = s.replace(/\./g, '');
+        }
+        const n = Number(s);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    function redondearCantidad(n) {
+        const r = Math.round((Number(n) || 0) * 1000) / 1000;
+        return Math.abs(r) < 1e-9 ? 0 : r;
+    }
+
+    function slugProyecto(texto, max) {
+        const s = normalizarTexto(texto).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+        return (s.slice(0, max || 40) || 'PROYECTO').toUpperCase();
+    }
+
+    function hashCortoTexto(texto) {
+        let h = 2166136261;
+        const s = String(texto || '');
+        for (let i = 0; i < s.length; i++) {
+            h ^= s.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+        }
+        return ((h >>> 0).toString(16).padStart(8, '0')).slice(0, 6).toUpperCase();
+    }
+
+    function sanitizarNombrePdf(nombre) {
+        let base = String(nombre || '').split(/[/\\]/).pop() || '';
+        base = base.replace(/[\x00-\x1f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!base) base = 'proyecto.pdf';
+        return base;
+    }
+
+    const COLS_PROYECTO = [
+        'requerimiento', 'proyecto', 'fecha', 'linea', 'matricula',
+        'descripcion', 'cantidad_total', 'cantidad_entregada',
+        'cantidad_pendiente', 'referencia'
+    ];
+
+    function esTextoEncabezadoProyecto(texto) {
+        const t = normalizarTexto(texto);
+        const pistas = ['matric', 'descrip', 'proyect', 'requerim', 'referenc', 'cantidad', 'pendien', 'entrega', 'linea', 'fecha'];
+        let hits = 0;
+        for (let i = 0; i < pistas.length; i++) {
+            if (t.indexOf(pistas[i]) >= 0) hits++;
+        }
+        return hits >= 3;
+    }
+
+    function mapearCabeceraAoa(cabecera) {
+        const mapa = {};
+        (cabecera || []).forEach(function (raw, i) {
+            const t = normalizarTexto(raw);
+            if (!t) return;
+            if (t.indexOf('requerim') >= 0 || (t.indexOf('numero') >= 0 && t.indexOf('re') >= 0 && t.indexOf('lin') < 0) || t.indexOf('nro req') === 0) {
+                if (mapa.requerimiento === undefined) mapa.requerimiento = i;
+            } else if (t.indexOf('proyect') >= 0) {
+                if (mapa.proyecto === undefined) mapa.proyecto = i;
+            } else if (t.indexOf('fecha') >= 0) {
+                if (mapa.fecha === undefined) mapa.fecha = i;
+            } else if (t.indexOf('linea') >= 0 || t === 'item' || t.indexOf('renglon') >= 0) {
+                if (mapa.linea === undefined) mapa.linea = i;
+            } else if (t.indexOf('matric') >= 0) {
+                if (mapa.matricula === undefined) mapa.matricula = i;
+            } else if (t.indexOf('descrip') >= 0 || t.indexOf('material') >= 0) {
+                if (mapa.descripcion === undefined) mapa.descripcion = i;
+            } else if (t.indexOf('pend') >= 0) {
+                if (mapa.cantidad_pendiente === undefined) mapa.cantidad_pendiente = i;
+            } else if (t.indexOf('entr') >= 0 || t.indexOf('sum') >= 0) {
+                if (mapa.cantidad_entregada === undefined) mapa.cantidad_entregada = i;
+            } else if (t.indexOf('total') >= 0 || t.indexOf('tota') >= 0 || t.indexOf('solic') >= 0 || t.indexOf('cant') >= 0) {
+                if (mapa.cantidad_total === undefined) mapa.cantidad_total = i;
+            } else if (t.indexOf('referenc') >= 0 || t.indexOf('observ') >= 0) {
+                if (mapa.referencia === undefined) mapa.referencia = i;
+            }
+        });
+        if ((cabecera || []).length >= 10) {
+            const pos = {
+                requerimiento: 0, proyecto: 1, fecha: 2, linea: 3, matricula: 4,
+                descripcion: 5, cantidad_total: 6, cantidad_entregada: 7,
+                cantidad_pendiente: 8, referencia: 9
+            };
+            if ((mapa.matricula === undefined || mapa.matricula === 4) &&
+                (mapa.descripcion === undefined || mapa.descripcion === 5)) {
+                return pos;
+            }
+            Object.keys(pos).forEach(function (k) {
+                if (mapa[k] === undefined) mapa[k] = pos[k];
+            });
+        }
+        return mapa;
+    }
+
+    function construirFilaCrudaProyecto(celdas) {
+        const rawMat = limpiarCeldaProyecto(celdas.matricula);
+        let mat = normalizarMatricula(/^\d+\.0+$/.test(rawMat) ? rawMat.split('.')[0] : rawMat);
+        if (!mat || !/\d{4,}/.test(mat)) return null;
+
+        let tot = parsearNumeroLocal(celdas.cantidad_total);
+        let ent = parsearNumeroLocal(celdas.cantidad_entregada);
+        let pend = parsearNumeroLocal(celdas.cantidad_pendiente);
+        if (tot === null && pend === null) return null;
+        if (ent === null) ent = 0;
+        if (tot === null) tot = (pend || 0) + ent;
+        if (pend === null) pend = Math.max(0, tot - ent);
+        if (tot < 0 || ent < 0 || pend < 0) return null;
+
+        const rawLinea = limpiarCeldaProyecto(celdas.linea);
+        const linea = /^\d+\.0+$/.test(rawLinea) ? rawLinea.split('.')[0] : rawLinea;
+
+        return {
+            requerimiento: limpiarCeldaProyecto(celdas.requerimiento),
+            proyecto: normalizarCodigoProyecto(celdas.proyecto),
+            fecha_requisicion: limpiarCeldaProyecto(celdas.fecha),
+            linea: linea,
+            matricula: mat,
+            descripcion: limpiarCeldaProyecto(celdas.descripcion),
+            cantidad_total: Math.max(0, redondearCantidad(tot)),
+            cantidad_entregada_pdf: Math.max(0, redondearCantidad(ent)),
+            cantidad_pendiente_pdf: Math.max(0, redondearCantidad(pend)),
+            referencia: limpiarCeldaProyecto(celdas.referencia)
+        };
+    }
+
+    /**
+     * Detecta la coordenada X inicial de cada una de las 10 columnas A..J a
+     * partir de la fila de encabezado devuelta por pdf.js (incluso cuando
+     * pdf.js fusiona dos encabezados contiguos como "Número línea Matrícula").
+     */
+    function detectarColumnasPdf(filaItems) {
+        const patrones = [
+            { clave: 'requerimiento', re: /\bnumero\s+de\s+re(?:querimiento)?\b|\bnro\.?\s*req/i },
+            { clave: 'proyecto', re: /\bproyecto\b|\bproy\.?\b/i },
+            { clave: 'fecha', re: /\bfecha\s+requisi(?:cion)?\b|\bfecha\b/i },
+            { clave: 'linea', re: /\bnumero\s+linea\b|\bnro\.?\s*linea\b|\blinea\b/i },
+            { clave: 'matricula', re: /\bmatricula\b|\bmatric\.?\b/i },
+            { clave: 'descripcion', re: /\bdescripcion\b|\bdescrip\.?\b/i },
+            { clave: 'cantidad_total', re: /\bcantidad\s+tota(?:l)?\b|\bcant\.?\s*total\b|\bsolicitada\b/i },
+            { clave: 'cantidad_entregada', re: /\bcantidad\s+entr(?:egada(?:\s+sum)?)?\b|\bentregada\b/i },
+            { clave: 'cantidad_pendiente', re: /\bcantidad\s+pen(?:diente)?\b|\bpendiente\b/i },
+            { clave: 'referencia', re: /\breferencia\b/i }
+        ];
+        const encontrados = {};
+        filaItems.forEach(function (it) {
+            const norm = normalizarTexto(it.str);
+            if (!norm) return;
+            patrones.forEach(function (p) {
+                if (encontrados[p.clave] !== undefined) return;
+                const m = p.re.exec(norm);
+                if (!m) return;
+                const ratio = norm.length > 0 ? (m.index / norm.length) : 0;
+                encontrados[p.clave] = it.x + ratio * (it.w || 0);
+            });
+        });
+        const presentes = COLS_PROYECTO.filter(function (c) { return encontrados[c] !== undefined; });
+        if (presentes.length < 4 || encontrados.matricula === undefined || encontrados.cantidad_total === undefined) {
+            return null;
+        }
+        return encontrados;
+    }
+
+    function indiceColumnaPorX(colsOrdenadas, x) {
+        let elegido = 0;
+        for (let i = 0; i < colsOrdenadas.length; i++) {
+            if (x >= colsOrdenadas[i].x - 2.5) elegido = i;
+            else break;
+        }
+        return colsOrdenadas[elegido].clave;
+    }
+
+    /**
+     * Asigna los ítems de una fila de pdf.js a las columnas A..J.
+     * Maneja tanto celdas separadas (Excel "Guardar como PDF") como celdas
+     * pegadas por pdf.js ("26P03M12_1 26P03M12", "1 03001080024 Poste...",
+     * "2 VALDEZ VALERIA - ...").
+     */
+    function extraerCeldasFilaPdf(filaItems, colsMapa) {
+        const colsOrdenadas = COLS_PROYECTO
+            .filter(function (c) { return colsMapa[c] !== undefined; })
+            .map(function (c) { return { clave: c, x: colsMapa[c] }; })
+            .sort(function (a, b) { return a.x - b.x; });
+
+        const buckets = {};
+        COLS_PROYECTO.forEach(function (c) { buckets[c] = ''; });
+        const agregar = function (clave, texto) {
+            const t = limpiarCeldaProyecto(texto);
+            if (!t) return;
+            buckets[clave] = buckets[clave] ? (buckets[clave] + ' ' + t) : t;
+        };
+
+        const xProy = colsMapa.proyecto;
+        const xFecha = colsMapa.fecha;
+        const xMat = colsMapa.matricula;
+        const xDesc = colsMapa.descripcion;
+        const xCantTot = colsMapa.cantidad_total;
+        const xRef = colsMapa.referencia;
+
+        filaItems.forEach(function (it) {
+            const str = String(it.str || '').trim();
+            if (!str) return;
+            const x = it.x;
+            const xEnd = x + (it.w || 0);
+
+            // 1) Requerimiento + Proyecto pegados (ej. "26P03M12_1 26P03M12")
+            if (xProy !== undefined && x < xProy - 2 && xEnd > xProy + 2 && str.indexOf(' ') >= 0) {
+                const partes = str.split(/\s+/);
+                if (partes.length === 2 && (xFecha === undefined || xEnd < xFecha + 2)) {
+                    agregar('requerimiento', partes[0]);
+                    agregar('proyecto', partes[1]);
+                    return;
+                }
+            }
+
+            // 2) Línea + Matrícula + Descripción pegados (ej. "1 03001080024 Poste de eucalipto CCA 8m")
+            if (xMat !== undefined && x < xMat - 1 && (xDesc === undefined || xEnd > xDesc - 2)) {
+                const m3 = str.match(/^(\d{1,5})\s+(\d{6,14})\s+(.+)$/);
+                if (m3 && (xCantTot === undefined || xEnd < xCantTot + 5)) {
+                    agregar('linea', m3[1]);
+                    agregar('matricula', m3[2]);
+                    agregar('descripcion', m3[3]);
+                    return;
+                }
+                const m2 = str.match(/^(\d{1,5})\s+(\d{6,14})$/);
+                if (m2) {
+                    agregar('linea', m2[1]);
+                    agregar('matricula', m2[2]);
+                    return;
+                }
+            }
+
+            // 3) Matrícula + Descripción pegados (ej. "03001080024 Poste...")
+            if (xMat !== undefined && xDesc !== undefined && x >= xMat - 3 && x < xDesc - 2 && xEnd > xDesc + 2) {
+                const md = str.match(/^(\d{6,14})\s+(.+)$/);
+                if (md && (xCantTot === undefined || xEnd < xCantTot + 5)) {
+                    agregar('matricula', md[1]);
+                    agregar('descripcion', md[2]);
+                    return;
+                }
+            }
+
+            // 4) Cantidad pendiente + Referencia pegados (ej. "2 VALDEZ VALERIA - ...")
+            if (xRef !== undefined && x < xRef - 1.5 && xEnd > xRef + 2) {
+                const colInicio = indiceColumnaPorX(colsOrdenadas, x);
+                if (colInicio === 'cantidad_pendiente') {
+                    const mr = str.match(/^(\d[\d.,]*)\s+(.+)$/);
+                    if (mr) {
+                        agregar('cantidad_pendiente', mr[1]);
+                        agregar('referencia', mr[2]);
+                        return;
+                    }
+                }
+            }
+
+            // 5) Si cruza algún límite de columna, dividir por tokens usando posición proporcional
+            const colIni = indiceColumnaPorX(colsOrdenadas, x);
+            const colFin = indiceColumnaPorX(colsOrdenadas, Math.max(x, xEnd - 0.5));
+            if (colIni === colFin || str.indexOf(' ') < 0) {
+                agregar(colIni, str);
+                return;
+            }
+            const len = str.length;
+            const reTok = /\S+/g;
+            let match;
+            while ((match = reTok.exec(str)) !== null) {
+                const tok = match[0];
+                const tx = x + (match.index / len) * (it.w || 0);
+                const tMid = x + ((match.index + tok.length / 2) / len) * (it.w || 0);
+                const destino = indiceColumnaPorX(colsOrdenadas, tok.length <= 3 ? tMid : tx);
+                agregar(destino, tok);
+            }
+        });
+
+        return buckets;
+    }
+
+    /**
+     * Parsea las páginas extraídas por pdf.js (`page.getTextContent().items`)
+     * y devuelve los proyectos agrupados con el mismo formato que
+     * `proyectos/indice.json`.
+     */
+    function parsearFilasPdfProyecto(paginasItems, opciones) {
+        const opts = opciones || {};
+        const filasCrud = [];
+        let colsMapa = null;
+
+        (paginasItems || []).forEach(function (itemsPagina) {
+            const lista = (Array.isArray(itemsPagina) ? itemsPagina : []).map(function (it) {
+                if (!it || typeof it.str !== 'string' || !it.str.trim()) return null;
+                const tr = it.transform || [];
+                const x = it.x !== undefined ? Number(it.x) : Number(tr[4] || 0);
+                const y = it.y !== undefined ? Number(it.y) : Number(tr[5] || 0);
+                const w = it.w !== undefined ? Number(it.w) : Number(it.width || 0);
+                return { x: x, y: y, w: w, str: it.str };
+            }).filter(Boolean);
+
+            // Agrupar por coordenada Y con tolerancia de ±2.5 pt
+            lista.sort(function (a, b) {
+                if (Math.abs(b.y - a.y) > 2.5) return b.y - a.y;
+                return a.x - b.x;
+            });
+            const filas = [];
+            lista.forEach(function (it) {
+                const ultima = filas.length ? filas[filas.length - 1] : null;
+                if (ultima && Math.abs(ultima.y - it.y) <= 2.5) {
+                    ultima.items.push(it);
+                } else {
+                    filas.push({ y: it.y, items: [it] });
+                }
+            });
+
+            filas.forEach(function (fila) {
+                fila.items.sort(function (a, b) { return a.x - b.x; });
+                const textoLinea = fila.items.map(function (i) { return i.str.trim(); }).join(' ');
+                if (esTextoEncabezadoProyecto(textoLinea)) {
+                    const detectado = detectarColumnasPdf(fila.items);
+                    if (detectado) colsMapa = detectado;
+                    return;
+                }
+                if (!colsMapa) {
+                    // Respaldo regex si el PDF no trae encabezado
+                    const mf = textoLinea.match(/^(?:(\S+)\s+)?(?:(\S+)\s+)?(?:(\d{1,2}[-/][a-zA-Z0-9]{2,3}[-/]\d{2,4})\s+)?(?:(\d{1,5})\s+)?(\d{7,14})\s+(.+?)\s+(\d[\d.,]*)\s+(\d[\d.,]*)\s+(\d[\d.,]*)(?:\s+(.*))?$/);
+                    if (mf) {
+                        const row = construirFilaCrudaProyecto({
+                            requerimiento: mf[1] || '', proyecto: mf[2] || '', fecha: mf[3] || '',
+                            linea: mf[4] || '', matricula: mf[5], descripcion: mf[6],
+                            cantidad_total: mf[7], cantidad_entregada: mf[8],
+                            cantidad_pendiente: mf[9], referencia: mf[10] || ''
+                        });
+                        if (row) filasCrud.push(row);
+                    }
+                    return;
+                }
+
+                const celdas = extraerCeldasFilaPdf(fila.items, colsMapa);
+                const parsed = construirFilaCrudaProyecto(celdas);
+                if (parsed) {
+                    filasCrud.push(parsed);
+                } else if (filasCrud.length && !celdas.matricula && !celdas.cantidad_total) {
+                    // Posible continuación de descripción o referencia en segunda línea
+                    const prev = filasCrud[filasCrud.length - 1];
+                    if (celdas.descripcion && !celdas.requerimiento && !celdas.proyecto) {
+                        prev.descripcion = limpiarCeldaProyecto(prev.descripcion + ' ' + celdas.descripcion);
+                    }
+                    if (celdas.referencia && !celdas.requerimiento && !celdas.proyecto) {
+                        prev.referencia = limpiarCeldaProyecto(prev.referencia + ' ' + celdas.referencia);
+                    }
+                }
+            });
+        });
+
+        return agruparProyectosDesdeFilas(filasCrud, opts);
+    }
+
+    /**
+     * Parsea una matriz AOA (array de filas) proveniente de SheetJS (.xls/.xlsx)
+     * en los mismos objetos de proyecto que el parser de PDF.
+     */
+    function parsearTablaProyecto(aoa, opciones) {
+        const opts = opciones || {};
+        let mapa = {
+            requerimiento: 0, proyecto: 1, fecha: 2, linea: 3, matricula: 4,
+            descripcion: 5, cantidad_total: 6, cantidad_entregada: 7,
+            cantidad_pendiente: 8, referencia: 9
+        };
+        let cabeceraVista = false;
+        const filasCrud = [];
+        (aoa || []).forEach(function (row) {
+            if (!Array.isArray(row)) return;
+            const limpias = row.map(limpiarCeldaProyecto);
+            if (!limpias.some(Boolean)) return;
+            if (esTextoEncabezadoProyecto(limpias.join(' '))) {
+                if (!cabeceraVista) {
+                    mapa = mapearCabeceraAoa(limpias);
+                    cabeceraVista = true;
+                }
+                return;
+            }
+            const get = function (k) {
+                const i = mapa[k];
+                return (i !== undefined && i >= 0 && i < limpias.length) ? limpias[i] : '';
+            };
+            const parsed = construirFilaCrudaProyecto({
+                requerimiento: get('requerimiento'), proyecto: get('proyecto'),
+                fecha: get('fecha'), linea: get('linea'), matricula: get('matricula'),
+                descripcion: get('descripcion'), cantidad_total: get('cantidad_total'),
+                cantidad_entregada: get('cantidad_entregada'),
+                cantidad_pendiente: get('cantidad_pendiente'), referencia: get('referencia')
+            });
+            if (parsed) filasCrud.push(parsed);
+        });
+        return agruparProyectosDesdeFilas(filasCrud, opts);
+    }
+
+    /**
+     * Agrupa filas parseadas por (código de proyecto, requerimiento), fusiona
+     * matrículas repetidas dentro del mismo requerimiento y completa UM/estado
+     * contra el maestro (si se provee).
+     */
+    function agruparProyectosDesdeFilas(filas, opciones) {
+        const opts = opciones || {};
+        const nombreArchivo = sanitizarNombrePdf(opts.nombreArchivo || 'proyecto.pdf');
+        const archivoPdf = opts.archivoPdf || ('proyectos/pdfs/' + nombreArchivo);
+        const maestroLista = Array.isArray(opts.maestro) ? opts.maestro : [];
+        const maestroMap = {};
+        maestroLista.forEach(function (m) {
+            if (m && m.matricula) maestroMap[normalizarMatricula(m.matricula)] = m;
+        });
+
+        const stem = nombreArchivo.replace(/\.[^.]+$/, '');
+        const grupos = {};
+        const ordenGrupos = [];
+
+        (filas || []).forEach(function (f) {
+            if (!f) return;
+            const codigo = normalizarCodigoProyecto(f.proyecto);
+            const tieneCodigo = !!codigo && codigo !== '00000000';
+            const req = limpiarCeldaProyecto(f.requerimiento).toUpperCase();
+            const reqId = req.replace(/[^0-9A-Za-z_-]+/g, '');
+            let pid;
+            if (tieneCodigo) {
+                pid = reqId ? (codigo + '__' + reqId) : codigo;
+            } else {
+                const suf = reqId || slugProyecto(f.referencia || stem);
+                pid = 'SIN-COD__' + suf + '_' + hashCortoTexto(stem + '|' + suf);
+            }
+
+            let g = grupos[pid];
+            if (!g) {
+                g = {
+                    id: pid,
+                    codigo: tieneCodigo ? codigo : '',
+                    requerimiento: req,
+                    fecha_requisicion: limpiarCeldaProyecto(f.fecha_requisicion),
+                    referencia: limpiarCeldaProyecto(f.referencia),
+                    tiene_codigo: tieneCodigo,
+                    cuenta: tieneCodigo ? PROYECTO_DEFECTO.cuenta : '',
+                    centro_costo: tieneCodigo ? PROYECTO_DEFECTO.centroCosto : '',
+                    ubicacion: tieneCodigo ? PROYECTO_DEFECTO.ubicacion : '',
+                    uso_en_entrega: tieneCodigo,
+                    archivo_pdf: archivoPdf,
+                    pdf_version: 1,
+                    corte_en: '',
+                    subido_por: opts.subidoPor || '',
+                    subido_legajo: opts.subidoLegajo || '',
+                    subido_en: opts.subidoEn || '',
+                    itemsMap: {},
+                    itemsOrden: []
+                };
+                grupos[pid] = g;
+                ordenGrupos.push(pid);
+            } else {
+                if (!g.fecha_requisicion && f.fecha_requisicion) g.fecha_requisicion = limpiarCeldaProyecto(f.fecha_requisicion);
+                if (!g.referencia && f.referencia) g.referencia = limpiarCeldaProyecto(f.referencia);
+            }
+
+            let mat = normalizarMatricula(f.matricula);
+            let infoM = maestroMap[mat] || null;
+            if (!infoM && mat.length === 10 && maestroMap['0' + mat]) {
+                mat = '0' + mat;
+                infoM = maestroMap[mat];
+            }
+            const desc = limpiarCeldaProyecto(f.descripcion) || (infoM ? infoM.descripcion : '');
+            const um = infoM ? infoM.um : (limpiarCeldaProyecto(f.um) || 'Pieza');
+            const enMaestro = maestroLista.length ? !!infoM : (f.en_maestro !== false);
+
+            const prev = g.itemsMap[mat];
+            if (!prev) {
+                g.itemsMap[mat] = {
+                    linea: limpiarCeldaProyecto(f.linea),
+                    matricula: mat,
+                    descripcion: desc,
+                    um: um,
+                    en_maestro: enMaestro,
+                    cantidad_total: Number(f.cantidad_total) || 0,
+                    cantidad_entregada_pdf: Number(f.cantidad_entregada_pdf) || 0,
+                    cantidad_pendiente_pdf: Number(f.cantidad_pendiente_pdf) || 0
+                };
+                g.itemsOrden.push(mat);
+            } else {
+                const ln = limpiarCeldaProyecto(f.linea);
+                if (ln) {
+                    const partes = prev.linea ? prev.linea.split(', ') : [];
+                    if (partes.indexOf(ln) < 0) partes.push(ln);
+                    prev.linea = partes.join(', ');
+                }
+                prev.cantidad_total = redondearCantidad(prev.cantidad_total + (Number(f.cantidad_total) || 0));
+                prev.cantidad_entregada_pdf = redondearCantidad(prev.cantidad_entregada_pdf + (Number(f.cantidad_entregada_pdf) || 0));
+                prev.cantidad_pendiente_pdf = redondearCantidad(prev.cantidad_pendiente_pdf + (Number(f.cantidad_pendiente_pdf) || 0));
+            }
+        });
+
+        return ordenGrupos.map(function (pid) {
+            const g = grupos[pid];
+            g.items = g.itemsOrden.map(function (m) {
+                const it = g.itemsMap[m];
+                it.cantidad_total = redondearCantidad(it.cantidad_total);
+                it.cantidad_entregada_pdf = redondearCantidad(it.cantidad_entregada_pdf);
+                it.cantidad_pendiente_pdf = redondearCantidad(it.cantidad_pendiente_pdf);
+                return it;
+            });
+            delete g.itemsMap;
+            delete g.itemsOrden;
+            return g;
+        }).filter(function (g) { return g.items.length > 0; });
+    }
+
+    /**
+     * Calcula los saldos reales de un proyecto combinando:
+     *   - las cantidades del PDF (`cantidad_total`, `cantidad_entregada_pdf`, `cantidad_pendiente_pdf`)
+     *   - los pedidos registrados en `Pedidos_Maria_Grande.xlsx` vinculados a `proyecto.id`
+     *   - los pedidos recién enviados en este navegador (todavía sincronizando en GitHub Actions)
+     *
+     * Los pedidos ANULADOS no descuentan saldo (el material vuelve a quedar disponible).
+     * Los pedidos PENDIENTE y PARCIAL reservan su saldo pendiente (`en_curso_app`) para
+     * impedir que se solicite dos veces el mismo material.
+     */
+    function calcularEstadoProyecto(proyecto, pedidos, recientesLocales) {
+        const pid = String((proyecto && proyecto.id) || '').trim();
+        const codigo = normalizarCodigoProyecto(proyecto && proyecto.codigo);
+        const tieneCodigo = !!(proyecto && proyecto.tiene_codigo && codigo);
+        const pdfVersion = Number((proyecto && proyecto.pdf_version) || 1);
+        const corteEn = String((proyecto && proyecto.corte_en) || '').trim();
+
+        const vinculados = [];
+        const manualesObra = [];
+        const nrosVistos = {};
+
+        (Array.isArray(pedidos) ? pedidos : []).forEach(function (p) {
+            if (!p) return;
+            const pPid = String(p.proyectoId || p.proyecto_id || '').trim();
+            const est = String(p.estado || 'PENDIENTE').toUpperCase();
+            if (pPid && pPid === pid) {
+                vinculados.push(p);
+                if (p.nro) nrosVistos[String(p.nro).toUpperCase()] = true;
+            } else if (!pPid && tieneCodigo && est !== 'ANULADO') {
+                const obraP = normalizarCodigoProyecto(p.obra);
+                if (obraP && obraP === codigo) manualesObra.push(p);
+            }
+        });
+
+        let sincronizandoCount = 0;
+        (Array.isArray(recientesLocales) ? recientesLocales : []).forEach(function (r) {
+            if (!r) return;
+            const rPid = String(r.proyectoId || r.proyecto_id || '').trim();
+            const rNro = String(r.nro || '').toUpperCase();
+            if (rPid !== pid || (rNro && nrosVistos[rNro])) return;
+            vinculados.push(Object.assign({}, r, { estado: 'PENDIENTE', sincronizando: true }));
+            sincronizandoCount++;
+        });
+
+        const entregadaApp = {};
+        const enCursoApp = {};
+        const movimientos = {};
+
+        vinculados.forEach(function (p) {
+            const est = String(p.estado || 'PENDIENTE').toUpperCase();
+            if (est === 'ANULADO') return;
+            const pVer = Number(p.pdfVersion || p.pdf_version || 1);
+            const cuentaEntrega = !corteEn || pVer >= pdfVersion;
+            const det = Array.isArray(p.detalle) ? p.detalle : (Array.isArray(p.items) ? p.items : []);
+            det.forEach(function (d) {
+                const mat = normalizarMatricula(d.matricula);
+                if (!mat) return;
+                const cant = Number(d.cantidad) || 0;
+                const ent = Number(d.cantidadEntregada !== undefined ? d.cantidadEntregada : (d.cantidad_entregada || 0)) || 0;
+                const pend = Math.max(0, redondearCantidad(cant - ent));
+                if (cuentaEntrega && ent > 0) {
+                    entregadaApp[mat] = redondearCantidad((entregadaApp[mat] || 0) + ent);
+                }
+                if ((est === 'PENDIENTE' || est === 'PARCIAL') && pend > 0) {
+                    enCursoApp[mat] = redondearCantidad((enCursoApp[mat] || 0) + pend);
+                }
+                if (!movimientos[mat]) movimientos[mat] = [];
+                movimientos[mat].push({
+                    nro: p.nro || '',
+                    fecha: p.fecha || '',
+                    empleado: p.empleado || p.usuario || '',
+                    legajo: p.legajo || '',
+                    estado: est,
+                    cantidad: cant,
+                    entregada: ent,
+                    pendiente: pend,
+                    sincronizando: !!p.sincronizando,
+                    anteriorCorte: !cuentaEntrega
+                });
+            });
+        });
+
+        let totalPdfSum = 0, entPdfSum = 0, pendPdfSum = 0, entAppSum = 0, curAppSum = 0, dispSum = 0;
+        let itemsDisp = 0, itemsComp = 0, itemsSol = 0;
+
+        const items = (Array.isArray(proyecto && proyecto.items) ? proyecto.items : []).map(function (it) {
+            const mat = normalizarMatricula(it.matricula);
+            const totalPdf = Number(it.cantidad_total) || 0;
+            const entPdf = Number(it.cantidad_entregada_pdf) || 0;
+            const pendPdf = (it.cantidad_pendiente_pdf !== undefined && it.cantidad_pendiente_pdf !== null)
+                ? Number(it.cantidad_pendiente_pdf)
+                : Math.max(0, redondearCantidad(totalPdf - entPdf));
+            const entA = entregadaApp[mat] || 0;
+            const curA = enCursoApp[mat] || 0;
+            const disp = Math.max(0, redondearCantidad(pendPdf - entA - curA));
+            const entTotal = redondearCantidad(Math.min(totalPdf, entPdf + entA));
+
+            let estadoItem = 'pendiente';
+            if (pendPdf <= 0 && curA <= 0) estadoItem = 'completo_erp';
+            else if (disp <= 0 && curA <= 0) estadoItem = 'completo';
+            else if (disp <= 0 && curA > 0) estadoItem = 'solicitado';
+            else if (entA > 0 || curA > 0 || entPdf > 0) estadoItem = 'parcial';
+
+            totalPdfSum += totalPdf;
+            entPdfSum += entPdf;
+            pendPdfSum += pendPdf;
+            entAppSum += entA;
+            curAppSum += curA;
+            dispSum += disp;
+            if (disp > 0) itemsDisp++;
+            if (estadoItem === 'completo' || estadoItem === 'completo_erp') itemsComp++;
+            if (estadoItem === 'solicitado') itemsSol++;
+
+            return Object.assign({}, it, {
+                matricula: mat,
+                cantidad_total: totalPdf,
+                cantidad_entregada_pdf: entPdf,
+                cantidad_pendiente_pdf: pendPdf,
+                entregada_app: entA,
+                en_curso_app: curA,
+                entregada_total: entTotal,
+                disponible: disp,
+                estado_item: estadoItem,
+                movimientos: movimientos[mat] || []
+            });
+        });
+
+        const entTotalSum = redondearCantidad(Math.min(totalPdfSum, entPdfSum + entAppSum));
+        const pctEnt = totalPdfSum > 0 ? Math.min(100, Math.round((entTotalSum / totalPdfSum) * 100)) : 0;
+        const pctCur = totalPdfSum > 0 ? Math.min(100 - pctEnt, Math.round((curAppSum / totalPdfSum) * 100)) : 0;
+        let estadoProyecto = 'PENDIENTE';
+        if (items.length && dispSum <= 0 && curAppSum <= 0) estadoProyecto = 'COMPLETO';
+        else if (items.length && dispSum <= 0 && curAppSum > 0) estadoProyecto = 'SOLICITADO';
+        else if (entTotalSum > 0 || curAppSum > 0) estadoProyecto = 'PARCIAL';
+
+        vinculados.sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')); });
+        manualesObra.sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')); });
+
+        return {
+            items: items,
+            pedidos_vinculados: vinculados,
+            pedidos_manuales_obra: manualesObra,
+            resumen: {
+                total_items: items.length,
+                items_disponibles: itemsDisp,
+                items_completos: itemsComp,
+                items_solicitados: itemsSol,
+                total_pdf: redondearCantidad(totalPdfSum),
+                entregada_pdf: redondearCantidad(entPdfSum),
+                pendiente_pdf: redondearCantidad(pendPdfSum),
+                entregada_app: redondearCantidad(entAppSum),
+                entregada_total: entTotalSum,
+                en_curso_app: redondearCantidad(curAppSum),
+                disponible: redondearCantidad(dispSum),
+                pct_entregado: pctEnt,
+                pct_en_curso: pctCur,
+                estado_proyecto: estadoProyecto,
+                sincronizando_count: sincronizandoCount
+            }
+        };
+    }
+
+    /**
+     * Filtra proyectos por búsqueda libre (código col. B, requerimiento col. A,
+     * referencia col. J, nombre de archivo, matrícula o descripción de ítem) y
+     * por estado opcional.
+     */
+    function buscarProyectos(proyectosConEstado, consulta, filtro) {
+        const palabras = palabrasClave(consulta || '').split(' ').filter(Boolean);
+        const f = String(filtro || 'TODOS').toUpperCase();
+        return (Array.isArray(proyectosConEstado) ? proyectosConEstado : []).filter(function (entry) {
+            const p = entry.proyecto || entry;
+            const res = entry.estado && entry.estado.resumen ? entry.estado.resumen : null;
+            if (f === 'PENDIENTES' && res && res.disponible <= 0) return false;
+            if (f === 'EN_CURSO' && res && res.en_curso_app <= 0) return false;
+            if (f === 'COMPLETOS' && res && res.estado_proyecto !== 'COMPLETO') return false;
+            if (f === 'SIN_CODIGO' && p.tiene_codigo) return false;
+            if (!palabras.length) return true;
+            const partes = [
+                p.codigo, p.requerimiento, p.referencia, p.archivo_pdf,
+                p.fecha_requisicion, p.subido_por, p.id
+            ];
+            (p.items || []).forEach(function (it) {
+                partes.push(it.matricula, it.descripcion);
+            });
+            const bolsa = palabrasClave(partes.join(' '));
+            for (let i = 0; i < palabras.length; i++) {
+                if (bolsa.indexOf(palabras[i]) < 0) return false;
+            }
+            return true;
+        });
+    }
+
     const Nucleo = {
         normalizarTexto: normalizarTexto,
         palabrasClave: palabrasClave,
@@ -494,6 +1252,7 @@
         catalogoUsos: catalogoUsos,
         catalogoUbicaciones: catalogoUbicaciones,
         armarImputacion: armarImputacion,
+        armarImputacionVisible: armarImputacionVisible,
         partesImputacion: partesImputacion,
         validarUbicacion: validarUbicacion,
         normalizarCuentas: normalizarCuentas,
@@ -502,6 +1261,7 @@
         CENTROS_DEFECTO: CENTROS_DEFECTO,
         USOS_DEFECTO: USOS_DEFECTO,
         UBICACIONES_DEFECTO: UBICACIONES_DEFECTO,
+        PROYECTO_DEFECTO: PROYECTO_DEFECTO,
         construirIndice: construirIndice,
         buscarEnIndice: buscarEnIndice,
         buscarExacto: buscarExacto,
@@ -510,7 +1270,17 @@
         toleranciaPalabra: toleranciaPalabra,
         validarCantidad: validarCantidad,
         formatearCantidad: formatearCantidad,
-        parsearMaestroEmbebido: parsearMaestroEmbebido
+        parsearMaestroEmbebido: parsearMaestroEmbebido,
+        limpiarCeldaProyecto: limpiarCeldaProyecto,
+        normalizarCodigoProyecto: normalizarCodigoProyecto,
+        parsearNumeroLocal: parsearNumeroLocal,
+        redondearCantidad: redondearCantidad,
+        sanitizarNombrePdf: sanitizarNombrePdf,
+        parsearFilasPdfProyecto: parsearFilasPdfProyecto,
+        parsearTablaProyecto: parsearTablaProyecto,
+        agruparProyectosDesdeFilas: agruparProyectosDesdeFilas,
+        calcularEstadoProyecto: calcularEstadoProyecto,
+        buscarProyectos: buscarProyectos
     };
 
     if (typeof module !== 'undefined' && module.exports) module.exports = Nucleo;

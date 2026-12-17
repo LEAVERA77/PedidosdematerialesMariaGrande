@@ -1,0 +1,474 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const RAIZ = path.resolve(__dirname, '..');
+const Nucleo = require(path.join(RAIZ, 'src', 'nucleo.js'));
+const CODE_GS = fs.readFileSync(path.join(RAIZ, 'apps-script', 'Code.gs'), 'utf8');
+const CODE_TXT = fs.readFileSync(path.join(RAIZ, 'Code.gs.txt'), 'utf8');
+const APP_JS = fs.readFileSync(path.join(RAIZ, 'src', 'app.js'), 'utf8');
+const INDEX_HTML = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
+const INDICE_REAL = JSON.parse(fs.readFileSync(path.join(RAIZ, 'proyectos', 'indice.json'), 'utf8'));
+
+let pasan = 0;
+let fallan = 0;
+function ok(cond, msg) {
+  if (cond) {
+    pasan++;
+    console.log('  ✓ ' + msg);
+  } else {
+    fallan++;
+    console.error('  ✗ ' + msg);
+  }
+}
+
+console.log('\n• Índice generado desde el PDF de muestra (26P03M12)');
+{
+  ok(INDICE_REAL.version === 1, 'versión 1 del índice');
+  ok(Array.isArray(INDICE_REAL.proyectos) && INDICE_REAL.proyectos.length === 1, '1 proyecto cargado');
+  const p = INDICE_REAL.proyectos[0];
+  ok(p.id === '26P03M12__26P03M12_1', 'id = 26P03M12__26P03M12_1');
+  ok(p.codigo === '26P03M12' && p.tiene_codigo === true, 'código 26P03M12 con tiene_codigo=true');
+  ok(/VALDEZ VALERIA/i.test(p.referencia), 'referencia contiene VALDEZ VALERIA');
+  ok(p.cuenta === '1555111' && p.centro_costo === '0642' && p.ubicacion === '1551', 'imputación fija 1555111/0642/1551');
+  ok(p.uso_en_entrega === true, 'uso diferido a la entrega');
+  ok(p.items.length === 12, '12 materiales extraídos');
+  ok(p.items.every(i => i.en_maestro === true), 'los 12 materiales existen en el Maestro');
+  const cable = p.items.find(i => i.matricula === '03102013525');
+  ok(cable && cable.cantidad_total === 74 && cable.cantidad_pendiente_pdf === 74 && /metro/i.test(cable.um),
+     'matrícula 03102013525 = 74 Metro');
+  ok(fs.existsSync(path.join(RAIZ, p.archivo_pdf)), 'PDF original almacenado en el repositorio');
+}
+
+console.log('\n• Núcleo: parseo tabular, duplicados, sin código e imputación');
+{
+  ok(Nucleo.armarImputacionVisible('1555111', '0642', '1551', '', '26P03M12', true) === '1-E-1555111-0642-1551-PENDIENTE-26P03M12',
+     'imputación preliminar muestra PENDIENTE en el Uso');
+  ok(Nucleo.armarImputacionVisible('1555111', '0642', '1551', '3401', '26P03M12', false) === '1-E-1555111-0642-1551-3401-26P03M12',
+     'imputación completa con Uso 3401');
+  ok(Nucleo.parsearNumeroLocal('1.250,5') === 1250.5, 'parsea 1.250,5');
+  ok(Nucleo.parsearNumeroLocal('74') === 74, 'parsea entero 74');
+  ok(Nucleo.sanitizarNombrePdf('../raro:a*b.pdf') === 'raro a b.pdf', 'sanitiza nombre de archivo');
+
+  const aoa = [
+    ['Requerimiento', 'Proyecto', 'Fecha', 'Línea', 'Matrícula', 'Descripción', 'Cantidad Total', 'Cantidad entregada', 'Cantidad pendiente', 'Referencia'],
+    ['26P99M01_1', '26P99M01', '01-nov-26', '1', '03102013525', 'Cable preensamblado', '50', '10', '40', 'OBRA PRUEBA'],
+    ['26P99M01_1', '26P99M01', '01-nov-26', '2', '03102013525', 'Cable preensamblado', '20', '0', '20', 'OBRA PRUEBA'],
+    ['REQ_SIN_1', '', '01-nov-26', '1', '99999999999', 'Material fuera de maestro', '5', '0', '5', 'SIN CODIGO REF']
+  ];
+  const maestro = [{ matricula: '03102013525', descripcion: 'Cable preensamblado', um: 'Metro' }];
+  const res = Nucleo.parsearTablaProyecto(aoa, { nombreArchivo: 'lote.xlsx', maestro });
+  ok(res.length === 2, 'agrupa en 2 proyectos');
+  const conCod = res.find(p => p.tiene_codigo);
+  const sinCod = res.find(p => !p.tiene_codigo);
+  ok(conCod && conCod.items.length === 1 && conCod.items[0].cantidad_pendiente_pdf === 60 && conCod.items[0].cantidad_total === 70,
+     'fusiona matrículas repetidas dentro del mismo requerimiento');
+  ok(sinCod && sinCod.id.startsWith('SIN-COD__') && sinCod.cuenta === '' && sinCod.uso_en_entrega === false,
+     'proyecto sin col. B queda SIN-COD y sin imputación fija');
+  ok(sinCod.items[0].en_maestro === false, 'marca en_maestro=false cuando no existe en el Maestro');
+}
+
+console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
+{
+  const proy = {
+    id: '26P03M12__26P03M12_1',
+    codigo: '26P03M12',
+    tiene_codigo: true,
+    pdf_version: 1,
+    corte_en: '',
+    items: [
+      { linea: '1', matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 74, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 74 },
+      { linea: '2', matricula: '03001080024', descripcion: 'Poste', um: 'Pieza', cantidad_total: 2, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 2 }
+    ]
+  };
+  const pedidos = [
+    { nro: 'P-1', proyectoId: proy.id, estado: 'PENDIENTE', fecha: '2026-12-15', empleado: 'VERA', legajo: '10246', pdfVersion: 1,
+      detalle: [{ matricula: '03102013525', cantidad: 20, cantidadEntregada: 0 }] },
+    { nro: 'P-2', proyectoId: proy.id, estado: 'PARCIAL', fecha: '2026-12-16', empleado: 'MAIER', legajo: '12684', pdfVersion: 1,
+      detalle: [{ matricula: '03102013525', cantidad: 30, cantidadEntregada: 10 }] },
+    { nro: 'P-3', proyectoId: proy.id, estado: 'ANULADO', fecha: '2026-12-16', empleado: 'MATEO', legajo: '16088', pdfVersion: 1,
+      detalle: [{ matricula: '03001080024', cantidad: 2, cantidadEntregada: 0 }] },
+    { nro: 'P-MAN', proyectoId: '', obra: '26P03M12', estado: 'ENTREGADO', fecha: '2026-12-10', empleado: 'OTRO', legajo: '11188',
+      detalle: [{ matricula: '03001080024', cantidad: 1, cantidadEntregada: 1 }] }
+  ];
+  const recientes = [
+    { nro: 'P-1', proyectoId: proy.id, detalle: [{ matricula: '03102013525', cantidad: 20 }] }, // ya en Excel: deduplica
+    { nro: 'P-4', proyectoId: proy.id, empleado: 'VERA', detalle: [{ matricula: '03102013525', cantidad: 14 }] } // local nuevo
+  ];
+  const est = Nucleo.calcularEstadoProyecto(proy, pedidos, recientes);
+  const cable = est.items[0];
+  const poste = est.items[1];
+  ok(cable.entregada_app === 10, 'cable entregada_app = 10');
+  ok(cable.en_curso_app === 54, 'cable en_curso_app = 20 (P-1) + 20 (P-2 pend) + 14 (P-4 local) = 54');
+  ok(cable.disponible === 10, 'cable disponible = 74 - 10 - 54 = 10');
+  ok(poste.disponible === 2, 'pedido ANULADO no descuenta saldo del poste');
+  ok(est.pedidos_manuales_obra.length === 1 && est.pedidos_manuales_obra[0].nro === 'P-MAN',
+     'detecta pedido manual previo con mismo código de obra como aviso');
+  ok(est.resumen.sincronizando_count === 1, 'cuenta 1 pedido sincronizando (deduplicado P-1)');
+
+  // Nuevo corte ERP (pdf_version = 2)
+  const proyV2 = Object.assign({}, proy, {
+    pdf_version: 2,
+    corte_en: '2026-12-17 09:00:00',
+    items: [{ linea: '1', matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 74, cantidad_entregada_pdf: 10, cantidad_pendiente_pdf: 64 }]
+  });
+  const pedidosV2 = [
+    { nro: 'P-OLD', proyectoId: proy.id, estado: 'ENTREGADO', pdfVersion: 1, detalle: [{ matricula: '03102013525', cantidad: 10, cantidadEntregada: 10 }] },
+    { nro: 'P-NEW', proyectoId: proy.id, estado: 'PENDIENTE', pdfVersion: 2, detalle: [{ matricula: '03102013525', cantidad: 5, cantidadEntregada: 0 }] }
+  ];
+  const estV2 = Nucleo.calcularEstadoProyecto(proyV2, pedidosV2, []);
+  ok(estV2.items[0].disponible === 59 && estV2.items[0].entregada_app === 0,
+     'corte ERP (v2) no resta dos veces las entregas de v1');
+
+  // Búsqueda
+  const lista = [{ proyecto: INDICE_REAL.proyectos[0], estado: Nucleo.calcularEstadoProyecto(INDICE_REAL.proyectos[0], [], []) }];
+  ok(Nucleo.buscarProyectos(lista, '26p03m12', 'TODOS').length === 1, 'busca por código sin distinguir mayúsculas');
+  ok(Nucleo.buscarProyectos(lista, 'valdez uspallata', 'PENDIENTES').length === 1, 'busca por referencia multipalabra');
+  ok(Nucleo.buscarProyectos(lista, 'valdez', 'COMPLETOS').length === 0, 'filtro COMPLETOS excluye pendiente');
+  ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
+}
+
+console.log('\n• Apps Script (Code.gs v2.1) en sandbox VM');
+function crearSandboxGas(ghHandler) {
+  const props = {};
+  const mails = [];
+  const fetches = [];
+  const sandbox = {
+    Logger: { log() {} },
+    PropertiesService: {
+      getScriptProperties() {
+        return {
+          getProperty: k => (k in props ? props[k] : null),
+          setProperty: (k, v) => { props[k] = String(v); },
+          deleteProperty: k => { delete props[k]; }
+        };
+      }
+    },
+    LockService: {
+      getScriptLock: () => ({ waitLock() {}, releaseLock() {} })
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput: s => ({ _s: s, setMimeType() { return { getContent: () => s }; } })
+    },
+    Utilities: {
+      base64Decode: b => Buffer.from(String(b), 'base64'),
+      base64Encode: bytes => Buffer.from(bytes).toString('base64'),
+      newBlob: (data) => ({
+        getDataAsString: () => Buffer.isBuffer(data) ? data.toString('utf8') : String(data),
+        getBytes: () => Buffer.from(String(data), 'utf8')
+      }),
+      formatDate: () => '2026-12-17 10:00:00'
+    },
+    MailApp: {
+      sendEmail: (to, subject, body, opts) => {
+        if (typeof to === 'object') mails.push(to);
+        else mails.push({ to, subject, body, htmlBody: opts && opts.htmlBody });
+      }
+    },
+    UrlFetchApp: {
+      fetch: (url, opts) => {
+        fetches.push({ url, opts });
+        if (ghHandler) return ghHandler(url, opts, fetches.length);
+        return { getResponseCode: () => 204, getContentText: () => '' };
+      }
+    },
+    console
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(CODE_GS, sandbox);
+  return { sandbox, props, mails, fetches };
+}
+
+{
+  // Code.gs.txt sincronizado salvo GH_TOKEN
+  const limpio = CODE_GS.replace(/const GH_TOKEN = '[^']*';/, "const GH_TOKEN = '';");
+  ok(limpio === CODE_TXT, 'Code.gs.txt coincide exactamente con Code.gs (salvo GH_TOKEN vacío)');
+
+  // doGet version 2.1
+  const { sandbox } = crearSandboxGas();
+  const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
+  ok(ping.version === '2.1', 'doGet reporta versión 2.1');
+
+  // Validar pedido diferido
+  const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
+  ok(sandbox.validarPedido_(basePedido).ok === false, 'rechaza pedido normal sin Uso');
+  ok(sandbox.validarPedido_(Object.assign({}, basePedido, { uso_en_entrega: true })).ok === false,
+     'rechaza uso_en_entrega sin proyecto_id');
+  ok(sandbox.validarPedido_(Object.assign({}, basePedido, { uso_en_entrega: true, proyecto_id: '26P03M12__26P03M12_1' })).ok === true,
+     'acepta pedido de proyecto sin Uso cuando uso_en_entrega=true');
+
+  // Alta y entrega diferida con meta y mail
+  const { sandbox: s2, props, mails, fetches } = crearSandboxGas();
+  const rPed = JSON.parse(s2.doPost({
+    postData: {
+      contents: JSON.stringify({
+        accion: 'pedido', nro_pedido: 'P-20261217-100000-1111', fecha: '2026-12-17 10:00',
+        legajo: '10246', usuario: 'VERA, LEANDRO FEDERICO',
+        obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '',
+        uso_en_entrega: true, proyecto_id: '26P03M12__26P03M12_1', proyecto_codigo: '26P03M12',
+        proyecto_requerimiento: '26P03M12_1', proyecto_referencia: 'VALDEZ VALERIA',
+        observaciones: 'Proyecto 26P03M12 — VALDEZ VALERIA',
+        items: [{ matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad: 10 }]
+      })
+    }
+  }).getContent());
+  ok(rPed.ok === true, 'doPost registra pedido de proyecto sin Uso');
+  ok(props['pedido_P-20261217-100000-1111'] === '10246|VERA, LEANDRO FEDERICO',
+     'clave pedido_<nro> mantiene formato original');
+  ok(!!props['pedido_meta_P-20261217-100000-1111'], 'guarda metadata en pedido_meta_<nro> aparte');
+  const cpPed = JSON.parse(fetches[0].opts.payload).client_payload;
+  ok(Object.keys(cpPed).length <= 10 && cpPed.pedido.proyecto_id === '26P03M12__26P03M12_1' && cpPed.pedido.uso_en_entrega === true,
+     'client_payload de pedido proyecto <= 10 claves con campos anidados');
+  ok(mails.length === 1 && mails[0].to === 'EECKERT@ENERSA.COM.AR' && /VALDEZ VALERIA/.test(mails[0].body) && /A DEFINIR/i.test(mails[0].body),
+     'mail de pedido proyecto va solo al almacenista e incluye Referencia y aviso de Uso');
+
+  // Entrega sin Uso -> rechazada
+  const rEntFail = JSON.parse(s2.doPost({
+    postData: {
+      contents: JSON.stringify({
+        accion: 'pedido_entregar', nro_pedido: 'P-20261217-100000-1111',
+        legajo: '11123', legajo_pedido: '10246', observaciones: 'Entrega sin uso',
+        items: [{ matricula: '03102013525', cantidad: 5, causa: 'Parcial' }]
+      })
+    }
+  }).getContent());
+  ok(rEntFail.ok === false && rEntFail.motivo === 'uso_obligatorio',
+     'entrega sin Uso se rechaza incluso si el cliente omitió uso_en_entrega (vía pedido_meta_)');
+
+  // Entrega CON Uso 3401 -> OK
+  const rEntOk = JSON.parse(s2.doPost({
+    postData: {
+      contents: JSON.stringify({
+        accion: 'pedido_entregar', nro_pedido: 'P-20261217-100000-1111',
+        legajo: '11123', legajo_pedido: '10246', uso: '3401', uso_en_entrega: true,
+        proyecto_id: '26P03M12__26P03M12_1', observaciones: 'Entrega parcial',
+        items: [{ matricula: '03102013525', cantidad: 5, causa: 'Falta stock' }]
+      })
+    }
+  }).getContent());
+  ok(rEntOk.ok === true, 'entrega con Uso 3401 aceptada');
+  const cpEnt = JSON.parse(fetches[1].opts.payload).client_payload;
+  ok(Object.keys(cpEnt).length <= 10 && cpEnt.legajo_pedido === '10246' && cpEnt.entrega.uso === '3401',
+     'client_payload de entrega <= 10 claves con entrega.uso=3401 y legajo_pedido en raíz');
+  ok(mails.length === 2 && /1-E-1555111-0642-1551-3401-26P03M12/.test(mails[1].body) && /VALDEZ VALERIA/.test(mails[1].body),
+     'mail de entrega recalcula imputación final e incluye Referencia');
+
+  // proyecto_cargar + reintento 409 + proyecto_eliminar + UTF-8
+  const repoFiles = {};
+  let putIdxCount = 0;
+  const { sandbox: s3 } = crearSandboxGas((url, opts) => {
+    const m = url.match(/\/contents\/(.+)$/);
+    const ruta = decodeURIComponent(m[1]);
+    const method = (opts.method || 'get').toLowerCase();
+    if (method === 'get') {
+      if (!repoFiles[ruta]) return { getResponseCode: () => 404, getContentText: () => '' };
+      return { getResponseCode: () => 200, getContentText: () => JSON.stringify(repoFiles[ruta]) };
+    }
+    if (method === 'put') {
+      const body = JSON.parse(opts.payload);
+      if (ruta === 'proyectos/indice.json') {
+        putIdxCount++;
+        if (putIdxCount === 2) return { getResponseCode: () => 409, getContentText: () => '{"message":"conflict"}' };
+      }
+      repoFiles[ruta] = { sha: 'sha-' + putIdxCount + '-' + Math.random().toString(16).slice(2), content: body.content };
+      return { getResponseCode: () => 201, getContentText: () => JSON.stringify({ content: { sha: repoFiles[ruta].sha } }) };
+    }
+    if (method === 'delete') {
+      delete repoFiles[ruta];
+      return { getResponseCode: () => 200, getContentText: () => '{}' };
+    }
+    return { getResponseCode: () => 204, getContentText: () => '' };
+  });
+
+  const payloadCarga = {
+    accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
+    nombre_archivo: '26P50M01-ÑANDÚ.pdf',
+    archivo_base64: Buffer.from('%PDF-1.4').toString('base64'),
+    proyectos: [{
+      id: '26P50M01__26P50M01_1', codigo: '26P50M01', requerimiento: '26P50M01_1',
+      referencia: 'ESTACIÓN MARÍA GRANDE — ÑANDÚ',
+      items: [{ linea: '1', matricula: '03102013525', descripcion: 'Cable', um: 'Metro', cantidad_total: 10, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 10 }]
+    }]
+  };
+  const rC1 = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadCarga) } }).getContent());
+  ok(rC1.ok === true && !!repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'], 'proyecto_cargar guarda PDF e índice');
+  const rGet = JSON.parse(s3.doGet({ parameter: { proyectos: '1' } }).getContent());
+  ok(rGet.ok === true && rGet.proyectos[0].referencia === 'ESTACIÓN MARÍA GRANDE — ÑANDÚ',
+     'doGet?proyectos=1 preserva UTF-8 (acentos y ñ)');
+
+  const rDup = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadCarga) } }).getContent());
+  ok(rDup.ok === false && rDup.motivo === 'proyecto_existente', 'rechaza resubida sin sobrescribir=true');
+
+  const rUpd = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(Object.assign({}, payloadCarga, { sobrescribir: true, reiniciar_corte: true })) } }).getContent());
+  ok(rUpd.ok === true && rUpd.guardados[0].pdf_version === 2 && putIdxCount === 3,
+     'sobrescribir con reiniciar_corte=true sube pdf_version a 2 y reintenta ante HTTP 409');
+
+  const rDelDeny = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '11188', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
+  ok(rDelDeny.ok === false && rDelDeny.motivo === 'no_autorizado', 'proyecto_eliminar bloquea legajo no autorizado');
+
+  const rDelOk = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
+  ok(rDelOk.ok === true && !repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'] && rDelOk.indice.proyectos.length === 0,
+     'proyecto_eliminar borra proyecto y PDF huérfano');
+}
+
+console.log('\n• Invariantes del build (index.html y src/app.js)');
+{
+  const radios = (INDEX_HTML.match(/<input type="radio" name="tipoPedido"/g) || []).length;
+  ok(radios === 4, 'TIPOS_PEDIDO conserva exactamente 4 radios en index.html');
+  ok(/pdf\.js\/3\.11\.174\/pdf\.min\.js/.test(INDEX_HTML), 'index.html incluye pdf.js 3.11.174');
+  ok(/id="proyectosModal"/.test(INDEX_HTML), 'index.html incluye proyectosModal');
+  ok(/raw\.githubusercontent\.com\/'\s*\+\s*CONFIG\.GH_USUARIO\s*\+\s*'\/'\s*\+\s*CONFIG\.GH_REPO\s*\+\s*'\/'\s*\+\s*CONFIG\.GH_RAMA\s*\+\s*'\/'\s*\+\s*relativa/.test(APP_JS),
+     'armarFuentes usa relativa (no codifica / como %2F)');
+  ok(/json\.encoding === 'base64'/.test(APP_JS), 'descargarArchivoRepo no decodifica JSON reales con atob');
+  ok(/p\.estado === 'PARCIAL'/.test(APP_JS) && /e === 'PARCIAL' \? 'parcial'/.test(APP_JS),
+     'PARCIAL soportado en despacho y chipEstado');
+}
+
+console.log('\n• Smoke test DOM (jsdom) del flujo de Proyectos y Despacho');
+async function correrDom() {
+  const { JSDOM } = require('jsdom');
+  const html = fs.readFileSync(path.join(RAIZ, 'index.html'), 'utf8');
+  // Quitar scripts CDN externos y setInterval para ejecución determinística
+  const htmlLocal = html.replace(/<script[^>]+src="https?:\/\/[^"]+"[^>]*><\/script>/g, '');
+  const posts = [];
+  const XLSX = {
+    read: () => ({ SheetNames: ['Pedidos', 'Detalle', 'Empleados'], Sheets: { Pedidos: {}, Detalle: {}, Empleados: {} } }),
+    utils: {
+      sheet_to_json: () => [['N° PEDIDO']]
+    }
+  };
+  const dom = new JSDOM(htmlLocal, {
+    url: 'https://leavera77.github.io/PedidosdematerialesMariaGrande/',
+    runScripts: 'dangerously',
+    beforeParse(win) {
+      win.setInterval = () => 0;
+      win.XLSX = XLSX;
+      win.confirm = () => true;
+      win.alert = () => {};
+      win.prompt = () => '';
+      win.scrollTo = () => {};
+      win.HTMLElement.prototype.scrollIntoView = () => {};
+      // Sesión activa como 10246 (VERA)
+      win.sessionStorage.setItem('pedidos_mg_sesion_v1', JSON.stringify({
+        legajo: '10246', nombre: 'VERA, LEANDRO FEDERICO', vence: Date.now() + 3600000 * 10
+      }));
+      win.fetch = async (url, opts) => {
+        const u = String(url);
+        if (opts && opts.method === 'POST') {
+          const body = JSON.parse(opts.body);
+          posts.push(body);
+          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, nro_pedido: body.nro_pedido, remito: 'R-TEST', mail: { enviado: true, para: ['EECKERT@ENERSA.COM.AR'] } }) };
+        }
+        if (u.indexOf('proyectos=1') >= 0) {
+          return { ok: true, status: 200, json: async () => Object.assign({ ok: true }, INDICE_REAL) };
+        }
+        if (u.indexOf('Pedidos_Maria_Grande.xlsx') >= 0) {
+          const buf = new ArrayBuffer(8);
+          return { ok: true, status: 200, arrayBuffer: async () => buf };
+        }
+        return { ok: false, status: 404, text: async () => '' };
+      };
+    }
+  });
+  const doc = dom.window.document;
+  await new Promise(r => setTimeout(r, 150));
+
+  ok(doc.getElementById('verProyectosBtn').style.display === 'inline-flex', 'botón Proyectos (PDF) visible con sesión');
+  ok(doc.getElementById('proyectosBanner').style.display === 'flex', 'banner rápido visible con sesión');
+
+  // Abrir modal de proyectos
+  doc.getElementById('abrirProyectosBannerBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(doc.getElementById('proyectosModal').style.display === 'flex', 'proyectosModal se abre');
+  ok(/VALDEZ VALERIA/.test(doc.getElementById('proyectosBody').textContent), 'muestra proyecto 26P03M12');
+
+  // Filtrar por referencia
+  const inpBusq = doc.getElementById('proyBuscarInput');
+  inpBusq.value = 'valdez';
+  inpBusq.dispatchEvent(new dom.window.Event('input'));
+  ok(doc.querySelectorAll('.proy-card').length === 1, 'búsqueda por "valdez" mantiene 1 tarjeta');
+
+  // Abrir detalle
+  doc.querySelector('.proy-card').click();
+  ok(!!doc.getElementById('proyImpPreview'), 'abre vista de detalle del proyecto');
+  ok(doc.getElementById('proyImpPreview').textContent.includes('1-E-1555111-0642-1551-PENDIENTE-26P03M12'),
+     'muestra imputación preliminar 1-E-1555111-0642-1551-PENDIENTE-26P03M12');
+
+  // Tildar cable 03102013525 (74 disponibles)
+  const chk = doc.querySelector('[data-proy-chk="03102013525"]');
+  chk.checked = true;
+  chk.dispatchEvent(new dom.window.Event('change'));
+  const inpCant = doc.querySelector('[data-proy-cant="03102013525"]');
+  ok(inpCant.value === '74', 'al tildar completa automáticamente el disponible (74)');
+
+  // Probar exceso
+  inpCant.value = '99';
+  inpCant.dispatchEvent(new dom.window.Event('input'));
+  ok(doc.getElementById('proyEnviarPedidoBtn').disabled === true, 'deshabilita envío si supera disponible');
+
+  // Pedir 10
+  inpCant.value = '10';
+  inpCant.dispatchEvent(new dom.window.Event('input'));
+  ok(doc.getElementById('proyEnviarPedidoBtn').disabled === false, 'habilita envío con cantidad válida (10)');
+  doc.getElementById('proyEnviarPedidoBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+
+  ok(posts.length === 1 && posts[0].uso === '' && posts[0].uso_en_entrega === true && posts[0].proyecto_id === '26P03M12__26P03M12_1' && posts[0].items[0].cantidad === 10,
+     'envía pedido de proyecto con uso vacío, uso_en_entrega=true y 10 unidades');
+  ok(doc.querySelector('[data-proy-cant="03102013525"]').dataset.max === '64',
+     'bloqueo optimista local baja disponible de 74 a 64 al instante');
+
+  // Cerrar comprobante y abrir Despacho con un pedido sin Uso simulado
+  doc.getElementById('receiptModal').style.display = 'none';
+  doc.getElementById('proyectosModal').style.display = 'none';
+  XLSX.utils.sheet_to_json = (sh) => {
+    if (sh === 'P') {
+      return [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'EMPLEADO', 'CÓDIGO DE OBRA', 'CUENTA', 'CENTRO DE COSTO', 'LOCALIZACIÓN', 'USO', 'IMPUTACIÓN', 'OBSERVACIONES', 'ESTADO', 'ÍTEMS', 'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FECHA ENTREGA', 'ENTREGADO POR', 'DISPOSITIVO', 'PROYECTO_ID', 'REFERENCIA_PROYECTO', 'PDF_VERSION'],
+        ['P-20261217-101010-2222', '2026-12-17 10:10', '10486', 'GRIMALDI, GABRIEL', '26P03M12', '1555111', '0642', '1551', '', '1-E-1555111-0642-1551-PENDIENTE-26P03M12', 'Proyecto 26P03M12', 'PENDIENTE', 1, 10, 0, '', '', '', '26P03M12__26P03M12_1', 'VALDEZ VALERIA', 1]
+      ];
+    }
+    if (sh === 'D') {
+      return [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'CÓDIGO DE OBRA', 'MATRÍCULA', 'DESCRIPCIÓN', 'UM', 'CANTIDAD', 'CANTIDAD ENTREGADA', 'PENDIENTE', 'CAUSA', 'ESTADO'],
+        ['P-20261217-101010-2222', '2026-12-17 10:10', '10486', '26P03M12', '03102013525', 'Cable', 'Metro', 10, 0, 10, '', 'PENDIENTE']
+      ];
+    }
+    return [['LEGAJO']];
+  };
+  XLSX.read = () => ({ SheetNames: ['Pedidos', 'Detalle', 'Empleados'], Sheets: { Pedidos: 'P', Detalle: 'D', Empleados: 'E' } });
+
+  doc.getElementById('verDespachoBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(/USO PENDIENTE/.test(doc.getElementById('despachoBody').textContent), 'Despacho muestra chip USO PENDIENTE');
+  doc.querySelector('[data-despachar="P-20261217-101010-2222"]').click();
+  ok(!!doc.getElementById('despachoUso'), 'formulario de despacho muestra combo de Uso obligatorio');
+  doc.getElementById('despachoCompletarTodoBtn').click();
+  ok(doc.getElementById('despachoGuardarBtn').disabled === true, 'sigue deshabilitado hasta elegir el Uso');
+
+  const inpUso = doc.getElementById('despachoUso');
+  inpUso.value = '3401';
+  inpUso.dispatchEvent(new dom.window.Event('input'));
+  ok(doc.getElementById('despachoImpPreview').textContent === '1-E-1555111-0642-1551-3401-26P03M12',
+     'vista previa de imputación en despacho se actualiza a 3401');
+  ok(doc.getElementById('despachoGuardarBtn').disabled === false, 'habilita Registrar entrega al cargar el Uso');
+  doc.getElementById('despachoGuardarBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(posts.length === 2 && posts[1].accion === 'pedido_entregar' && posts[1].uso === '3401' && posts[1].uso_en_entrega === true,
+     'Despacho envía uso=3401 y uso_en_entrega=true');
+
+  dom.window.close();
+}
+
+correrDom().then(() => {
+  console.log('\n──────────────────────────────────────────');
+  console.log('Pruebas de proyectos: ' + pasan + ' correctas, ' + fallan + ' fallidas');
+  process.exit(fallan ? 1 : 0);
+}).catch(err => {
+  console.error('ERROR DOM:', err);
+  process.exit(1);
+});

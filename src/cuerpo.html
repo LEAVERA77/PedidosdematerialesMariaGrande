@@ -173,6 +173,27 @@
         </div>
     </div>
 
+    <!-- Acceso rápido: pedidos desde PDF / Excel de proyecto -->
+    <div class="proyectos-banner" id="proyectosBanner" style="display:none;">
+        <div class="proyectos-banner-info">
+            <div class="proyectos-banner-icono" aria-hidden="true"><i class="fas fa-folder-open"></i></div>
+            <div>
+                <div class="proyectos-banner-titulo">
+                    ¿Pedís materiales de un proyecto?
+                    <span class="proyectos-badge-count" id="proyectosBannerCount" hidden></span>
+                </div>
+                <div class="proyectos-banner-desc">
+                    Buscá un PDF por <strong>código</strong> o <strong>referencia</strong>, elegí las cantidades y evitá pedir dos veces.
+                    Si tiene código, se completa <strong>1555111 · CC 0642 · Loc. 1551</strong> y el <strong>Uso</strong> lo define el almacén al entregar.
+                </div>
+            </div>
+        </div>
+        <div class="proyectos-banner-acciones">
+            <button type="button" id="abrirProyectosBannerBtn" class="btn btn-primary btn-sm"><i class="fas fa-magnifying-glass"></i> Buscar proyecto</button>
+            <button type="button" id="cargarProyectoBannerBtn" class="btn btn-secondary btn-sm"><i class="fas fa-file-arrow-up"></i> Cargar PDF</button>
+        </div>
+    </div>
+
     <div class="form-grid">
         <div class="field-group">
             <label for="fecha">Fecha <span class="required"></span></label>
@@ -314,6 +335,7 @@
     <div class="button-bar">
         <div id="modeBadge" style="font-weight: 500; font-size: 0.85rem; color: var(--text-muted);">Identifíquese con su legajo</div>
         <div class="btn-group">
+            <button type="button" id="verProyectosBtn" class="btn btn-info" style="display:none;" title="Buscar o cargar PDFs de proyectos"><i class="fas fa-folder-open"></i> Proyectos (PDF)</button>
             <button type="button" id="verMisPedidosBtn" class="btn btn-info" style="display:none;"><i class="fas fa-list-check"></i> Mis pedidos</button>
             <button type="button" id="verDespachoBtn" class="btn btn-success" style="display:none;"><i class="fas fa-dolly"></i> Despacho de pedidos</button>
             <button type="button" id="verPedidosBtn" class="btn btn-secondary" style="display:none;"><i class="fas fa-history"></i> Pedidos del almacén</button>
@@ -428,6 +450,7 @@
             <select id="pedidosEstado" title="Filtrar por estado">
                 <option value="">Todos los estados</option>
                 <option value="PENDIENTE">Pendientes</option>
+                <option value="PARCIAL">Parciales</option>
                 <option value="ENTREGADO">Entregados</option>
                 <option value="ANULADO">Anulados</option>
             </select>
@@ -449,6 +472,42 @@
             <button type="button" class="btn btn-success" onclick="exportarPedidosExcel()"><i class="fas fa-file-excel"></i> Exportar</button>
             <button type="button" class="btn btn-secondary" onclick="imprimirPedidos('pedidosBody', 'Pedidos del almacén')"><i class="fas fa-print"></i> Imprimir</button>
             <button type="button" class="btn btn-secondary" id="closePedidosBtn2">Cerrar</button>
+        </div>
+    </div>
+</div>
+
+<!-- ============================================================
+     PROYECTOS (PDF / EXCEL)
+     Permite subir el listado de materiales pendientes del ERP,
+     buscarlo por código o referencia, ver lo ya pedido/entregado
+     y solicitar solo las cantidades disponibles.
+     ============================================================ -->
+<div class="modal-overlay" id="proyectosModal" role="dialog" aria-modal="true" aria-labelledby="proyectosModalTitle">
+    <div class="modal-content" style="max-width: min(1140px, 96vw);">
+        <div class="modal-header">
+            <h2 id="proyectosModalTitle"><i class="fas fa-folder-open"></i> Proyectos (PDF / Excel)</h2>
+            <div class="header-actions">
+                <button type="button" id="refreshProyectosBtn" class="lock-btn" title="Volver a leer los proyectos y saldos"><i class="fas fa-rotate-right"></i> Actualizar</button>
+                <button type="button" id="closeProyectosBtn" aria-label="Cerrar"><i class="fas fa-times"></i></button>
+            </div>
+        </div>
+        <div class="proy-tabs" id="proyectosTabs" role="tablist">
+            <button type="button" class="proy-tab activo" id="proyTabBuscar" data-proy-tab="buscar" role="tab" aria-selected="true">
+                <i class="fas fa-magnifying-glass"></i> Buscar proyectos
+            </button>
+            <button type="button" class="proy-tab" id="proyTabCargar" data-proy-tab="cargar" role="tab" aria-selected="false">
+                <i class="fas fa-file-arrow-up"></i> Cargar PDF / Excel
+            </button>
+            <button type="button" class="proy-tab" id="proyTabDetalle" data-proy-tab="detalle" role="tab" aria-selected="false" style="display:none;">
+                <i class="fas fa-list-check"></i> <span id="proyTabDetalleTexto">Detalle</span>
+            </button>
+        </div>
+        <div class="modal-body" id="proyectosBody" style="max-height: 76vh; overflow-y: auto;">
+            <p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Cargando proyectos...</p>
+        </div>
+        <div class="modal-footer">
+            <span id="proyectosUpdatedAt" style="margin-right:auto; font-size:0.74rem; color:var(--text-muted);"></span>
+            <button type="button" class="btn btn-secondary" id="closeProyectosBtn2">Cerrar</button>
         </div>
     </div>
 </div>
@@ -508,6 +567,7 @@
                 <li>Cargá la <strong>cantidad</strong> y agregá todos los materiales que necesites (sin límite de ítems).</li>
                 <li><strong>Enviar pedido</strong>: recibís un comprobante con el número de pedido y la <strong>imputación</strong> completa. Se avisa por mail al encargado de suministro y a los responsables.</li>
                 <li><strong>ECKERT, ENZO EMANUEL</strong> (Leg. 11123) despacha el pedido: escribe cuánto entrega por línea y la causa de lo que no puede suplir. Al confirmar, se envían los mails con el detalle y se emite el <strong>remito</strong> con lo entregado y lo pendiente.</li>
+                <li><strong>Pedidos desde Proyectos (PDF / Excel):</strong> abrí <em>«Proyectos (PDF)»</em> para subir el archivo del ERP o buscar uno ya cargado por <strong>código de proyecto</strong> o <strong>referencia</strong>. Cada PDF queda guardado en el repositorio y el sistema recuerda lo ya solicitado y entregado para no duplicar pedidos. Si el proyecto tiene código en la columna B, se asignan solos <strong>Cuenta 1555111</strong>, <strong>C. costo 0642</strong> y <strong>Localización 1551</strong>; el <strong>Uso</strong> lo completa el encargado del almacén al registrar la entrega.</li>
             </ol>
             <div class="login-hint" style="margin-top:1rem;">
                 La búsqueda no distingue mayúsculas ni acentos y tolera errores de tipeo: <em>«union»</em> encuentra <em>«Unión»</em>.

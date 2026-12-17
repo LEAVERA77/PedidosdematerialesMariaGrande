@@ -35,6 +35,15 @@ RAIZ = Path(__file__).resolve().parent.parent
 REGISTRO = RAIZ / "Pedidos_Maria_Grande.xlsx"
 MAESTRO = RAIZ / "Maestro de matrículas ENERSA.xlsx"
 MAESTRO_XLS = RAIZ / "Maestro de matrículas ENERSA.xls"  # respaldo (formato viejo)
+INDICE_PROYECTOS = RAIZ / "proyectos" / "indice.json"
+
+COLUMNAS_PROYECTO_EXTRA = ["PROYECTO_ID", "REFERENCIA_PROYECTO", "PDF_VERSION"]
+COLUMNAS_HOJA_PROYECTOS = [
+    "PROYECTO_ID", "CÓDIGO", "REQUERIMIENTO", "REFERENCIA", "LÍNEA",
+    "MATRÍCULA", "DESCRIPCIÓN", "UM", "TOTAL PDF", "ENTREGADO PDF",
+    "PENDIENTE PDF", "SOLICITADO APP", "ENTREGADO APP", "DISPONIBLE",
+    "ESTADO", "PEDIDOS", "ACTUALIZADO",
+]
 
 ADMIN_LEGAJOS = {"12684", "16088", "10246"}
 # Encargado de suministro: despacha/entrega los pedidos.
@@ -228,6 +237,184 @@ def filas_como_dict(ws):
         registros.append({cabecera[i]: fila[i] if i < len(fila) else None
                           for i in range(len(cabecera))})
     return cabecera, registros
+
+
+def asegurar_columnas(ws, nombres):
+    """Agrega al final de la fila 1 las columnas faltantes sin mover las existentes."""
+    cab = [str(ws.cell(row=1, column=c).value or "").strip().upper()
+           for c in range(1, ws.max_column + 1)]
+    # Quitar vacías del extremo derecho
+    while cab and cab[-1] == "":
+        cab.pop()
+    for nombre in nombres:
+        clave = str(nombre).strip().upper()
+        if clave in cab:
+            continue
+        col_idx = len(cab) + 1
+        celda = ws.cell(row=1, column=col_idx, value=clave)
+        celda.fill = FILL_CAB
+        celda.font = FUENTE_CAB
+        celda.alignment = Alignment(horizontal="center")
+        cab.append(clave)
+    return cab
+
+
+def cargar_indice_proyectos() -> dict[str, dict]:
+    """Lee proyectos/indice.json y devuelve {id: proyecto}."""
+    if not INDICE_PROYECTOS.exists():
+        return {}
+    try:
+        data = json.loads(INDICE_PROYECTOS.read_text(encoding="utf-8"))
+        lista = data.get("proyectos") if isinstance(data, dict) else []
+        if not isinstance(lista, list):
+            return {}
+        return {str(p.get("id") or "").strip(): p for p in lista if isinstance(p, dict) and p.get("id")}
+    except Exception:
+        return {}
+
+
+def armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra) -> str:
+    cta = re.sub(r"[^0-9]", "", str(cuenta or ""))
+    cc = re.sub(r"[^0-9A-Za-z]", "", str(centro_costo or "")).upper()
+    ub = re.sub(r"[^0-9A-Za-z]", "", str(ubicacion or "")).upper()
+    cod = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()
+    if not (cta and cc and ub and cod):
+        return ""
+    return f"1-E-{cta}-{cc}-{ub}-PENDIENTE-{cod}"
+
+
+def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
+    """Misma regla de saldos que Nucleo.calcularEstadoProyecto (evita duplicados)."""
+    pid = str(proyecto.get("id") or "").strip()
+    pdf_version = a_entero(proyecto.get("pdf_version"), 1) or 1
+    corte_en = str(proyecto.get("corte_en") or "").strip()
+
+    _, pedidos = filas_como_dict(wb["Pedidos"])
+    _, detalles = filas_como_dict(wb["Detalle"])
+
+    meta_pedidos = {}
+    for p in pedidos:
+        if str(p.get("PROYECTO_ID") or "").strip() != pid:
+            continue
+        est = str(p.get("ESTADO") or "PENDIENTE").strip().upper()
+        if est == "ANULADO":
+            continue
+        nro = str(p.get("N° PEDIDO") or "").strip().upper()
+        if not nro:
+            continue
+        p_ver = a_entero(p.get("PDF_VERSION"), 1) or 1
+        meta_pedidos[nro] = {"estado": est, "cuenta_entrega": (not corte_en) or (p_ver >= pdf_version)}
+
+    ent_app: dict[str, float] = {}
+    cur_app: dict[str, float] = {}
+    refs: dict[str, list[str]] = {}
+    for d in detalles:
+        nro = str(d.get("N° PEDIDO") or "").strip().upper()
+        info = meta_pedidos.get(nro)
+        if not info:
+            continue
+        mat = normalizar_matricula(d.get("MATRÍCULA"))
+        if not mat:
+            continue
+        cant = a_float(d.get("CANTIDAD"), 0.0)
+        ent = a_float(d.get("CANTIDAD ENTREGADA"), 0.0)
+        pend = max(0.0, round(cant - ent, 3))
+        if info["cuenta_entrega"] and ent > 0:
+            ent_app[mat] = round(ent_app.get(mat, 0.0) + ent, 3)
+        if info["estado"] in ("PENDIENTE", "PARCIAL") and pend > 0:
+            cur_app[mat] = round(cur_app.get(mat, 0.0) + pend, 3)
+        refs.setdefault(mat, [])
+        if nro not in refs[mat]:
+            refs[mat].append(nro)
+
+    saldos: dict[str, dict] = {}
+    for it in (proyecto.get("items") or []):
+        mat = normalizar_matricula(it.get("matricula"))
+        if not mat:
+            continue
+        tot_pdf = a_float(it.get("cantidad_total"), 0.0)
+        ent_pdf = a_float(it.get("cantidad_entregada_pdf"), 0.0)
+        pend_raw = it.get("cantidad_pendiente_pdf")
+        pend_pdf = a_float(pend_raw, max(0.0, tot_pdf - ent_pdf)) if pend_raw is not None else max(0.0, tot_pdf - ent_pdf)
+        ea = ent_app.get(mat, 0.0)
+        ca = cur_app.get(mat, 0.0)
+        disp = max(0.0, round(pend_pdf - ea - ca, 3))
+        saldos[mat] = {
+            "total_pdf": tot_pdf,
+            "entregada_pdf": ent_pdf,
+            "pendiente_pdf": pend_pdf,
+            "entregada_app": ea,
+            "en_curso_app": ca,
+            "disponible": disp,
+            "pedidos": refs.get(mat, []),
+        }
+    return saldos
+
+
+def actualizar_hoja_proyectos(wb):
+    """Regenera la hoja 'Proyectos' del Excel con el saldo actualizado de cada PDF."""
+    indice = cargar_indice_proyectos()
+    if not indice:
+        return
+    if "Proyectos" in wb.sheetnames:
+        ws = wb["Proyectos"]
+        if ws.max_row > 1:
+            ws.delete_rows(2, ws.max_row - 1)
+    else:
+        ws = wb.create_sheet("Proyectos")
+        ws.append(COLUMNAS_HOJA_PROYECTOS)
+        for c, _ in enumerate(COLUMNAS_HOJA_PROYECTOS, start=1):
+            celda = ws.cell(row=1, column=c)
+            celda.fill = FILL_CAB
+            celda.font = FUENTE_CAB
+            celda.alignment = Alignment(horizontal="center")
+        ws.freeze_panes = "A2"
+        anchos = {
+            "A": 22, "B": 12, "C": 14, "D": 40, "E": 8, "F": 14, "G": 48,
+            "H": 10, "I": 12, "J": 14, "K": 14, "L": 15, "M": 14, "N": 12,
+            "O": 14, "P": 28, "Q": 18,
+        }
+        for col, ancho in anchos.items():
+            ws.column_dimensions[col].width = ancho
+
+    ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
+    for proy in indice.values():
+        saldos = calcular_saldos_proyecto(wb, proy)
+        for it in (proy.get("items") or []):
+            mat = normalizar_matricula(it.get("matricula"))
+            s = saldos.get(mat) or {}
+            disp = s.get("disponible", 0.0)
+            ca = s.get("en_curso_app", 0.0)
+            pend_pdf = s.get("pendiente_pdf", 0.0)
+            if pend_pdf <= 0 and ca <= 0:
+                est = "COMPLETO ERP"
+            elif disp <= 0 and ca <= 0:
+                est = "COMPLETO"
+            elif disp <= 0 and ca > 0:
+                est = "SOLICITADO"
+            elif s.get("entregada_app", 0.0) > 0 or ca > 0 or s.get("entregada_pdf", 0.0) > 0:
+                est = "PARCIAL"
+            else:
+                est = "PENDIENTE"
+            ws.append([
+                proy.get("id", ""),
+                proy.get("codigo", ""),
+                proy.get("requerimiento", ""),
+                proy.get("referencia", ""),
+                str(it.get("linea") or ""),
+                mat,
+                str(it.get("descripcion") or ""),
+                str(it.get("um") or "Pieza"),
+                cantidad_texto(s.get("total_pdf", 0.0)),
+                cantidad_texto(s.get("entregada_pdf", 0.0)),
+                cantidad_texto(pend_pdf),
+                cantidad_texto(ca),
+                cantidad_texto(s.get("entregada_app", 0.0)),
+                cantidad_texto(disp),
+                est,
+                ", ".join(s.get("pedidos") or []),
+                ahora,
+            ])
 
 
 def buscar_empleado(wb, legajo):
@@ -526,19 +713,39 @@ def validar_pedido(datos, wb, maestro):
     if ubicacion not in ubicaciones_validas:
         raise ErrorPedido("ubicacion_no_en_plan")
 
+    proyecto_id = re.sub(r"\s+", " ", str(datos.get("proyecto_id") or "")).strip()[:120]
+    proyecto_referencia = re.sub(r"\s+", " ", str(datos.get("proyecto_referencia") or "")).strip()[:200]
+    uso_en_entrega = bool(datos.get("uso_en_entrega")) and bool(proyecto_id)
+    pdf_version = a_entero(datos.get("pdf_version"), 1) or 1
+    proyecto_info = cargar_indice_proyectos().get(proyecto_id) if proyecto_id else None
+    proyecto_items_map = {}
+    if proyecto_info:
+        for pit in (proyecto_info.get("items") or []):
+            pm = normalizar_matricula(pit.get("matricula"))
+            if pm:
+                proyecto_items_map[pm] = pit
+
     uso = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
     usos_validos = dict(plan_usos())
     usos_validos.update({u: n for u, n in cargar_usos_personalizados().items()})
-    if uso not in usos_validos:
+    if uso:
+        if uso not in usos_validos:
+            raise ErrorPedido("uso_invalido")
+    elif not uso_en_entrega:
         raise ErrorPedido("uso_invalido")
 
     observaciones = re.sub(r"\s+", " ", str(datos.get("observaciones") or "")).strip()
     if len(observaciones) < 3 or len(observaciones) > 500:
         raise ErrorPedido("observaciones_invalidas")
 
-    imputacion = armar_imputacion(cuenta, centro_costo, ubicacion, uso, obra)
-    if not imputacion or not PATRON_IMPUTACION.match(imputacion):
-        raise ErrorPedido("imputacion_invalida")
+    if uso:
+        imputacion = armar_imputacion(cuenta, centro_costo, ubicacion, uso, obra)
+        if not imputacion or not PATRON_IMPUTACION.match(imputacion):
+            raise ErrorPedido("imputacion_invalida")
+    else:
+        imputacion = armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra)
+        if not imputacion:
+            raise ErrorPedido("imputacion_invalida")
 
     items = datos.get("items")
     if not isinstance(items, list) or not items:
@@ -557,10 +764,15 @@ def validar_pedido(datos, wb, maestro):
         if cantidad <= 0 or cantidad > MAX_CANTIDAD:
             raise ErrorPedido("cantidad_invalida")
         if maestro is not None:
-            if matricula not in maestro:
+            if matricula in maestro:
+                info = maestro[matricula]
+                descripcion, um = info["descripcion"], info["um"]
+            elif matricula in proyecto_items_map:
+                pit = proyecto_items_map[matricula]
+                descripcion = re.sub(r"\s+", " ", str(pit.get("descripcion") or it.get("descripcion") or "")).strip()
+                um = str(pit.get("um") or it.get("um") or "").strip() or "Pieza"
+            else:
                 raise ErrorPedido("matricula_no_en_maestro")
-            info = maestro[matricula]
-            descripcion, um = info["descripcion"], info["um"]
         else:
             descripcion = re.sub(r"\s+", " ", str(it.get("descripcion") or "")).strip()
             um = str(it.get("um") or "").strip() or "Pieza"
@@ -581,6 +793,21 @@ def validar_pedido(datos, wb, maestro):
         else:
             unicos[it["matricula"]] = dict(it)
     limpios = list(unicos.values())
+
+    # Control antiduplicados del lado del servidor para pedidos de proyecto
+    if proyecto_info:
+        saldos = calcular_saldos_proyecto(wb, proyecto_info)
+        for it in limpios:
+            s = saldos.get(it["matricula"])
+            if s is None:
+                continue
+            if it["cantidad"] > s["disponible"] + 0.0001:
+                raise ErrorPedido(
+                    f"excede_pendiente_proyecto ({it['matricula']}: "
+                    f"pedido {cantidad_texto(it['cantidad'])}, "
+                    f"disponible {cantidad_texto(s['disponible'])})"
+                )
+
     total = sum(it["cantidad"] for it in limpios)
 
     return {
@@ -596,6 +823,10 @@ def validar_pedido(datos, wb, maestro):
         "items": limpios,
         "total": total,
         "fecha": str(datos.get("fecha") or datetime.now().strftime("%Y-%m-%d %H:%M")),
+        "proyecto_id": proyecto_id,
+        "proyecto_referencia": proyecto_referencia,
+        "uso_en_entrega": uso_en_entrega,
+        "pdf_version": pdf_version,
     }
 
 
@@ -618,6 +849,10 @@ def crear_pedido(datos):
 
     disp = datos.get("dispositivo") if isinstance(datos.get("dispositivo"), dict) else {}
     ws_p = wb["Pedidos"]
+    cab_p, _ = filas_como_dict(ws_p)
+    necesita_cols_proy = bool(pedido.get("proyecto_id")) or ("PROYECTO_ID" in cab_p)
+    if necesita_cols_proy:
+        cab_p = asegurar_columnas(ws_p, COLUMNAS_PROYECTO_EXTRA)
     ws_p.append([
         nro,                                   # N° PEDIDO
         pedido["fecha"],                       # FECHA
@@ -639,6 +874,11 @@ def crear_pedido(datos):
         str(disp.get("id") or ""),             # DISPOSITIVO
         str(disp.get("huella") or ""),         # HUELLA
     ])
+    if necesita_cols_proy and pedido.get("proyecto_id"):
+        fila_nueva = ws_p.max_row
+        ws_p.cell(row=fila_nueva, column=cab_p.index("PROYECTO_ID") + 1, value=pedido["proyecto_id"])
+        ws_p.cell(row=fila_nueva, column=cab_p.index("REFERENCIA_PROYECTO") + 1, value=pedido.get("proyecto_referencia") or "")
+        ws_p.cell(row=fila_nueva, column=cab_p.index("PDF_VERSION") + 1, value=int(pedido.get("pdf_version") or 1))
     ws_d = wb["Detalle"]
     for it in pedido["items"]:
         ws_d.append([
@@ -654,7 +894,11 @@ def crear_pedido(datos):
                      pedido["empleado"],
                      f"{len(pedido['items'])} ítem(s) · {cantidad_texto(pedido['total'])} en total · "
                      f"obra {pedido['obra']} · imputación {pedido['imputacion']}"
-                     + (f" · ubicación {pedido['ubicacion']}" if pedido.get("ubicacion") else ""))
+                     + (f" · ubicación {pedido['ubicacion']}" if pedido.get("ubicacion") else "")
+                     + (f" · proyecto {pedido['proyecto_id']}" if pedido.get("proyecto_id") else ""))
+
+    if pedido.get("proyecto_id"):
+        actualizar_hoja_proyectos(wb)
 
     wb.save(REGISTRO)
 
@@ -742,6 +986,16 @@ def armar_mail_pedido(nro, pedido) -> str:
     nombres_cuentas = cargar_nombres_cuentas()
     nombres_usos = cargar_nombres_usos()
     nombres_ubicaciones = cargar_nombres_ubicaciones()
+    uso_txt = (
+        f"{pedido['uso']} - {nombres_usos.get(pedido['uso'], '')}"
+        if pedido.get("uso")
+        else "A definir por el encargado del almacén al entregar"
+    )
+    linea_ref = (
+        f"Referencia  : {pedido['proyecto_referencia']}\n"
+        if pedido.get("proyecto_referencia")
+        else ""
+    )
     return (
         f"PEDIDO DE MATERIALES {nro}\n"
         f"Almacén María Grande · ENERSA\n"
@@ -749,9 +1003,10 @@ def armar_mail_pedido(nro, pedido) -> str:
         f"Solicitante : {pedido['empleado']} (Leg. {pedido['legajo']})\n"
         f"Fecha       : {pedido['fecha']}\n"
         f"Obra        : {pedido['obra']}\n"
+        f"{linea_ref}"
         f"Cuenta      : {pedido['cuenta']} - {nombres_cuentas.get(pedido['cuenta'], '')}\n"
         f"Centro costo: {pedido['centro_costo']}\n"
-        f"Uso         : {pedido['uso']} - {nombres_usos.get(pedido['uso'], '')}\n"
+        f"Uso         : {uso_txt}\n"
         f"Imputación  : {pedido['imputacion']}\n"
         f"{('Ubicación   : ' + pedido['ubicacion'] + ' - ' + nombres_ubicaciones.get(pedido['ubicacion'], '')) if pedido.get('ubicacion') else ''}"
         f"{SALTO if pedido.get('ubicacion') else ''}"
@@ -831,6 +1086,26 @@ def registrar_entrega(datos):
     obs_despacho = _texto_causa(datos.get("observaciones"))
     if len(obs_despacho) < 3:
         raise ErrorPedido("observaciones_invalidas")
+
+    # Si el pedido vino de un proyecto PDF sin Uso asignado, el encargado del
+    # almacén debe informarlo al registrar la entrega.
+    uso_actual = re.sub(r"[^0-9]", "", str(reg.get("USO") or ""))
+    uso_nuevo = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
+    uso_final = uso_actual
+    if not uso_actual:
+        if not uso_nuevo:
+            raise ErrorPedido("uso_obligatorio")
+        usos_validos = dict(plan_usos())
+        usos_validos.update(cargar_usos_personalizados())
+        if uso_nuevo not in usos_validos:
+            raise ErrorPedido("uso_invalido")
+        uso_final = uso_nuevo
+    elif uso_nuevo and uso_nuevo != uso_actual:
+        usos_validos = dict(plan_usos())
+        usos_validos.update(cargar_usos_personalizados())
+        if uso_nuevo not in usos_validos:
+            raise ErrorPedido("uso_invalido")
+        uso_final = uso_nuevo
 
     ws_d = wb["Detalle"]
     cab_d, _ = filas_como_dict(ws_d)
@@ -912,13 +1187,33 @@ def registrar_entrega(datos):
     ws_p.cell(row=fila_pedido, column=cabecera.index("FECHA ENTREGA") + 1, value=datetime.now().strftime("%Y-%m-%d %H:%M"))
     ws_p.cell(row=fila_pedido, column=cabecera.index("ENTREGADO POR") + 1,
               value=f"{nombre_operador} · Leg. {operador}")
+    imputacion_final = str(reg.get("IMPUTACIÓN") or "")
+    if uso_final and uso_final != uso_actual:
+        if "USO" in cabecera:
+            ws_p.cell(row=fila_pedido, column=cabecera.index("USO") + 1, value=uso_final)
+        cta_reg = str(reg.get("CUENTA") or "")
+        cc_reg = str(reg.get("CENTRO DE COSTO") or "")
+        ub_reg = str(reg.get("LOCALIZACIÓN") or "1551")
+        obra_reg = str(reg.get("CÓDIGO DE OBRA") or "")
+        imp_calc = armar_imputacion(cta_reg, cc_reg, ub_reg, uso_final, obra_reg)
+        if imp_calc:
+            imputacion_final = imp_calc
+            if "IMPUTACIÓN" in cabecera:
+                ws_p.cell(row=fila_pedido, column=cabecera.index("IMPUTACIÓN") + 1, value=imputacion_final)
+            if "IMPUTACIÓN" in col:
+                for df in detalle_final:
+                    df["fila"][col["IMPUTACIÓN"] - 1].value = imputacion_final
     if "OBSERVACIONES" in cabecera:
         ws_p.cell(row=fila_pedido, column=cabecera.index("OBSERVACIONES") + 1,
                   value=(str(reg.get("OBSERVACIONES") or "") + " | Despacho: " + obs_despacho).strip(" |")[:500])
 
     agregar_bitacora(wb, {**datos, "nro_pedido": nro}, "ENTREGA", operador, nombre_operador,
                      f"Remito {numero_remito} · entregado {cantidad_texto(total_entregado)} de "
-                     f"{cantidad_texto(total_pedido)} · pendiente {cantidad_texto(total_pendiente)}")
+                     f"{cantidad_texto(total_pedido)} · pendiente {cantidad_texto(total_pendiente)}"
+                     + (f" · uso asignado {uso_final}" if uso_final and uso_final != uso_actual else ""))
+
+    if str(reg.get("PROYECTO_ID") or "").strip():
+        actualizar_hoja_proyectos(wb)
 
     wb.save(REGISTRO)
 
@@ -931,8 +1226,8 @@ def registrar_entrega(datos):
         "cuenta": str(reg.get("CUENTA") or ""),
         "centro_costo": str(reg.get("CENTRO DE COSTO") or ""),
         "ubicacion": str(reg.get("LOCALIZACIÓN") or ""),
-        "uso": str(reg.get("USO") or ""),
-        "imputacion": str(reg.get("IMPUTACIÓN") or ""),
+        "uso": uso_final or str(reg.get("USO") or ""),
+        "imputacion": imputacion_final,
         "observaciones": str(reg.get("OBSERVACIONES") or ""),
         "observaciones_despacho": obs_despacho,
         "entregado_por": f"{nombre_operador} · Leg. {operador}",
@@ -1017,6 +1312,10 @@ def cambiar_estado_pedido(datos, nuevo_estado):
     nombre_operador = str(wb["Empleados"].cell(row=fila_emp, column=2).value or "") if fila_emp else ""
     agregar_bitacora(wb, {**datos, "nro_pedido": nro}, nuevo_estado, operador, nombre_operador,
                      f"Anulación de {nro}" + (f" · {obs}" if obs else ""))
+    if "PROYECTO_ID" in cabecera:
+        pid_anulado = str(ws_p.cell(row=fila_objetivo, column=cabecera.index("PROYECTO_ID") + 1).value or "").strip()
+        if pid_anulado:
+            actualizar_hoja_proyectos(wb)
     wb.save(REGISTRO)
     return f"pedido {nro} → {nuevo_estado}"
 
@@ -1092,12 +1391,13 @@ def main():
         print(f"ERROR: DATOS no es JSON válido: {exc}")
         return 2
 
-    # El Apps Script agrupa obra/cuenta/centro/uso/observaciones en "pedido"
-    # para no pasar de 10 claves en el repository_dispatch: se aplanan acá.
-    anidado = datos.get("pedido")
-    if isinstance(anidado, dict):
-        for clave, valor in anidado.items():
-            datos.setdefault(clave, valor)
+    # El Apps Script agrupa campos en "pedido" / "entrega" para no pasar de
+    # 10 claves en el repository_dispatch: se aplanan acá.
+    for bloque in ("pedido", "entrega"):
+        anidado = datos.get(bloque)
+        if isinstance(anidado, dict):
+            for clave, valor in anidado.items():
+                datos.setdefault(clave, valor)
 
     accion = str(datos.get("accion") or datos.get("operacion") or "pedido").strip().lower()
 
