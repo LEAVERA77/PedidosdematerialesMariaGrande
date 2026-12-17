@@ -380,7 +380,7 @@ def actualizar_hoja_proyectos(wb):
     ahora = datetime.now().strftime("%Y-%m-%d %H:%M")
     for proy in indice.values():
         saldos = calcular_saldos_proyecto(wb, proy)
-        for it in (proy.get("items") or []):
+        for idx_it, it in enumerate(proy.get("items") or [], start=1):
             mat = normalizar_matricula(it.get("matricula"))
             s = saldos.get(mat) or {}
             disp = s.get("disponible", 0.0)
@@ -396,12 +396,16 @@ def actualizar_hoja_proyectos(wb):
                 est = "PARCIAL"
             else:
                 est = "PENDIENTE"
+            ln_raw = it.get("linea")
+            ln_str = str(ln_raw if ln_raw is not None else "").strip()
+            ln_m = re.fullmatch(r"0*([1-9]\d*)(?:[.,]0+)?", ln_str)
+            ln_val = int(ln_m.group(1)) if ln_m else idx_it
             ws.append([
                 proy.get("id", ""),
                 proy.get("codigo", ""),
                 proy.get("requerimiento", ""),
                 proy.get("referencia", ""),
-                str(it.get("linea") or ""),
+                ln_val,
                 mat,
                 str(it.get("descripcion") or ""),
                 str(it.get("um") or "Pieza"),

@@ -64,6 +64,23 @@ def limpiar_celda(t: Any) -> str:
     return re.sub(r"\s+", " ", str(t).replace("\r", " ").replace("\n", " ")).strip()
 
 
+def normalizar_linea(valor: Any) -> int | None:
+    """Normaliza un número de línea a entero positivo (1, 2, 3…)."""
+    if valor is None or valor == "":
+        return None
+    if isinstance(valor, bool):
+        return None
+    if isinstance(valor, (int, float)):
+        if valor < 1 or abs(valor - round(valor)) > 1e-6:
+            return None
+        return int(round(valor))
+    s = limpiar_celda(valor)
+    m = re.fullmatch(r"0*([1-9]\d*)(?:[.,]0+)?", s)
+    if not m:
+        return None
+    return int(m.group(1))
+
+
 def normalizar_matricula(m: Any) -> str:
     return re.sub(r"[^0-9A-Za-z]", "", str(m or "")).upper()
 
@@ -280,15 +297,13 @@ def _parsear_fila_cruda(row: list[str], mapa: dict[str, int]) -> dict[str, Any] 
     if tot < 0 or ent < 0 or pend < 0:
         return None
 
-    raw_linea = get("linea")
-    if re.fullmatch(r"\d+\.0+", raw_linea):
-        raw_linea = raw_linea.split(".")[0]
+    linea = normalizar_linea(get("linea"))
 
     return {
         "requerimiento": get("requerimiento"),
         "proyecto": normalizar_codigo(get("proyecto")),
         "fecha_requisicion": get("fecha"),
-        "linea": raw_linea,
+        "linea": linea,
         "matricula": matricula,
         "descripcion": get("descripcion"),
         "cantidad_total": max(0.0, tot),
@@ -363,9 +378,11 @@ def agrupar_proyectos(
         en_maestro = info_m is not None
 
         prev = g["_items"].get(mat)
+        ln = normalizar_linea(f.get("linea"))
         if prev is None:
             g["_items"][mat] = {
-                "linea": limpiar_celda(f.get("linea")),
+                "linea": ln,
+                "_lineas": [ln] if ln is not None else [],
                 "matricula": mat,
                 "descripcion": desc,
                 "um": um,
@@ -376,20 +393,31 @@ def agrupar_proyectos(
             }
             g["_orden"].append(mat)
         else:
-            if f.get("linea"):
-                lineas = [x for x in prev["linea"].split(", ") if x]
-                if limpiar_celda(f["linea"]) not in lineas:
-                    lineas.append(limpiar_celda(f["linea"]))
-                prev["linea"] = ", ".join(lineas)
+            if ln is not None:
+                if ln not in prev["_lineas"]:
+                    prev["_lineas"].append(ln)
+                    prev["_lineas"].sort()
+                prev["linea"] = prev["_lineas"][0]
             prev["cantidad_total"] += float(f["cantidad_total"])
             prev["cantidad_entregada_pdf"] += float(f["cantidad_entregada_pdf"])
             prev["cantidad_pendiente_pdf"] += float(f["cantidad_pendiente_pdf"])
 
     salida: list[dict[str, Any]] = []
     for g in grupos.values():
+        usadas = {g["_items"][m]["linea"] for m in g["_orden"] if g["_items"][m]["linea"] is not None}
         items = []
-        for mat in g["_orden"]:
+        for idx, mat in enumerate(g["_orden"], start=1):
             it = g["_items"][mat]
+            n = it["linea"]
+            if n is None:
+                n = idx
+                while n in usadas:
+                    n += 1
+                usadas.add(n)
+            it["linea"] = n
+            lineas_orig = it.pop("_lineas", [])
+            if len(lineas_orig) > 1:
+                it["lineas_origen"] = lineas_orig
             it["cantidad_total"] = numero_limpio(it["cantidad_total"])
             it["cantidad_entregada_pdf"] = numero_limpio(it["cantidad_entregada_pdf"])
             it["cantidad_pendiente_pdf"] = numero_limpio(it["cantidad_pendiente_pdf"])

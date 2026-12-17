@@ -4,7 +4,7 @@
     <!-- Versión de esta copia: la escribe scripts/build.py con una huella del
          contenido. Va primero, apenas abre el <head>, para que la página pueda
          consultarla pidiendo sólo los primeros bytes del archivo (HTTP Range). -->
-    <meta name="app-version" content="6e32234ea3b1">
+    <meta name="app-version" content="805f746badbb">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén ENERSA María Grande">
@@ -2716,6 +2716,25 @@
         return String(v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     }
 
+    /**
+     * Normaliza un número de línea de proyecto a entero positivo (1, 2, 3…).
+     * Acepta enteros o decimales terminados en cero ("1", 1, "01", "1.0", "1,00");
+     * descarta decimales reales, cero, negativos o texto devolviendo null.
+     */
+    function normalizarLineaProyecto(v) {
+        if (v === undefined || v === null || v === '') return null;
+        if (typeof v === 'number') {
+            if (!Number.isFinite(v) || v < 1) return null;
+            if (Math.abs(v - Math.round(v)) > 1e-6) return null;
+            return Math.round(v);
+        }
+        const s = limpiarCeldaProyecto(v);
+        const m = s.match(/^0*([1-9]\d*)(?:[.,]0+)?$/);
+        if (!m) return null;
+        const n = parseInt(m[1], 10);
+        return Number.isSafeInteger(n) && n >= 1 ? n : null;
+    }
+
     /** Normaliza código de proyecto (solo letras y números en mayúscula). */
     function normalizarCodigoProyecto(v) {
         return String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
@@ -2849,8 +2868,7 @@
         if (pend === null) pend = Math.max(0, tot - ent);
         if (tot < 0 || ent < 0 || pend < 0) return null;
 
-        const rawLinea = limpiarCeldaProyecto(celdas.linea);
-        const linea = /^\d+\.0+$/.test(rawLinea) ? rawLinea.split('.')[0] : rawLinea;
+        const linea = normalizarLineaProyecto(celdas.linea);
 
         return {
             requerimiento: limpiarCeldaProyecto(celdas.requerimiento),
@@ -3208,9 +3226,11 @@
             const enMaestro = maestroLista.length ? !!infoM : (f.en_maestro !== false);
 
             const prev = g.itemsMap[mat];
+            const ln = normalizarLineaProyecto(f.linea);
             if (!prev) {
                 g.itemsMap[mat] = {
-                    linea: limpiarCeldaProyecto(f.linea),
+                    linea: ln,
+                    _lineas: ln !== null ? [ln] : [],
                     matricula: mat,
                     descripcion: desc,
                     um: um,
@@ -3221,11 +3241,10 @@
                 };
                 g.itemsOrden.push(mat);
             } else {
-                const ln = limpiarCeldaProyecto(f.linea);
-                if (ln) {
-                    const partes = prev.linea ? prev.linea.split(', ') : [];
-                    if (partes.indexOf(ln) < 0) partes.push(ln);
-                    prev.linea = partes.join(', ');
+                if (ln !== null) {
+                    if (prev._lineas.indexOf(ln) < 0) prev._lineas.push(ln);
+                    prev._lineas.sort(function (a, b) { return a - b; });
+                    prev.linea = prev._lineas[0];
                 }
                 prev.cantidad_total = redondearCantidad(prev.cantidad_total + (Number(f.cantidad_total) || 0));
                 prev.cantidad_entregada_pdf = redondearCantidad(prev.cantidad_entregada_pdf + (Number(f.cantidad_entregada_pdf) || 0));
@@ -3235,8 +3254,24 @@
 
         return ordenGrupos.map(function (pid) {
             const g = grupos[pid];
-            g.items = g.itemsOrden.map(function (m) {
+            const usadas = {};
+            g.itemsOrden.forEach(function (m) {
+                const n = g.itemsMap[m].linea;
+                if (n !== null) usadas[n] = true;
+            });
+            g.items = g.itemsOrden.map(function (m, idx) {
                 const it = g.itemsMap[m];
+                let n = it.linea;
+                if (n === null) {
+                    n = idx + 1;
+                    while (usadas[n]) n++;
+                    usadas[n] = true;
+                }
+                it.linea = n;
+                if (it._lineas && it._lineas.length > 1) {
+                    it.lineas_origen = it._lineas.slice();
+                }
+                delete it._lineas;
                 it.cantidad_total = redondearCantidad(it.cantidad_total);
                 it.cantidad_entregada_pdf = redondearCantidad(it.cantidad_entregada_pdf);
                 it.cantidad_pendiente_pdf = redondearCantidad(it.cantidad_pendiente_pdf);
@@ -3478,6 +3513,7 @@
         formatearCantidad: formatearCantidad,
         parsearMaestroEmbebido: parsearMaestroEmbebido,
         limpiarCeldaProyecto: limpiarCeldaProyecto,
+        normalizarLineaProyecto: normalizarLineaProyecto,
         normalizarCodigoProyecto: normalizarCodigoProyecto,
         parsearNumeroLocal: parsearNumeroLocal,
         redondearCantidad: redondearCantidad,
@@ -11428,6 +11464,19 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    function normalizarLineaLocal(v) {
+        return N.normalizarLineaProyecto ? N.normalizarLineaProyecto(v) : null;
+    }
+
+    function siguienteLineaEntera(items) {
+        let max = 0;
+        (items || []).forEach(function (it) {
+            const n = normalizarLineaLocal(it && it.linea);
+            if (n && n > max) max = n;
+        });
+        return max + 1;
+    }
+
     function recalcularIdProyectoEditado(pr, nombreArchivo) {
         const cod = N.normalizarCodigoProyecto(pr.codigo);
         pr.codigo = (cod && cod !== '00000000') ? cod : '';
@@ -11484,8 +11533,12 @@ document.addEventListener('DOMContentLoaded', function () {
                     ? '<div class="proy-aviso ok" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-wand-magic-sparkles"></i><span>Con código de proyecto: se completará solo <strong>Cuenta 1555111 · C. costo 0642 · Loc. 1551</strong> y el <strong>Uso</strong> lo ingresará el encargado del almacén al entregar.</span></div>'
                     : '<div class="proy-aviso warn" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-triangle-exclamation"></i><span>Sin código en columna B: al solicitar materiales de este proyecto el usuario deberá completar la imputación manualmente (o escribí el código arriba si lo conocés).</span></div>';
                 const filas = (pr.items || []).map(function (it, ii) {
+                    const lnVal = normalizarLineaLocal(it.linea);
+                    const lnOrigen = Array.isArray(it.lineas_origen) && it.lineas_origen.length > 1
+                        ? '<div style="font-size:0.66rem; color:var(--text-muted); text-align:center;" title="Matrícula repetida agrupada">(' + it.lineas_origen.join(' + ') + ')</div>'
+                        : '';
                     return '<tr>' +
-                        '<td><input type="text" class="proy-edit" style="width:46px; min-width:40px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="linea" value="' + escaparHTML(it.linea || '') + '"></td>' +
+                        '<td style="text-align:center;"><input type="text" inputmode="numeric" pattern="[0-9]*" class="proy-edit" style="width:52px; min-width:44px; text-align:center;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="linea" value="' + (lnVal !== null ? lnVal : '') + '" placeholder="' + (ii + 1) + '" title="Número de línea (solo entero positivo)">' + lnOrigen + '</td>' +
                         '<td><input type="text" class="proy-edit" style="width:110px;" data-pi="' + pi + '" data-ii="' + ii + '" data-campo="matricula" value="' + escaparHTML(it.matricula || '') + '">' +
                             (it.en_maestro === false ? '<div style="font-size:0.68rem; color:#92400e;"><i class="fas fa-circle-exclamation"></i> No en Maestro</div>' : '') +
                         '</td>' +
@@ -11507,7 +11560,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     impInfo +
                     '<div class="table-responsive" style="max-height:320px; overflow:auto;">' +
                         '<table class="proy-tabla"><thead><tr>' +
-                            '<th>Lín.</th><th>Matrícula</th><th>Descripción</th><th>UM</th>' +
+                            '<th style="text-align:center;">Lín.</th><th>Matrícula</th><th>Descripción</th><th>UM</th>' +
                             '<th class="num">Total</th><th class="num">Entreg.</th><th class="num">Pendiente</th><th></th>' +
                         '</tr></thead><tbody>' + filas + '</tbody></table>' +
                     '</div>' +
@@ -11605,6 +11658,14 @@ document.addEventListener('DOMContentLoaded', function () {
                 });
             });
             $('proyectosBody').querySelectorAll('[data-pi][data-ii]').forEach(function (inp) {
+                if (inp.dataset.campo === 'linea') {
+                    inp.addEventListener('input', function () {
+                        const raw = String(inp.value || '');
+                        const mCero = raw.match(/^\s*0*([1-9]\d*)[.,]0+\s*$/);
+                        const limpio = mCero ? mCero[1] : raw.replace(/[^0-9]/g, '');
+                        if (inp.value !== limpio) inp.value = limpio;
+                    });
+                }
                 inp.addEventListener('change', function () {
                     const pr = st.proyectos[Number(inp.dataset.pi)];
                     const it = pr && pr.items[Number(inp.dataset.ii)];
@@ -11617,6 +11678,11 @@ document.addEventListener('DOMContentLoaded', function () {
                             it.cantidad_pendiente_pdf = Math.max(0, N.redondearCantidad((it.cantidad_total || 0) - (it.cantidad_entregada_pdf || 0)));
                             renderVistaCargar('', false);
                         }
+                    } else if (campo === 'linea') {
+                        const ln = normalizarLineaLocal(inp.value);
+                        it.linea = ln;
+                        inp.value = ln !== null ? String(ln) : '';
+                        delete it.lineas_origen;
                     } else if (campo === 'matricula') {
                         it.matricula = N.normalizarMatricula(inp.value);
                         const enc = N.buscarPorMatricula(MATERIALES, it.matricula);
@@ -11645,7 +11711,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     const pr = st.proyectos[Number(btn.dataset.addRowPi)];
                     if (!pr) return;
                     pr.items.push({
-                        linea: String(pr.items.length + 1),
+                        linea: siguienteLineaEntera(pr.items),
                         matricula: '', descripcion: '', um: 'Pieza', en_maestro: false,
                         cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1
                     });
@@ -11672,6 +11738,27 @@ document.addEventListener('DOMContentLoaded', function () {
             const pr = JSON.parse(JSON.stringify(st.proyectos[i]));
             recalcularIdProyectoEditado(pr, st.nombreArchivo);
             pr.items = (pr.items || []).filter(function (it) { return it.matricula && (it.cantidad_total > 0 || it.cantidad_pendiente_pdf > 0); });
+            const usadas = {};
+            pr.items.forEach(function (it) {
+                const ln = normalizarLineaLocal(it.linea);
+                if (ln !== null) usadas[ln] = true;
+            });
+            pr.items.forEach(function (it, idx) {
+                let ln = normalizarLineaLocal(it.linea);
+                if (ln === null) {
+                    ln = idx + 1;
+                    while (usadas[ln]) ln++;
+                    usadas[ln] = true;
+                }
+                it.linea = ln;
+                if (Array.isArray(it.lineas_origen)) {
+                    const orig = it.lineas_origen.map(normalizarLineaLocal).filter(function (x, k, a) {
+                        return x !== null && a.indexOf(x) === k;
+                    }).sort(function (a, b) { return a - b; });
+                    if (orig.length > 1) it.lineas_origen = orig;
+                    else delete it.lineas_origen;
+                }
+            });
             if (pr.items.length) limpios.push(pr);
         }
         if (!limpios.length) {
@@ -11806,7 +11893,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
             return '<tr data-proy-mat="' + escaparHTML(it.matricula) + '" class="' + (agotado ? 'agotado' : (marcado ? 'seleccionado' : '')) + '">' +
                 '<td style="text-align:center;"><input type="checkbox" data-proy-chk="' + escaparHTML(it.matricula) + '" data-max="' + it.disponible + '"' + (marcado ? ' checked' : '') + (agotado ? ' disabled' : '') + ' aria-label="Seleccionar ' + escaparHTML(it.matricula) + '"></td>' +
-                '<td class="num" style="color:var(--text-muted);">' + escaparHTML(it.linea || '') + '</td>' +
+                '<td class="num" style="color:var(--text-muted);"' +
+                    (Array.isArray(it.lineas_origen) && it.lineas_origen.length > 1 ? ' title="Agrupa líneas ' + it.lineas_origen.join(' + ') + '"' : '') +
+                    '>' + escaparHTML(normalizarLineaLocal(it.linea) !== null ? normalizarLineaLocal(it.linea) : (it.linea || '')) + '</td>' +
                 '<td>' +
                     '<span class="chip">' + escaparHTML(it.matricula) + '</span> ' +
                     (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas ENERSA">Fuera de Maestro</span> ' : '') +

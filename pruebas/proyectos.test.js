@@ -464,6 +464,53 @@ async function correrDom() {
   dom.window.close();
 }
 
+// ── Números de línea siempre enteros (Nucleo + Code.gs) ──────────────────────
+{
+  const casosOk = [[1, 1], ['1', 1], ['01', 1], ['007', 7], ['1.0', 1], ['12.00', 12], ['3,0', 3], [' 4,00 ', 4], [5.0, 5]];
+  for (const [ent, esp] of casosOk) {
+    ok(Nucleo.normalizarLineaProyecto(ent) === esp, `normalizarLineaProyecto(${JSON.stringify(ent)}) === ${esp}`);
+  }
+  const casosMal = [0, '0', '00', -1, '-3', 1.5, '1.5', '1,2', '1, 2', 'abc', '', null, undefined, '1.'];
+  for (const ent of casosMal) {
+    ok(Nucleo.normalizarLineaProyecto(ent) === null, `normalizarLineaProyecto(${JSON.stringify(ent)}) === null`);
+  }
+
+  // Agrupación de matrícula repetida mantiene entero único y guarda lineas_origen
+  const dup = Nucleo.agruparProyectosDesdeFilas([
+    { requerimiento: 'REQ1', proyecto: '26P03M99', linea: '05.0', matricula: '03102013525', descripcion: 'Cable', cantidad_total: 10, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 10 },
+    { requerimiento: 'REQ1', proyecto: '26P03M99', linea: '2,0', matricula: '03102013525', descripcion: 'Cable', cantidad_total: 5, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 5 },
+    { requerimiento: 'REQ1', proyecto: '26P03M99', linea: '1.5', matricula: '03001080024', descripcion: 'Poste', cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1 },
+    { requerimiento: 'REQ1', proyecto: '26P03M99', linea: '', matricula: '03001099999', descripcion: 'Otro', cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1 }
+  ], 'dup.pdf', []);
+  const its = dup[0].items;
+  ok(Number.isInteger(its[0].linea) && its[0].linea === 2, 'duplicado conserva menor línea entera (2)');
+  ok(JSON.stringify(its[0].lineas_origen) === JSON.stringify([2, 5]), 'duplicado registra lineas_origen [2, 5]');
+  ok(its[0].cantidad_total === 15, 'duplicado suma cantidades');
+  ok(Number.isInteger(its[1].linea) && its[1].linea >= 1 && its[1].linea !== 2, 'línea decimal inválida recibe entero libre (1.5 -> ' + its[1].linea + ')');
+  ok(Number.isInteger(its[2].linea) && its[2].linea >= 1 && its[2].linea !== 2 && its[2].linea !== its[1].linea, 'línea vacía recibe entero único sin colisión');
+  ok(!('lineas_origen' in its[1]), 'ítem sin duplicado no agrega lineas_origen');
+
+  // Code.gs normalizarProyectoEntrada_ fuerza enteros y limpia lineas_origen
+  const gsSrc = fs.readFileSync(path.join(RAIZ, 'apps-script/Code.gs'), 'utf8');
+  const sb = {};
+  vm.createContext(sb);
+  vm.runInContext(gsSrc, sb);
+  const norm = JSON.parse(vm.runInContext(`JSON.stringify(normalizarProyectoEntrada_({
+    id: '26P03M99__REQ1',
+    codigo: '26P03M99',
+    requerimiento: 'REQ1',
+    items: [
+      { linea: '03.0', matricula: '03102013525', cantidad_total: 4, lineas_origen: ['03', '7.0', 'abc', 1.5] },
+      { linea: '1,2', matricula: '03001080024', cantidad_total: 2 },
+      { linea: '0', matricula: '03001099999', cantidad_total: 1 }
+    ]
+  }, 'proyectos/pdfs/x.pdf', '10246', 'VERA', '2026-12-17'))`, sb));
+  ok(norm.items[0].linea === 3 && Number.isInteger(norm.items[0].linea), 'Code.gs normaliza "03.0" -> 3');
+  ok(JSON.stringify(norm.items[0].lineas_origen) === JSON.stringify([3, 7]), 'Code.gs filtra lineas_origen a enteros válidos');
+  ok(Number.isInteger(norm.items[1].linea) && norm.items[1].linea === 2, 'Code.gs reemplaza "1,2" por entero libre 2');
+  ok(Number.isInteger(norm.items[2].linea) && norm.items[2].linea === 4, 'Code.gs reemplaza "0" por entero libre 4 (evita colisión con 3)');
+}
+
 correrDom().then(() => {
   console.log('\n──────────────────────────────────────────');
   console.log('Pruebas de proyectos: ' + pasan + ' correctas, ' + fallan + ' fallidas');

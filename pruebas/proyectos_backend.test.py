@@ -233,6 +233,33 @@ def correr():
             saldos_v2 = pp.calcular_saldos_proyecto(wb, con_c_v2)
             ok(saldos_v2["03102013525"]["disponible"] == 2 and saldos_v2["03102013525"]["entregada_app"] == 0,
                "corte ERP (pdf_version=2) ignora entregas de pdf_version=1")
+            # 10) Números de línea siempre enteros en Python y en hoja Proyectos
+            ok(pproy.normalizar_linea(1) == 1 and pproy.normalizar_linea("04.0") == 4 and pproy.normalizar_linea("7,00") == 7,
+               "normalizar_linea acepta enteros y decimales .0 / ,0")
+            ok(all(pproy.normalizar_linea(x) is None for x in (0, "0", -2, 1.5, "1.5", "1, 2", "abc", "", None, True)),
+               "normalizar_linea descarta cero, negativos, decimales y texto")
+            dup_py = pproy.agrupar_proyectos([
+                {"requerimiento": "R1", "proyecto": "26P03M99", "fecha_requisicion": "", "linea": "05.0",
+                 "matricula": "03102013525", "descripcion": "Cable", "cantidad_total": 10,
+                 "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10, "referencia": ""},
+                {"requerimiento": "R1", "proyecto": "26P03M99", "fecha_requisicion": "", "linea": "2,0",
+                 "matricula": "03102013525", "descripcion": "Cable", "cantidad_total": 5,
+                 "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 5, "referencia": ""},
+                {"requerimiento": "R1", "proyecto": "26P03M99", "fecha_requisicion": "", "linea": "1.5",
+                 "matricula": "03001080024", "descripcion": "Poste", "cantidad_total": 1,
+                 "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 1, "referencia": ""},
+            ], "proyectos/pdfs/dup.pdf")
+            its_py = dup_py[0]["items"]
+            ok(its_py[0]["linea"] == 2 and isinstance(its_py[0]["linea"], int) and its_py[0].get("lineas_origen") == [2, 5],
+               "agrupar_proyectos mantiene entero único 2 y lineas_origen [2, 5]")
+            ok(isinstance(its_py[1]["linea"], int) and its_py[1]["linea"] >= 1 and its_py[1]["linea"] != 2,
+               "agrupar_proyectos asigna entero libre cuando linea es inválida")
+            wb_chk = openpyxl.load_workbook(reg_tmp)
+            if "Proyectos" in wb_chk.sheetnames:
+                ws_p = wb_chk["Proyectos"]
+                vals_ln = [ws_p.cell(r, 5).value for r in range(2, ws_p.max_row + 1)]
+                ok(all(isinstance(v, int) and v >= 1 for v in vals_ln),
+                   f"hoja Proyectos guarda LÍNEA como int positivo: {vals_ln[:5]}")
         finally:
             pp.REGISTRO = orig_reg
             pp.INDICE_PROYECTOS = orig_idx

@@ -510,6 +510,25 @@
         return String(v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
     }
 
+    /**
+     * Normaliza un número de línea de proyecto a entero positivo (1, 2, 3…).
+     * Acepta enteros o decimales terminados en cero ("1", 1, "01", "1.0", "1,00");
+     * descarta decimales reales, cero, negativos o texto devolviendo null.
+     */
+    function normalizarLineaProyecto(v) {
+        if (v === undefined || v === null || v === '') return null;
+        if (typeof v === 'number') {
+            if (!Number.isFinite(v) || v < 1) return null;
+            if (Math.abs(v - Math.round(v)) > 1e-6) return null;
+            return Math.round(v);
+        }
+        const s = limpiarCeldaProyecto(v);
+        const m = s.match(/^0*([1-9]\d*)(?:[.,]0+)?$/);
+        if (!m) return null;
+        const n = parseInt(m[1], 10);
+        return Number.isSafeInteger(n) && n >= 1 ? n : null;
+    }
+
     /** Normaliza código de proyecto (solo letras y números en mayúscula). */
     function normalizarCodigoProyecto(v) {
         return String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
@@ -643,8 +662,7 @@
         if (pend === null) pend = Math.max(0, tot - ent);
         if (tot < 0 || ent < 0 || pend < 0) return null;
 
-        const rawLinea = limpiarCeldaProyecto(celdas.linea);
-        const linea = /^\d+\.0+$/.test(rawLinea) ? rawLinea.split('.')[0] : rawLinea;
+        const linea = normalizarLineaProyecto(celdas.linea);
 
         return {
             requerimiento: limpiarCeldaProyecto(celdas.requerimiento),
@@ -1002,9 +1020,11 @@
             const enMaestro = maestroLista.length ? !!infoM : (f.en_maestro !== false);
 
             const prev = g.itemsMap[mat];
+            const ln = normalizarLineaProyecto(f.linea);
             if (!prev) {
                 g.itemsMap[mat] = {
-                    linea: limpiarCeldaProyecto(f.linea),
+                    linea: ln,
+                    _lineas: ln !== null ? [ln] : [],
                     matricula: mat,
                     descripcion: desc,
                     um: um,
@@ -1015,11 +1035,10 @@
                 };
                 g.itemsOrden.push(mat);
             } else {
-                const ln = limpiarCeldaProyecto(f.linea);
-                if (ln) {
-                    const partes = prev.linea ? prev.linea.split(', ') : [];
-                    if (partes.indexOf(ln) < 0) partes.push(ln);
-                    prev.linea = partes.join(', ');
+                if (ln !== null) {
+                    if (prev._lineas.indexOf(ln) < 0) prev._lineas.push(ln);
+                    prev._lineas.sort(function (a, b) { return a - b; });
+                    prev.linea = prev._lineas[0];
                 }
                 prev.cantidad_total = redondearCantidad(prev.cantidad_total + (Number(f.cantidad_total) || 0));
                 prev.cantidad_entregada_pdf = redondearCantidad(prev.cantidad_entregada_pdf + (Number(f.cantidad_entregada_pdf) || 0));
@@ -1029,8 +1048,24 @@
 
         return ordenGrupos.map(function (pid) {
             const g = grupos[pid];
-            g.items = g.itemsOrden.map(function (m) {
+            const usadas = {};
+            g.itemsOrden.forEach(function (m) {
+                const n = g.itemsMap[m].linea;
+                if (n !== null) usadas[n] = true;
+            });
+            g.items = g.itemsOrden.map(function (m, idx) {
                 const it = g.itemsMap[m];
+                let n = it.linea;
+                if (n === null) {
+                    n = idx + 1;
+                    while (usadas[n]) n++;
+                    usadas[n] = true;
+                }
+                it.linea = n;
+                if (it._lineas && it._lineas.length > 1) {
+                    it.lineas_origen = it._lineas.slice();
+                }
+                delete it._lineas;
                 it.cantidad_total = redondearCantidad(it.cantidad_total);
                 it.cantidad_entregada_pdf = redondearCantidad(it.cantidad_entregada_pdf);
                 it.cantidad_pendiente_pdf = redondearCantidad(it.cantidad_pendiente_pdf);
@@ -1272,6 +1307,7 @@
         formatearCantidad: formatearCantidad,
         parsearMaestroEmbebido: parsearMaestroEmbebido,
         limpiarCeldaProyecto: limpiarCeldaProyecto,
+        normalizarLineaProyecto: normalizarLineaProyecto,
         normalizarCodigoProyecto: normalizarCodigoProyecto,
         parsearNumeroLocal: parsearNumeroLocal,
         redondearCantidad: redondearCantidad,

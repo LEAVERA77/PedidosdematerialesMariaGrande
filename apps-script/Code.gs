@@ -1532,6 +1532,17 @@ function ahoraTextoAr_() {
   }
 }
 
+function normalizarLineaProyecto_(valor) {
+  if (valor === undefined || valor === null || valor === '') return null;
+  if (typeof valor === 'number') {
+    if (!isFinite(valor) || valor < 1 || Math.abs(valor - Math.round(valor)) > 1e-6) return null;
+    return Math.round(valor);
+  }
+  var s = String(valor).replace(/\s+/g, ' ').trim();
+  var m = s.match(/^0*([1-9]\d*)(?:[.,]0+)?$/);
+  return m ? parseInt(m[1], 10) : null;
+}
+
 function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
   if (!p || typeof p !== 'object') return null;
   var id = String(p.id || '').replace(/[^0-9A-Za-z_.-]/g, '').slice(0, 120);
@@ -1550,8 +1561,17 @@ function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
     var pend = (pendRaw === undefined || pendRaw === null)
       ? Math.max(0, tot - ent)
       : Math.max(0, Number(String(pendRaw).replace(',', '.')) || 0);
-    items.push({
-      linea: String(it.linea || '').replace(/\s+/g, ' ').trim().slice(0, 24),
+    var lineaNorm = normalizarLineaProyecto_(it.linea);
+    var origen = [];
+    if (Array.isArray(it.lineas_origen)) {
+      for (var oi = 0; oi < it.lineas_origen.length; oi++) {
+        var on = normalizarLineaProyecto_(it.lineas_origen[oi]);
+        if (on !== null && origen.indexOf(on) < 0) origen.push(on);
+      }
+      origen.sort(function (a, b) { return a - b; });
+    }
+    var itemNorm = {
+      linea: lineaNorm,
       matricula: mat,
       descripcion: String(it.descripcion || '').replace(/\s+/g, ' ').trim().slice(0, 200),
       um: String(it.um || 'Pieza').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Pieza',
@@ -1559,7 +1579,21 @@ function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
       cantidad_total: Math.round(tot * 1000) / 1000,
       cantidad_entregada_pdf: Math.round(ent * 1000) / 1000,
       cantidad_pendiente_pdf: Math.round(pend * 1000) / 1000
-    });
+    };
+    if (origen.length > 1) itemNorm.lineas_origen = origen;
+    items.push(itemNorm);
+  }
+  var lineasUsadas = {};
+  for (var lu = 0; lu < items.length; lu++) {
+    if (items[lu].linea !== null) lineasUsadas[items[lu].linea] = true;
+  }
+  for (var li = 0; li < items.length; li++) {
+    if (items[li].linea === null) {
+      var sig = li + 1;
+      while (lineasUsadas[sig]) sig++;
+      lineasUsadas[sig] = true;
+      items[li].linea = sig;
+    }
   }
   if (!items.length) return null;
   return {
