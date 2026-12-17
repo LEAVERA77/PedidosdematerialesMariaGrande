@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Genera src/catalogos.js con los planes oficiales de ENERSA subidos al repositorio:
+Genera src/catalogos.js con los planes oficiales subidos al repositorio:
 
     Plan_de_Cuentas.xlsx              → cuentas contables       (880)
     Plan de Centros de Costos.xlsx    → centros de costo        (243)
-    Plan_de_Usos.xls                  → usos                    (423)
-    Plan de Ubicaciones Geograficas.xls → ubicaciones geográficas (158)
+    Plan_de_Usos.xlsx                 → usos                    (402)
+    Plan de Ubicaciones Geograficas.xlsx → ubicaciones geográficas (169)
 
 Esos archivos son la única fuente de verdad de la imputación:
 
@@ -196,13 +196,13 @@ def main() -> int:
     hoy = dt.date.today().isoformat()
     partes = [
         '/**',
-        ' * ENERSA · PLANES OFICIALES (generado por scripts/generar_catalogos.py)',
+        ' * PLANES OFICIALES (generado por scripts/generar_catalogos.py)',
         ' * =====================================================================',
         ' * Fuente: los cuatro planes subidos al repositorio.',
         ' *   Plan_de_Cuentas.xlsx                → CATALOGO_CUENTAS',
         ' *   Plan de Centros de Costos.xlsx      → CATALOGO_CENTROS',
-        ' *   Plan_de_Usos.xls                    → CATALOGO_USOS',
-        ' *   Plan de Ubicaciones Geograficas.xls → CATALOGO_UBICACIONES',
+        ' *   Plan_de_Usos.xlsx                   → CATALOGO_USOS',
+        ' *   Plan de Ubicaciones Geograficas.xlsx → CATALOGO_UBICACIONES',
         ' *',
         ' * NO EDITAR A MANO: volver a correr  python scripts/generar_catalogos.py',
         ' */',

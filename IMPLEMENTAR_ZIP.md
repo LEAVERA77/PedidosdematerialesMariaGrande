@@ -136,8 +136,8 @@ publiques. Este paso se hace en el navegador, no en PowerShell.
    ```js
    const GH_TOKEN = 'github_pat_...';     // tiene que estar tu token, no vacío
    const MAILS_POR_LEGAJO = {
-     '10486': 'GGRIMALDI@ENERSA.COM.AR',
-     '13871': 'JESTEBEN@ENERSA.COM.AR',
+     '10486': 'usuario1@ejemplo.com',
+     '13871': 'usuario2@ejemplo.com',
    ```
    Si `GH_TOKEN` quedó vacío, volvé a pegarlo y completalo.
 6. **Ctrl+S** para guardar.
@@ -169,10 +169,8 @@ Tiene que mostrar:
 
 ```
 version            : 2.0
-destinatarios_fijos: LVERA@ENERSA.COM.AR, FMAIER@ENERSA.COM.AR,
-                     LMATEO@ENERSA.COM.AR, EECKERT@ENERSA.COM.AR,
-                     GGRIMALDI@ENERSA.COM.AR, RGIMENEZ@ENERSA.COM.AR,
-                     JESTEBEN@ENERSA.COM.AR
+destinatarios_fijos: almacen@ejemplo.com, admin1@ejemplo.com,
+                     admin2@ejemplo.com, admin3@ejemplo.com
 mails_por_legajo   : 10246=LVERA@..., 10486=GGRIMALDI@..., 11123=EECKERT@...,
                      12684=FMAIER@..., 13870=RGIMENEZ@..., 13871=JESTEBEN@...,
                      16088=LMATEO@...

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ENERSA · Pedidos de Materiales · Almacén María Grande
+Pedidos de Materiales · Almacén María Grande
 ----------------------------------------------------------------------------
 Lógica de la GitHub Action. Recibe el pedido por la variable de entorno DATOS
 (client_payload del repository_dispatch) y ESCRITURA SIEMPRE total o nada:
@@ -33,8 +33,8 @@ from openpyxl.utils import get_column_letter
 
 RAIZ = Path(__file__).resolve().parent.parent
 REGISTRO = RAIZ / "Pedidos_Maria_Grande.xlsx"
-MAESTRO = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
-MAESTRO_XLS = RAIZ / "Maestro de matrículas ENERSA 2026.xls"  # respaldo (formato viejo)
+MAESTRO = RAIZ / "Maestro de matrículas 2026.xlsx"
+MAESTRO_XLS = RAIZ / "Maestro de matrículas 2026.xls"  # respaldo (formato viejo)
 INDICE_PROYECTOS = RAIZ / "proyectos" / "indice.json"
 
 COLUMNAS_PROYECTO_EXTRA = ["PROYECTO_ID", "REFERENCIA_PROYECTO", "PDF_VERSION"]
@@ -50,13 +50,12 @@ ADMIN_LEGAJOS = {"12684", "16088", "10246"}
 ENCARGADO_LEGAJOS = {"11123"}
 # Pueden despachar el encargado de suministro y los administradores.
 PUEDEN_DESPACHAR = ADMIN_LEGAJOS | ENCARGADO_LEGAJOS
-DESTINATARIOS_MAIL = ["EECKERT@ENERSA.COM.AR", "LMATEO@ENERSA.COM.AR",
-                      "FMAIER@ENERSA.COM.AR", "LVERA@ENERSA.COM.AR"]
+DESTINATARIOS_MAIL: list[str] = []  # sin uso; los mails reales viven en Apps Script Properties
 # Cantidad de ítems: sin límite (el formato de mails e imputación lo hace válido)
 MAX_ITEMS = 0
 MAX_CANTIDAD = 999999.0
 
-# Planes oficiales de ENERSA (los mismos Excel que usa la app).
+# Planes oficiales (los mismos Excel que usa la app).
 PLAN_CUENTAS = RAIZ / "Plan_de_Cuentas.xlsx"
 PLAN_CENTROS = RAIZ / "Plan de Centros de Costos.xlsx"
 PLAN_USOS = RAIZ / "Plan_de_Usos.xls"
@@ -1034,7 +1033,7 @@ def armar_mail_pedido(nro, pedido) -> str:
     total_enviado = sum(float(i.get("cantidad") or 0) for i in items_enviados)
     return (
         f"PEDIDO DE MATERIALES {nro}\n"
-        f"Almacén María Grande · ENERSA\n"
+        f"Almacén María Grande\n"
         f"{'-' * 62}\n"
         f"Solicitante : {pedido['empleado']} (Leg. {pedido['legajo']})\n"
         f"Fecha       : {pedido['fecha']}\n"
@@ -1064,7 +1063,7 @@ def armar_mail_entrega(reg) -> str:
     ]
     return (
         f"ENTREGA DE MATERIALES · PEDIDO {reg['nro']} · REMITO {reg['remito']}\n"
-        f"Almacén María Grande · ENERSA\n"
+        f"Almacén María Grande\n"
         f"{'-' * 62}\n"
         f"Solicitante : {reg['empleado']} (Leg. {reg['legajo']})\n"
         f"Obra        : {reg['obra']}\n"

@@ -3,7 +3,7 @@
 """
 Camino corto cuando cambia el maestro de matrículas:
 
-  1. Convierte "Maestro de matrículas ENERSA 2026.xls" (si existiera en formato
+  1. Convierte "Maestro de matrículas 2026.xls" (si existiera en formato
      viejo) a .xlsx cuando todavía no está el .xlsx.
   2. Regenera la lista de respaldo (src/maestro.js).
   3. Vuelve a armar index.html.
@@ -12,7 +12,7 @@ Uso:
     python scripts/actualizar_maestro.py
 
 Si preferís editar el maestro en Excel, guardalo directamente como .xlsx con el
-nombre "Maestro de matrículas ENERSA 2026.xlsx" y ejecutá este script igual: el
+nombre "Maestro de matrículas 2026.xlsx" y ejecutá este script igual: el
 paso 1 se saltea solo.
 """
 from __future__ import annotations
@@ -22,8 +22,8 @@ import sys
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-XLS = RAIZ / "Maestro de matrículas ENERSA 2026.xls"
-XLSX = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
+XLS = RAIZ / "Maestro de matrículas 2026.xls"
+XLSX = RAIZ / "Maestro de matrículas 2026.xlsx"
 
 
 def convertir_xls() -> None:

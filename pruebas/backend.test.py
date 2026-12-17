@@ -54,7 +54,7 @@ tmp = Path(tempfile.mkdtemp(prefix='pedidos_test_'))
 try:
     # --- Registro inicial de prueba (mismo generador que el real) ----------
     mod.REGISTRO = tmp / 'Pedidos_Maria_Grande.xlsx'
-    mod.MAESTRO = RAIZ / 'Maestro de matrículas ENERSA 2026.xlsx'
+    mod.MAESTRO = RAIZ / 'Maestro de matrículas 2026.xlsx'
 
     import crear_registro_inicial as inicial
     inicial.REGISTRO = mod.REGISTRO

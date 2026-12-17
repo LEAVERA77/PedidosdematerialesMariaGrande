@@ -1,11 +1,11 @@
 /**
- * ENERSA · PLANES OFICIALES (generado por scripts/generar_catalogos.py)
+ * PLANES OFICIALES (generado por scripts/generar_catalogos.py)
  * =====================================================================
  * Fuente: los cuatro planes subidos al repositorio.
  *   Plan_de_Cuentas.xlsx                → CATALOGO_CUENTAS
  *   Plan de Centros de Costos.xlsx      → CATALOGO_CENTROS
- *   Plan_de_Usos.xls                    → CATALOGO_USOS
- *   Plan de Ubicaciones Geograficas.xls → CATALOGO_UBICACIONES
+ *   Plan_de_Usos.xlsx                   → CATALOGO_USOS
+ *   Plan de Ubicaciones Geograficas.xlsx → CATALOGO_UBICACIONES
  *
  * NO EDITAR A MANO: volver a correr  python scripts/generar_catalogos.py
  */
@@ -127,7 +127,7 @@
         {"codigo": "1040200", "nombre": "Documentos A Cobrar En Me"},
         {"codigo": "1041100", "nombre": "Deudores Varios"},
         {"codigo": "1041102", "nombre": "Ds. Por Alquiler De Postacion"},
-        {"codigo": "1041103", "nombre": "Vuelto a favor ENERSA"},
+        {"codigo": "1041103", "nombre": "Vuelto a favor"},
         {"codigo": "1041104", "nombre": "Deudores Por Otros Conceptos"},
         {"codigo": "1041105", "nombre": "Secret.De Energia-Aporte Fedei"},
         {"codigo": "1041106", "nombre": "Dev. por otros conceptos OPEN"},
@@ -159,7 +159,7 @@
         {"codigo": "1042109", "nombre": "Iva - C.Fiscal Otros Conceptos"},
         {"codigo": "1042110", "nombre": "Iva - Comisiones"},
         {"codigo": "1042111", "nombre": "Retenciones IVA RG - AFIP - 18"},
-        {"codigo": "1042112", "nombre": "Saldo Iva A Favor ENERSA"},
+        {"codigo": "1042112", "nombre": "Saldo Iva A Favor"},
         {"codigo": "1042113", "nombre": "Crédito Imp.s/Débitos-Créditos en Cta.Cte."},
         {"codigo": "1042114", "nombre": "Crédito Fiscal sobre Contribución Patronal"},
         {"codigo": "1042115", "nombre": "Retenciones IVA RG-DGI -3130 (Bancos)"},
@@ -362,7 +362,7 @@
         {"codigo": "2010118", "nombre": "Bco.HSBC Pná - Ch.Diferidos"},
         {"codigo": "2010119", "nombre": "Otras Cuentas A Pagar"},
         {"codigo": "2010121", "nombre": "Proveedores Internos a Pagar"},
-        {"codigo": "2010125", "nombre": "Fondos Cooperación Técnica ATN/OC-10551-AR ENERSA"},
+        {"codigo": "2010125", "nombre": "Fondos Cooperación Técnica ATN/OC-10551-AR"},
         {"codigo": "2010126", "nombre": "Fondos Cooperación Técnica ATN/OC-10551-AR Secretaría Energía"},
         {"codigo": "2010127", "nombre": "Fondos Contrato Préstamo BID 1914/OC-AR"},
         {"codigo": "2010128", "nombre": "Reintegro Industrial Dec 2922/12 GOB"},
@@ -690,11 +690,11 @@
         {"codigo": "5219100", "nombre": "Estudios Técnicos Básicos y de Ejecución ET 500/132 KV"},
         {"codigo": "5219200", "nombre": "Estudios Técnicos Básicos Cierre Norte La Paz_Los Conquistadores"},
         {"codigo": "5219300", "nombre": "Revisión Supervisión, cumplimiento y Resultados BID"},
-        {"codigo": "5219400", "nombre": "Planeamiento ENERSA DataWarehousing"},
+        {"codigo": "5219400", "nombre": "Planeamiento DataWarehousing"},
         {"codigo": "5219500", "nombre": "Revisión Mod Empresarial Cont Regulat_ABC_Est Tarifa"},
-        {"codigo": "5219600", "nombre": "Modernización ENERSA ITIL_CMMI"},
-        {"codigo": "5219700", "nombre": "Modernización ENERSA Planif Estratégica y CMI"},
-        {"codigo": "5219800", "nombre": "Modernización ENERSA Log y Servic"},
+        {"codigo": "5219600", "nombre": "Modernización ITIL_CMMI"},
+        {"codigo": "5219700", "nombre": "Modernización Planif Estratégica y CMI"},
+        {"codigo": "5219800", "nombre": "Modernización Log y Servic"},
         {"codigo": "5219900", "nombre": "Otros Servicios de Terceros"},
         {"codigo": "5230000", "nombre": "Operaciones"},
         {"codigo": "5230100", "nombre": "Operaciones EETT,LAT y SSEE"},
@@ -1607,11 +1607,11 @@
         {"codigo": "S310", "nombre": "General Zona Oeste"},
     ];
 
-    const META = {'generado': '2026-12-03', 'detalle': [
+    const META = {'generado': '2026-12-17', 'detalle': [
         {'clave': 'cuentas', 'archivo': "Plan_de_Cuentas.xlsx", 'registros': 815, 'activos': 815, 'reporte': "22-AUG-2023 10:24"},
         {'clave': 'centros', 'archivo': "Plan de Centros de Costos.xlsx", 'registros': 197, 'activos': 197, 'reporte': "04-AUG-2023 07:59"},
-        {'clave': 'usos', 'archivo': "Plan_de_Usos.xls", 'registros': 402, 'activos': 395, 'reporte': ""},
-        {'clave': 'ubicaciones', 'archivo': "Plan de Ubicaciones Geograficas.xls", 'registros': 169, 'activos': 169, 'reporte': ""},
+        {'clave': 'usos', 'archivo': "Plan_de_Usos.xlsx", 'registros': 402, 'activos': 395, 'reporte': ""},
+        {'clave': 'ubicaciones', 'archivo': "Plan de Ubicaciones Geograficas.xlsx", 'registros': 169, 'activos': 169, 'reporte': ""},
     ]};
 
     global.CATALOGO_CUENTAS = CATALOGO_CUENTAS;

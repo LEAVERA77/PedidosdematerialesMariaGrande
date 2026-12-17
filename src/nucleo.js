@@ -1,5 +1,5 @@
 /**
- * ENERSA · Pedido de Materiales · Almacén María Grande
+ * Pedido de Materiales · Almacén María Grande
  * NÚCLEO — lógica pura, sin DOM. Se usa en el navegador (index.html) y en las pruebas.
  * ---------------------------------------------------------------------------
  * - normalización de textos (sin acentos, sin mayúsculas, sin signos)

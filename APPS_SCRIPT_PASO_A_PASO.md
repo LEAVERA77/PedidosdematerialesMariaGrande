@@ -79,9 +79,9 @@ https://script.google.com/macros/s/TU_ID/exec
 Tiene que responder algo así:
 
 ```json
-{"ok":true,"servicio":"ENERSA Pedido de Materiales - Almacén María Grande","version":"2.0",
+{"ok":true,"servicio":"Pedido de Materiales - Almacén María Grande","version":"2.0",
  "configurado":true,"encargado_suministro":"11123",
- "destinatarios":"EECKERT@ENERSA.COM.AR, LMATEO@ENERSA.COM.AR, FMAIER@ENERSA.COM.AR, LVERA@ENERSA.COM.AR",
+ "destinatarios":"almacen@ejemplo.com, admin1@ejemplo.com, admin2@ejemplo.com, admin3@ejemplo.com",
  "repo":"LEAVERA77/PedidosdematerialesMariaGrande"}
 ```
 

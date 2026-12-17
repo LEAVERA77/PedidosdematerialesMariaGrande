@@ -15,8 +15,21 @@ let pasan = 0, fallan = 0;
 const ok = (c, m) => { if (c) { pasan++; console.log('  \u2713 ' + m); } else { fallan++; console.log('  \u2717 ' + m); } };
 
 /** Arma un Apps Script en memoria con las APIs de Google simuladas. */
+const PROPS_MAIL_MOCK = {
+  MAILS_POR_LEGAJO_JSON: JSON.stringify({
+    '10246': 'LVERA@EJEMPLO.LOCAL',
+    '10486': 'GGRIMALDI@EJEMPLO.LOCAL',
+    '11123': 'EECKERT@EJEMPLO.LOCAL',
+    '12684': 'FMAIER@EJEMPLO.LOCAL',
+    '13870': 'RGIMENEZ@EJEMPLO.LOCAL',
+    '13871': 'JESTEBEN@EJEMPLO.LOCAL',
+    '16088': 'LMATEO@EJEMPLO.LOCAL'
+  }),
+  CASILLAS_ALMACEN: 'EECKERT@EJEMPLO.LOCAL',
+  CASILLAS_ADMIN: 'LVERA@EJEMPLO.LOCAL,FMAIER@EJEMPLO.LOCAL,LMATEO@EJEMPLO.LOCAL'
+};
 function taller() {
-  const props = {};
+  const props = Object.assign({}, PROPS_MAIL_MOCK);
   const enviados = [];
   const ctx = {
     Logger: { log: () => {} },
@@ -80,8 +93,8 @@ console.log('\n\u2022 Aprobación: el solicitante recibe el detalle');
 
   const r = t.llamar('enviarMailEntrega_')(completos);
   ok(r.enviado === true, 'el mail sale');
-  ok(r.para.indexOf('FMAIER@ENERSA.COM.AR') >= 0, 'FMAIER@ENERSA.COM.AR está entre los destinatarios');
-  ok(r.para.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'y el almacenista también, como respaldo');
+  ok(r.para.indexOf('FMAIER@EJEMPLO.LOCAL') >= 0, 'FMAIER@EJEMPLO.LOCAL está entre los destinatarios');
+  ok(r.para.indexOf('EECKERT@EJEMPLO.LOCAL') >= 0, 'y el almacenista también, como respaldo');
   ok(r.para.length === 2, 'sin administradores ni terceros (' + r.para.length + ' casillas)');
 
   const mail = t.enviados[0];
@@ -107,7 +120,7 @@ console.log('\n\u2022 Si el navegador ya manda el legajo, no se duplica');
   });
   const r = t.llamar('enviarMailEntrega_')(d);
   ok(r.para.length === new Set(r.para).size, 'las casillas no se repiten');
-  ok(r.para[0] === 'FMAIER@ENERSA.COM.AR', 'el solicitante va primero');
+  ok(r.para[0] === 'FMAIER@EJEMPLO.LOCAL', 'el solicitante va primero');
 }
 
 // ---------------------------------------------------------------------------
@@ -122,7 +135,7 @@ console.log('\n\u2022 Solicitante sin casilla configurada');
   ok(d.legajo_pedido === '12065', 'igual resuelve el legajo');
   ok(t.llamar('mailDeLegajo_')('12065') === '', 'pero no tiene casilla');
   const r = t.llamar('enviarMailEntrega_')(d);
-  ok(r.para.length === 1 && r.para[0] === 'EECKERT@ENERSA.COM.AR',
+  ok(r.para.length === 1 && r.para[0] === 'EECKERT@EJEMPLO.LOCAL',
      'el almacenista igual se entera de la entrega');
 }
 

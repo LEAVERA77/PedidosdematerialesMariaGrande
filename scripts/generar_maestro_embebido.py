@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """
 Regenera src/maestro.js (lista de respaldo del buscador) a partir del
-"Maestro de matrículas ENERSA 2026.xlsx".
+"Maestro de matrículas 2026.xlsx".
 
 Uso:
     python scripts/generar_maestro_embebido.py
@@ -19,7 +19,7 @@ from pathlib import Path
 from openpyxl import load_workbook
 
 RAIZ = Path(__file__).resolve().parent.parent
-MAESTRO = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
+MAESTRO = RAIZ / "Maestro de matrículas 2026.xlsx"
 DESTINO = RAIZ / "src" / "maestro.js"
 
 

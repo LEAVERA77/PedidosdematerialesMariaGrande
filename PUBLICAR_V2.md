@@ -56,9 +56,9 @@ index.html                              ← ya generado (481 KB)
 Pedidos_Maria_Grande.xlsx               ← registro vacío (18 + 12 columnas)
 Plan_de_Cuentas.xlsx                    ← plan oficial de cuentas (815)
 Plan de Centros de Costos.xlsx          ← plan oficial de centros de costo (197)
-Plan_de_Usos.xls                        ← plan oficial de usos (402)
-Plan de Ubicaciones Geograficas.xls     ← plan oficial de ubicaciones (158)
-Maestro de matrículas ENERSA 2026.xlsx  ← maestro del buscador
+Plan_de_Usos.xlsx                        ← plan oficial de usos (402)
+Plan de Ubicaciones Geograficas.xlsx     ← plan oficial de ubicaciones (158)
+Maestro de matrículas 2026.xlsx  ← maestro del buscador
 src\catalogos.js                        ← planes embebidos (generado)
 apps-script\Code.gs                     ← backend con mails y legajo 11123
 scripts\procesar_pedido.py              ← entrega por línea, remito y validaciones
@@ -147,8 +147,7 @@ Los destinatarios y el encargado ya vienen cargados:
 ```js
 const ADMIN_LEGAJOS     = ['12684', '16088', '10246'];
 const ENCARGADO_LEGAJOS = ['11123'];   // ECKERT, ENZO EMANUEL
-const DESTINATARIOS = ['EECKERT@ENERSA.COM.AR', 'LMATEO@ENERSA.COM.AR',
-                       'FMAIER@ENERSA.COM.AR', 'LVERA@ENERSA.COM.AR'];
+// Configurar las casillas reales en Script Properties (MAILS_POR_LEGAJO_JSON, CASILLAS_ALMACEN, CASILLAS_ADMIN).
 ```
 
 4. **Implementar → Administrar implementaciones → ✏️ → Nueva versión**

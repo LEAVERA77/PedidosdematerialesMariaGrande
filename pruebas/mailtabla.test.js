@@ -12,10 +12,24 @@ const CODIGO = fs.readFileSync(path.join(RAIZ, 'apps-script', 'Code.gs'), 'utf8'
 let pasan = 0, fallan = 0;
 const ok = (cond, msj) => { if (cond) { pasan++; console.log('  \u2713 ' + msj); } else { fallan++; console.log('  \u2717 ' + msj); } };
 
+const PROPS_MAIL_MOCK = {
+  MAILS_POR_LEGAJO_JSON: JSON.stringify({
+    '10246': 'LVERA@EJEMPLO.LOCAL',
+    '10486': 'GGRIMALDI@EJEMPLO.LOCAL',
+    '11123': 'EECKERT@EJEMPLO.LOCAL',
+    '12684': 'FMAIER@EJEMPLO.LOCAL',
+    '13870': 'RGIMENEZ@EJEMPLO.LOCAL',
+    '13871': 'JESTEBEN@EJEMPLO.LOCAL',
+    '16088': 'LMATEO@EJEMPLO.LOCAL'
+  }),
+  CASILLAS_ALMACEN: 'EECKERT@EJEMPLO.LOCAL',
+  CASILLAS_ADMIN: 'LVERA@EJEMPLO.LOCAL,FMAIER@EJEMPLO.LOCAL,LMATEO@EJEMPLO.LOCAL'
+};
 function ejecutar(guion, datos) {
   const capturado = {};
   const ctx = {
     Logger: { log: () => {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in PROPS_MAIL_MOCK ? PROPS_MAIL_MOCK[k] : null), setProperty: () => {} }) },
     Utilities: { computeDigest: () => [0], DigestAlgorithm: { SHA_256: 1 }, Charset: { UTF_8: 1 } },
     MailApp: {
       sendEmail: (para, asunto, cuerpo, opciones) => {
@@ -27,7 +41,7 @@ function ejecutar(guion, datos) {
     UrlFetchApp: { fetch: () => ({ getResponseCode: () => 204, getContentText: () => '' }) },
     ContentService: { MimeType: { JSON: 'json' }, createTextOutput: (t) => ({ setMimeType: () => t }) },
     SpreadsheetApp: { openById: () => ({ getSheetByName: () => null, insertSheet: () => null }) },
-    Session: { getEffectiveUser: () => ({ getEmail: () => 'test@enersa.com.ar' }) },
+    Session: { getEffectiveUser: () => ({ getEmail: () => 'test@ejemplo.local' }) },
     console
   };
   ctx.globalThis = ctx;
@@ -84,9 +98,9 @@ console.log('\n\u2022 Datos del pedido en el mail');
 
 console.log('\n\u2022 Un solo destinatario: el almacenista');
 ok(r.para.split(',').length === 1, 'el mail del pedido va a una casilla (' + r.para.split(',').length + ')');
-ok(r.para.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'va al encargado de suministro (Leg. 11123)');
-ok(r.para.indexOf('LVERA@ENERSA.COM.AR') < 0, 'NO se copia al solicitante');
-ok(r.para.indexOf('GGRIMALDI@ENERSA.COM.AR') < 0, 'NO se copia al resto de la lista');
+ok(r.para.indexOf('EECKERT@EJEMPLO.LOCAL') >= 0, 'va al encargado de suministro (Leg. 11123)');
+ok(r.para.indexOf('LVERA@EJEMPLO.LOCAL') < 0, 'NO se copia al solicitante');
+ok(r.para.indexOf('GGRIMALDI@EJEMPLO.LOCAL') < 0, 'NO se copia al resto de la lista');
 
 console.log('\n\u2022 Mail de entrega: tabla con pedido / entregado / pendiente');
 r = ejecutar('enviarMailEntrega_(__datos)', {

@@ -1,5 +1,5 @@
 /**
- * ENERSA · Pedido de Materiales · Almacén María Grande
+ * Pedido de Materiales · Almacén María Grande
  * Google Apps Script — BACKEND
  * ===========================================================================
  * Reemplazá el contenido de tu proyecto de Apps Script por este archivo y
@@ -42,7 +42,7 @@ const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · en
  * acciones siguen pasando por puedeDespachar_ (que no los incluye).
  */
 const SUPERVISOR_LEGAJOS = ['10486', '13871', '13870']; // GRIMALDI · ESTEBENET · GIMENEZ
-const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
+const NOMBRE_ALMACEN = 'Almacén María Grande';
 
 /**
  * MAILS POR LEGAJO
@@ -54,13 +54,17 @@ const NOMBRE_ALMACEN = 'Almacén María Grande · ENERSA';
  * El solicitante no recibe copia de su propio pedido: el aviso va del
  * solicitante al almacén, en una sola dirección.
  *
- * Si alguien cambia de casilla, se actualiza SOLO esta lista y no hay que tocar
- * el código. Para sumar un legajo nuevo: 'LEGAJO': 'MAIL@ENERSA.COM.AR',
+ * Por privacidad, las casillas reales NO se guardan en el repositorio público:
+ * se cargan en Propiedades del script (Script Properties) de Apps Script:
+ *   · MAILS_POR_LEGAJO_JSON → '{"10246":"correo@ejemplo.com",...}'
+ *   · CASILLAS_ALMACEN      → 'almacen@ejemplo.com'
+ *   · CASILLAS_ADMIN        → 'admin1@ejemplo.com,admin2@ejemplo.com'
+ * Si una propiedad no está definida, se usa como respaldo lo cargado abajo.
  */
 const MAILS_POR_LEGAJO = {
-  '10246': 'LVERA@ENERSA.COM.AR',     // VERA, LEANDRO FEDERICO      (admin)
-  '10486': 'GGRIMALDI@ENERSA.COM.AR', // GRIMALDI, GABRIEL
-  '11123': 'EECKERT@ENERSA.COM.AR',   // ECKERT, ENZO EMANUEL        (encargado de suministro)
+  '10246': '',                        // VERA, LEANDRO FEDERICO      (admin)
+  '10486': '',                        // GRIMALDI, GABRIEL
+  '11123': '',                        // ECKERT, ENZO EMANUEL        (encargado de suministro)
   '11166': '',                        // OLGIATTI, DUILIO JOAQUIN
   '11188': '',                        // CIARROCA, ENZO SIMON
   '11339': '',                        // CESARIO, LEANDRO IVAN
@@ -74,11 +78,11 @@ const MAILS_POR_LEGAJO = {
   '12324': '',                        // RETAMAR, CARLOS HERNAN
   '12325': '',                        // NUÑEZ, HECTOR EDUARDO
   '12663': '',                        // MONZÓN, HUGO CESAR
-  '12684': 'FMAIER@ENERSA.COM.AR',    // MAIER, FERNANDO             (admin)
+  '12684': '',                        // MAIER, FERNANDO             (admin)
   '13810': '',                        // ISAAC, LEANDRO
-  '13870': 'RGIMENEZ@ENERSA.COM.AR',  // GIMENEZ, ROSENDO EMANUEL
-  '13871': 'JESTEBEN@ENERSA.COM.AR',  // ESTEBENET, JONATHAN
-  '16088': 'LMATEO@ENERSA.COM.AR',    // MATEO, LUCAS JUAN MARCOS    (admin)
+  '13870': '',                        // GIMENEZ, ROSENDO EMANUEL
+  '13871': '',                        // ESTEBENET, JONATHAN
+  '16088': '',                        // MATEO, LUCAS JUAN MARCOS    (admin)
   '17902': '',                        // ALBARENQUE, FERNANDO
   '18286': '',                        // MIGNOLA, LUIS GABRIEL
   '18287': '',                        // FERNANDEZ, ARIEL ROBERTO FABIAN
@@ -129,19 +133,57 @@ const NOMBRES_POR_LEGAJO = {
   '18406': 'LARA, DIEGO VALENTIN'
 };
 
-const CASILLAS_ALMACEN = [
-  'EECKERT@ENERSA.COM.AR'     // ECKERT, ENZO EMANUEL · Leg. 11123 · encargado de suministro
-];
+const CASILLAS_ALMACEN = [];
 
 /** Se mantiene el nombre viejo apuntando al nuevo, por compatibilidad. */
 const CASILLAS_FIJAS = CASILLAS_ALMACEN;
 
 /** Solo los administradores (para los avisos de permiso). */
-const CASILLAS_ADMIN = [
-  'LVERA@ENERSA.COM.AR',
-  'FMAIER@ENERSA.COM.AR',
-  'LMATEO@ENERSA.COM.AR'
-];
+const CASILLAS_ADMIN = [];
+
+var CACHE_CONFIG_MAILS_ = null;
+
+/**
+ * Lee las casillas reales desde Script Properties (si existen) y cae en
+ * los arreglos/mapas locales vacíos para que nunca figuren en GitHub.
+ */
+function obtenerConfigMails_() {
+  if (CACHE_CONFIG_MAILS_) return CACHE_CONFIG_MAILS_;
+  var mapa = {};
+  Object.keys(MAILS_POR_LEGAJO).forEach(function (k) {
+    var v = String(MAILS_POR_LEGAJO[k] || '').trim().toUpperCase();
+    if (v) mapa[norm_(k)] = v;
+  });
+  var almacen = CASILLAS_ALMACEN.map(function (m) { return String(m || '').trim().toUpperCase(); }).filter(Boolean);
+  var admin = CASILLAS_ADMIN.map(function (m) { return String(m || '').trim().toUpperCase(); }).filter(Boolean);
+  try {
+    if (typeof PropertiesService !== 'undefined' && PropertiesService && PropertiesService.getScriptProperties) {
+      var sp = PropertiesService.getScriptProperties();
+      var rawMapa = sp.getProperty('MAILS_POR_LEGAJO_JSON');
+      if (rawMapa) {
+        var parsed = JSON.parse(rawMapa);
+        if (parsed && typeof parsed === 'object') {
+          Object.keys(parsed).forEach(function (k) {
+            var v = String(parsed[k] || '').trim().toUpperCase();
+            if (v) mapa[norm_(k)] = v;
+          });
+        }
+      }
+      var rawAlm = sp.getProperty('CASILLAS_ALMACEN');
+      if (rawAlm) {
+        almacen = String(rawAlm).split(/[;,\n]+/).map(function (m) { return m.trim().toUpperCase(); }).filter(Boolean);
+      }
+      var rawAdm = sp.getProperty('CASILLAS_ADMIN');
+      if (rawAdm) {
+        admin = String(rawAdm).split(/[;,\n]+/).map(function (m) { return m.trim().toUpperCase(); }).filter(Boolean);
+      }
+    }
+  } catch (err) {
+    Logger.log('Aviso leyendo Script Properties de mails: ' + err);
+  }
+  CACHE_CONFIG_MAILS_ = { mapa: mapa, almacen: almacen, admin: admin };
+  return CACHE_CONFIG_MAILS_;
+}
 
 /**
  * PLANES OFICIALES DE IMPUTACIÓN
@@ -358,19 +400,17 @@ function doGet(e) {
       })()
     });
   }
+  var cfgMails = obtenerConfigMails_();
   return json_({
     ok: true,
-    servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
-        version: '2.5',
+    servicio: 'Pedido de Materiales - Almacén María Grande',
+    version: '2.6',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
-    destinatarios_pedido: CASILLAS_ALMACEN.join(', '),
-    destinatarios_fijos: CASILLAS_ALMACEN.join(', '),
-    destinatarios_admin: CASILLAS_ADMIN.join(', '),
-    mails_por_legajo: Object.keys(MAILS_POR_LEGAJO).filter(function (l) {
-      return !!MAILS_POR_LEGAJO[l];
-    }).map(function (l) { return l + '=' + MAILS_POR_LEGAJO[l]; }).join(', '),
+    mails_configurados: Object.keys(cfgMails.mapa).length,
+    destinatarios_pedido_cantidad: cfgMails.almacen.length,
+    destinatarios_admin_cantidad: cfgMails.admin.length,
     cuota_mails_restante: (function () {
       try { return MailApp.getRemainingDailyQuota(); } catch (x) { return 'no disponible'; }
     })(),
@@ -704,19 +744,20 @@ function nombreUso_(codigo) {
  * El solicitante NUNCA recibe copia de su propio pedido.
  */
 function destinatarios_(legajos, tipo) {
+  var cfg = obtenerConfigMails_();
   var clase = String(tipo || 'pedido');
   var lista = [];
 
   if (clase === 'pedido') {
-    lista = CASILLAS_ALMACEN.slice();
+    lista = cfg.almacen.slice();
   } else {
     // el solicitante primero: es a quien le interesa saber que se despachó
     (legajos || []).forEach(function (legajo) {
       var mail = mailDeLegajo_(legajo);
       if (mail) lista.push(mail);
     });
-    lista = lista.concat(CASILLAS_ALMACEN);
-    if (clase === 'anulacion') lista = lista.concat(CASILLAS_ADMIN);
+    lista = lista.concat(cfg.almacen);
+    if (clase === 'anulacion') lista = lista.concat(cfg.admin);
   }
 
   var vistos = {};
@@ -735,7 +776,8 @@ function destinatariosTodos_(legajos) {
 
 function mailDeLegajo_(legajo) {
   var l = norm_(legajo);
-  return l && MAILS_POR_LEGAJO[l] ? String(MAILS_POR_LEGAJO[l]).toUpperCase().trim() : '';
+  var mapa = obtenerConfigMails_().mapa;
+  return l && mapa[l] ? String(mapa[l]).toUpperCase().trim() : '';
 }
 
 /**
@@ -878,7 +920,8 @@ function buscarSolicitanteEnPlanilla_(nroPedido) {
  * quede con el permiso.
  */
 function autorizarMails() {
-  var destino = CASILLAS_ALMACEN[0];
+  var destino = obtenerConfigMails_().almacen[0];
+  if (!destino) throw new Error('Configurá CASILLAS_ALMACEN en Script Properties primero.');
   MailApp.sendEmail(destino, 'Almacen Maria Grande - permiso de envio habilitado',
       'Si recibis este mail, el script ya tiene permiso para enviar correos.' +
       '\n\nCuota diaria disponible: ' + MailApp.getRemainingDailyQuota() + ' mails.');
@@ -957,7 +1000,7 @@ function mailHtml_(titulo, subtitulo, bloqueDatos, tabla, pieTexto) {
     '<div style="max-width:900px;margin:0 auto;padding:18px 16px;background:#ffffff;">' +
       '<div style="border-bottom:3px solid #14453d;padding-bottom:10px;margin-bottom:14px;">' +
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:10px;letter-spacing:0.12em;' +
-          'text-transform:uppercase;color:#b8621b;font-weight:bold;">ENERSA · Almacén María Grande</div>' +
+          'text-transform:uppercase;color:#b8621b;font-weight:bold;">Almacén María Grande</div>' +
         '<h1 style="font-family:Arial,Helvetica,sans-serif;font-size:19px;color:#14453d;margin:4px 0 2px 0;">' +
           html_(titulo) + '</h1>' +
         '<div style="font-family:Arial,Helvetica,sans-serif;font-size:12px;color:#5f7370;">' +
@@ -994,7 +1037,7 @@ function datosHtml_(pares) {
  * If falla, el error queda también en el registro de ejecución de Apps Script.
  */
 function enviarMail_(asunto, cuerpo, destinatarios, respuestaA, htmlBody) {
-  var para = destinatarios || CASILLAS_FIJAS.slice();
+  var para = destinatarios || obtenerConfigMails_().almacen.slice();
   if (!para.length) return { enviado: false, para: [], error: 'sin_destinatarios' };
   var opciones = { name: NOMBRE_ALMACEN };
   if (respuestaA) opciones.replyTo = respuestaA;
@@ -1774,14 +1817,14 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, app_version: '2.5', actualizado_en: '', proyectos: [], eliminados: [] };
+    return { ok: true, version: 1, app_version: '2.6', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
-      app_version: '2.5',
+      app_version: '2.6',
       actualizado_en: String(data.actualizado_en || ''),
       proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
       eliminados: Array.isArray(data.eliminados) ? data.eliminados : []

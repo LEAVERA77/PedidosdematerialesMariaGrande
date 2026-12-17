@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-ENERSA · Pedidos de Materiales · Almacén María Grande
+Pedidos de Materiales · Almacén María Grande
 ----------------------------------------------------------------------------
 Parsea PDFs (y Excel .xls/.xlsx) de materiales pendientes de proyectos y
 actualiza el índice del repositorio: proyectos/indice.json.
@@ -151,7 +151,7 @@ def numero_limpio(n: float) -> int | float:
 
 def cargar_maestro() -> dict[str, tuple[str, str]]:
     """Devuelve {matricula: (descripcion, um)} desde el maestro del repo."""
-    xlsx = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
+    xlsx = RAIZ / "Maestro de matrículas 2026.xlsx"
     if not xlsx.exists():
         return {}
     try:

@@ -33,7 +33,7 @@ def main() -> int:
     tmp = Path(tempfile.mkdtemp(prefix="pedidos_demo_"))
     try:
         procesar.REGISTRO = tmp / "Pedidos_Maria_Grande.xlsx"
-        procesar.MAESTRO = RAIZ / "Maestro de matrículas ENERSA 2026.xlsx"
+        procesar.MAESTRO = RAIZ / "Maestro de matrículas 2026.xlsx"
         inicial.REGISTRO = procesar.REGISTRO
         inicial.main()
 

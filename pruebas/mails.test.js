@@ -8,9 +8,23 @@ const RAIZ = path.resolve(__dirname, '..');
 const codigo = fs.readFileSync(path.join(RAIZ, 'apps-script', 'Code.gs'), 'utf8');
 const enviados = [];
 
+const PROPS_MAIL_MOCK = {
+  MAILS_POR_LEGAJO_JSON: JSON.stringify({
+    '10246': 'LVERA@EJEMPLO.LOCAL',
+    '10486': 'GGRIMALDI@EJEMPLO.LOCAL',
+    '11123': 'EECKERT@EJEMPLO.LOCAL',
+    '12684': 'FMAIER@EJEMPLO.LOCAL',
+    '13870': 'RGIMENEZ@EJEMPLO.LOCAL',
+    '13871': 'JESTEBEN@EJEMPLO.LOCAL',
+    '16088': 'LMATEO@EJEMPLO.LOCAL'
+  }),
+  CASILLAS_ALMACEN: 'EECKERT@EJEMPLO.LOCAL',
+  CASILLAS_ADMIN: 'LVERA@EJEMPLO.LOCAL,FMAIER@EJEMPLO.LOCAL,LMATEO@EJEMPLO.LOCAL'
+};
 function contexto() {
   const ctx = {
     Logger: { log: () => {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in PROPS_MAIL_MOCK ? PROPS_MAIL_MOCK[k] : null), setProperty: () => {} }) },
     Utilities: {
       computeDigest: () => [0, 1, 2],
       DigestAlgorithm: { SHA_256: 'SHA_256' },
@@ -55,13 +69,13 @@ vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido nuevo de VERA (10246)');
 let mail = enviados.pop();
 ok(!!mail, 'envía el mail del pedido');
-ok(mail && mail.to === 'EECKERT@ENERSA.COM.AR', 'va SOLO al almacenista: ' + (mail && mail.to));
-ok(mail && !mail.to.includes('LVERA@ENERSA.COM.AR'), 'no se copia al solicitante en su propio pedido');
-ok(mail && !mail.to.includes('FMAIER@ENERSA.COM.AR'), 'no se copia al admin FMAIER');
-ok(mail && !mail.to.includes('LMATEO@ENERSA.COM.AR'), 'no se copia al admin LMATEO');
-ok(mail && !mail.to.includes('GGRIMALDI@ENERSA.COM.AR'), 'no se copia a GGRIMALDI');
-ok(mail && !mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'no se copia a RGIMENEZ');
-ok(mail && !mail.to.includes('JESTEBEN@ENERSA.COM.AR'), 'no se copia a ESTEBENET');
+ok(mail && mail.to === 'EECKERT@EJEMPLO.LOCAL', 'va SOLO al almacenista: ' + (mail && mail.to));
+ok(mail && !mail.to.includes('LVERA@EJEMPLO.LOCAL'), 'no se copia al solicitante en su propio pedido');
+ok(mail && !mail.to.includes('FMAIER@EJEMPLO.LOCAL'), 'no se copia al admin FMAIER');
+ok(mail && !mail.to.includes('LMATEO@EJEMPLO.LOCAL'), 'no se copia al admin LMATEO');
+ok(mail && !mail.to.includes('GGRIMALDI@EJEMPLO.LOCAL'), 'no se copia a GGRIMALDI');
+ok(mail && !mail.to.includes('RGIMENEZ@EJEMPLO.LOCAL'), 'no se copia a RGIMENEZ');
+ok(mail && !mail.to.includes('JESTEBEN@EJEMPLO.LOCAL'), 'no se copia a ESTEBENET');
 
 // ---------- PEDIDO NUEVO de Giménez (13870) ----------
 ctx = contexto();
@@ -74,9 +88,9 @@ ctx.datos = Object.assign({}, JSON.parse(JSON.stringify({
 vm.runInContext('enviarMailPedido_(datos)', ctx);
 console.log('\n• Pedido nuevo de GIMENEZ (13870)');
 mail = enviados.pop();
-ok(mail && mail.to === 'EECKERT@ENERSA.COM.AR', 'el pedido de GIMENEZ también va solo al almacenista');
-ok(mail && !mail.to.includes('RGIMENEZ@ENERSA.COM.AR'), 'GIMENEZ no recibe copia de su propio pedido');
-ok(mail && !mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores no reciben el pedido nuevo');
+ok(mail && mail.to === 'EECKERT@EJEMPLO.LOCAL', 'el pedido de GIMENEZ también va solo al almacenista');
+ok(mail && !mail.to.includes('RGIMENEZ@EJEMPLO.LOCAL'), 'GIMENEZ no recibe copia de su propio pedido');
+ok(mail && !mail.to.includes('LVERA@EJEMPLO.LOCAL'), 'los administradores no reciben el pedido nuevo');
 
 // ---------- Pedido de GRIMALDI (10486) y de ESTEBENET (13871) ----------
 ['10486|GRIMALDI, GABRIEL|GGRIMALDI', '13871|ESTEBENET, JONATHAN|JESTEBEN'].forEach(function (caso) {
@@ -91,7 +105,7 @@ ok(mail && !mail.to.includes('LVERA@ENERSA.COM.AR'), 'los administradores no rec
   vm.runInContext('enviarMailPedido_(datos)', c);
   console.log('\n• Pedido nuevo de ' + nombre + ' (' + legajo + ')');
   const m = enviados.pop();
-  ok(m && m.to === 'EECKERT@ENERSA.COM.AR', 'va solo al almacenista, no a ' + casilla);
+  ok(m && m.to === 'EECKERT@EJEMPLO.LOCAL', 'va solo al almacenista, no a ' + casilla);
   ok(m && !/undefined/.test(m.to), 'sin casillas vacías');
 });
 
@@ -109,8 +123,8 @@ vm.runInContext('enviarMailEntrega_(datos)', ctx);
 console.log('\n• Entrega (remito)');
 mail = enviados.pop();
 ok(mail && /ENTREGA PEDIDO/.test(mail.asunto), 'asunto del mail de entrega');
-ok(mail && mail.to.includes('LVERA@ENERSA.COM.AR'), 'avisa al solicitante del pedido (10246)');
-ok(mail && mail.to.includes('EECKERT@ENERSA.COM.AR'), 'avisa al encargado que despachó');
+ok(mail && mail.to.includes('LVERA@EJEMPLO.LOCAL'), 'avisa al solicitante del pedido (10246)');
+ok(mail && mail.to.includes('EECKERT@EJEMPLO.LOCAL'), 'avisa al encargado que despachó');
 
 // ---------- legajos sin mail configurado ----------
 ctx = contexto();
@@ -135,17 +149,17 @@ const destinatariosDe = (tipo, legajos) =>
 
 const pedidoNuevo = destinatariosDe('pedido', ['10246']);
 ok(pedidoNuevo.length === 1, 'PEDIDO NUEVO → 1 destinatario (' + pedidoNuevo.length + ')');
-ok(pedidoNuevo[0] === 'EECKERT@ENERSA.COM.AR', 'PEDIDO NUEVO → el almacenista (Leg. 11123)');
+ok(pedidoNuevo[0] === 'EECKERT@EJEMPLO.LOCAL', 'PEDIDO NUEVO → el almacenista (Leg. 11123)');
 
 const entrega = destinatariosDe('entrega', ['10246']);
-ok(entrega.indexOf('LVERA@ENERSA.COM.AR') >= 0, 'ENTREGA → avisa al solicitante del pedido');
-ok(entrega.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'ENTREGA → avisa al almacenista');
+ok(entrega.indexOf('LVERA@EJEMPLO.LOCAL') >= 0, 'ENTREGA → avisa al solicitante del pedido');
+ok(entrega.indexOf('EECKERT@EJEMPLO.LOCAL') >= 0, 'ENTREGA → avisa al almacenista');
 ok(entrega.length === 2, 'ENTREGA → 2 destinatarios, sin administradores (' + entrega.length + ')');
 
 const anulacion = destinatariosDe('anulacion', ['10246']);
-ok(anulacion.indexOf('LVERA@ENERSA.COM.AR') >= 0, 'ANULACIÓN → al solicitante');
-ok(anulacion.indexOf('EECKERT@ENERSA.COM.AR') >= 0, 'ANULACIÓN → al almacenista');
-ok(anulacion.indexOf('FMAIER@ENERSA.COM.AR') >= 0 && anulacion.indexOf('LMATEO@ENERSA.COM.AR') >= 0,
+ok(anulacion.indexOf('LVERA@EJEMPLO.LOCAL') >= 0, 'ANULACIÓN → al solicitante');
+ok(anulacion.indexOf('EECKERT@EJEMPLO.LOCAL') >= 0, 'ANULACIÓN → al almacenista');
+ok(anulacion.indexOf('FMAIER@EJEMPLO.LOCAL') >= 0 && anulacion.indexOf('LMATEO@EJEMPLO.LOCAL') >= 0,
    'ANULACIÓN → suma a los administradores (trazabilidad)');
 
 console.log('\n• Sin repetidos ni vacíos');
@@ -156,7 +170,7 @@ console.log('\n• Sin repetidos ni vacíos');
 });
 
 console.log('\n• El almacenista es el único que despacha');
-ok(pedidoNuevo.indexOf('EECKERT@ENERSA.COM.AR') === 0, 'el almacenista está primero en la lista');
+ok(pedidoNuevo.indexOf('EECKERT@EJEMPLO.LOCAL') === 0, 'el almacenista está primero en la lista');
 
 console.log('\n──────────────────────────────────────────');
 console.log('\n• El SOLICITANTE recibe el aviso cuando se aprueba su pedido');

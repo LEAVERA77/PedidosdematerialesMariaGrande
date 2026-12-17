@@ -2,7 +2,7 @@
   "name": "pedidos-materiales-maria-grande",
   "version": "2.0.0",
   "private": true,
-  "description": "Pedido de materiales matriculados · Almacén ENERSA María Grande · v2 con despacho, mails y remito",
+  "description": "Pedido de materiales matriculados · Almacén María Grande · v2 con despacho, mails y remito",
   "scripts": {
     "build": "python3 scripts/build.py",
     "test": "node pruebas/nucleo.test.js",

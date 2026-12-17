@@ -1,11 +1,11 @@
 /* =============================================================================
-   ENERSA · Pedido de Materiales · Almacén María Grande
+   Pedido de Materiales · Almacén María Grande
    -----------------------------------------------------------------------------
    App estática (GitHub Pages). El backend es un Google Apps Script
    (apps-script/Code.gs) que dispara una GitHub Action; la Action escribe el
    registro Pedidos_Maria_Grande.xlsx en este repositorio.
 
-   El buscador de materiales usa el "Maestro de matrículas ENERSA 2026.xlsx" que está
+   El buscador de materiales usa el "Maestro de matrículas 2026.xlsx" que está
    en el repositorio: cada material tiene MATRÍCULA + DESCRIPCIÓN + UM PRIMARIA.
    La matrícula se inserta sola al elegir la sugerencia y también se puede
    buscar por número de matrícula.
@@ -24,7 +24,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // Excel del maestro de matrículas: se prueban en orden (se usa el primero
         // que exista en el repositorio). El .xlsx es el formato recomendado; el
         // .xls original también se lee, por si todavía no se convirtió.
-        MAESTRO_ARCHIVOS: ['Maestro de matrículas ENERSA 2026.xlsx'],
+        MAESTRO_ARCHIVOS: ['Maestro de matrículas 2026.xlsx'],
 
         // Excel donde la GitHub Action escribe los pedidos y los empleados
         REGISTRO_ARCHIVO: 'Pedidos_Maria_Grande.xlsx',
@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', function () {
         CLAVE_BACKEND: 'pedidos_mg_backend_v1',
         CLAVE_SESION: 'pedidos_mg_sesion_v1',
         CLAVE_DEVICE: 'pedidos_mg_device_v1',
-        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v2',
+        CLAVE_MAESTRO_CACHE: 'pedidos_mg_maestro_cache_v3',
         CLAVE_PIN_PENDIENTE: 'pedidos_mg_pin_pendiente_v1',
         PROYECTOS_INDICE: 'proyectos/indice.json',
         CLAVE_PROYECTOS_RECIENTES: 'pedidos_mg_proyectos_recientes_v1',
@@ -2366,7 +2366,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }).join('');
 
         $('receiptContent').innerHTML =
-            '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
+            '<h3>ALMACÉN MARÍA GRANDE</h3>' +
             '<div class="receipt-nro">Pedido N° ' + escaparHTML(nroPedido) + '</div>' +
             '<div class="receipt-datos">' +
                 '<p><span>Fecha:</span> <strong>' + escaparHTML(datos.fecha) + '</strong></p>' +
@@ -5099,7 +5099,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     '>' + escaparHTML(normalizarLineaLocal(it.linea) !== null ? normalizarLineaLocal(it.linea) : (it.linea || '')) + '</td>' +
                 '<td>' +
                     '<span class="chip">' + escaparHTML(it.matricula) + '</span> ' +
-                    (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas ENERSA">Fuera de Maestro</span> ' : '') +
+                    (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas">Fuera de Maestro</span> ' : '') +
                     '<strong>' + escaparHTML(it.descripcion) + '</strong>' +
                     '<div style="font-size:0.73rem; color:var(--text-muted);">UM: ' + escaparHTML(it.um || 'Pieza') +
                         (it.cantidad_entregada_pdf > 0 ? ' · Entreg. ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) : '') +
@@ -5607,7 +5607,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }).join('');
         const nro = p.numeroRemito || ('R-' + String(p.nro || '').replace('P-', ''));
         $('remitoContent').innerHTML =
-            '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
+            '<h3>ALMACÉN MARÍA GRANDE</h3>' +
             '<div class="receipt-nro">REMITO N° ' + escaparHTML(nro) + '</div>' +
             '<div class="receipt-datos">' +
                 '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
@@ -5704,7 +5704,7 @@ document.addEventListener('DOMContentLoaded', function () {
         cont.className = 'print-header';
         cont.innerHTML =
             '<div class="print-encabezado">' +
-                '<div class="print-marca">ENERSA · Almacén María Grande</div>' +
+                '<div class="print-marca">Almacén María Grande</div>' +
                 '<div class="print-titulo">' + escaparHTML(titulo) + '</div>' +
                 '<div class="print-datos">' +
                     '<span><strong>Emitido:</strong> ' + new Date().toLocaleString('es-AR') + '</span>' +

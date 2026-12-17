@@ -186,9 +186,22 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.5) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.6) en sandbox VM');
+const PROPS_MAIL_MOCK = {
+  MAILS_POR_LEGAJO_JSON: JSON.stringify({
+    '10246': 'LVERA@EJEMPLO.LOCAL',
+    '10486': 'GGRIMALDI@EJEMPLO.LOCAL',
+    '11123': 'EECKERT@EJEMPLO.LOCAL',
+    '12684': 'FMAIER@EJEMPLO.LOCAL',
+    '13870': 'RGIMENEZ@EJEMPLO.LOCAL',
+    '13871': 'JESTEBEN@EJEMPLO.LOCAL',
+    '16088': 'LMATEO@EJEMPLO.LOCAL'
+  }),
+  CASILLAS_ALMACEN: 'EECKERT@EJEMPLO.LOCAL',
+  CASILLAS_ADMIN: 'LVERA@EJEMPLO.LOCAL,FMAIER@EJEMPLO.LOCAL,LMATEO@EJEMPLO.LOCAL'
+};
 function crearSandboxGas(ghHandler) {
-  const props = {};
+  const props = Object.assign({}, PROPS_MAIL_MOCK);
   const mails = [];
   const fetches = [];
   const sandbox = {
@@ -246,7 +259,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.5', 'doGet reporta versión 2.5');
+  ok(ping.version === '2.6', 'doGet reporta versión 2.6');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -278,7 +291,7 @@ function crearSandboxGas(ghHandler) {
   const cpPed = JSON.parse(fetches[0].opts.payload).client_payload;
   ok(Object.keys(cpPed).length <= 10 && cpPed.pedido.proyecto_id === '26P03M12__26P03M12_1' && cpPed.pedido.uso_en_entrega === true,
      'client_payload de pedido proyecto <= 10 claves con campos anidados');
-  ok(mails.length === 1 && mails[0].to === 'EECKERT@ENERSA.COM.AR' && /VALDEZ VALERIA/.test(mails[0].body) && /A DEFINIR/i.test(mails[0].body),
+  ok(mails.length === 1 && mails[0].to === 'EECKERT@EJEMPLO.LOCAL' && /VALDEZ VALERIA/.test(mails[0].body) && /A DEFINIR/i.test(mails[0].body),
      'mail de pedido proyecto va solo al almacenista e incluye Referencia y aviso de Uso');
 
   // Entrega sin Uso -> rechazada
@@ -568,7 +581,7 @@ async function correrDom() {
         if (opts && opts.method === 'POST') {
           const body = JSON.parse(opts.body);
           posts.push(body);
-          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, nro_pedido: body.nro_pedido, remito: 'R-TEST', mail: { enviado: true, para: ['EECKERT@ENERSA.COM.AR'] } }) };
+          return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, nro_pedido: body.nro_pedido, remito: 'R-TEST', mail: { enviado: true, para: ['EECKERT@EJEMPLO.LOCAL'] } }) };
         }
         if (u.indexOf('proyectos=1') >= 0) {
           return { ok: true, status: 200, json: async () => Object.assign({ ok: true, app_version: '2.5', eliminados: [] }, INDICE_REAL) };
@@ -731,7 +744,7 @@ async function correrDom() {
 
   // Verificar que imprimirRemitoModal genera una sola copia (sin duplicado ni salto de hoja)
   dom.window.print = () => {};
-  doc.getElementById('remitoContent').innerHTML = '<h3>ENERSA</h3><div class="receipt-nro">REMITO TEST</div>';
+  doc.getElementById('remitoContent').innerHTML = '<h3>ALMACÉN</h3><div class="receipt-nro">REMITO TEST</div>';
   dom.window.imprimirRemitoModal();
   const pa1 = doc.getElementById('printArea');
   ok(!!pa1 && pa1.querySelectorAll('.copia-remito').length === 1 && pa1.querySelectorAll('.salto-hoja').length === 0 && !/DUPLICADO/.test(pa1.innerHTML),
