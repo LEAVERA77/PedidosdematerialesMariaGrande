@@ -322,17 +322,39 @@ def correr():
                and idx_m["proyectos"][0]["id"] == "26P03M12__26P03M12_1",
                "fusionar_proyectos deduplica por requerimiento sin pisar existente")
 
-            # 13) revertir_pedido_prueba.py: dry-run no modifica, --aplicar revierte por completo
+            # 13) revertir_pedido_prueba.py: últimos 4 dígitos, dry-run, --aplicar y ambigüedad
             import revertir_pedido_prueba as rev
             with redirect_stdout(io.StringIO()):
-                r_dry = rev.revertir_pedidos(reg_tmp, ["P-20261217-100006-0006"], limpiar_bitacora=True, aplicar=False)
-            ok(r_dry["pedidos"] == 1 and r_dry["detalle"] == 1 and r_dry["bitacora"] >= 1,
-               f"revertir dry-run detecta pedido/detalle/bitácora ({r_dry})")
+                r_dry = rev.revertir_pedidos(reg_tmp, ["0006"], limpiar_bitacora=True, aplicar=False)
+            ok(r_dry["pedidos"] == 1 and r_dry["detalle"] == 1 and r_dry["bitacora"] >= 1
+               and r_dry["resueltos"] == ["P-20261217-100006-0006"],
+               f"revertir por últimos 4 dígitos resuelve el N° completo ({r_dry})")
             wb_dry = openpyxl.load_workbook(reg_tmp)
             ok(any(r.get("N° PEDIDO") == "P-20261217-100006-0006" for r in pp.filas_como_dict(wb_dry["Pedidos"])[1]),
                "revertir dry-run no borra el registro")
+            # Prefijo '#' también funciona
             with redirect_stdout(io.StringIO()):
-                rev.revertir_pedidos(reg_tmp, ["P-20261217-100006-0006"], limpiar_bitacora=True, aplicar=True)
+                r_hash = rev.revertir_pedidos(reg_tmp, ["#0006"], limpiar_bitacora=True, aplicar=False)
+            ok(r_hash["resueltos"] == ["P-20261217-100006-0006"], "revertir acepta sufijo '#0006'")
+            # Ambigüedad: dos pedidos que terminan igual -> rechaza sin borrar
+            wb_amb = openpyxl.load_workbook(reg_tmp)
+            ws_pa = wb_amb["Pedidos"]
+            fila_copia = [ws_pa.cell(2, c).value for c in range(1, ws_pa.max_column + 1)]
+            cab_pa = [str(c.value or "").strip().upper() for c in ws_pa[1]]
+            fila_copia[cab_pa.index("N° PEDIDO")] = "P-20261218-999999-0006"
+            ws_pa.append(fila_copia)
+            reg_amb = tmp / "amb.xlsx"
+            wb_amb.save(reg_amb)
+            err_amb = None
+            try:
+                rev.revertir_pedidos(reg_amb, ["0006"], limpiar_bitacora=True, aplicar=True)
+            except ValueError as e:
+                err_amb = str(e)
+            ok(err_amb is not None and "coinciden con 2 pedidos" in err_amb,
+               "revertir aborta si los últimos 4 dígitos coinciden con más de un pedido")
+            # Aplicar con solo los últimos 4 dígitos
+            with redirect_stdout(io.StringIO()):
+                rev.revertir_pedidos(reg_tmp, ["0006"], limpiar_bitacora=True, aplicar=True)
             wb_rev = openpyxl.load_workbook(reg_tmp)
             ok(not any(r.get("N° PEDIDO") == "P-20261217-100006-0006" for r in pp.filas_como_dict(wb_rev["Pedidos"])[1]),
                "revertir --aplicar elimina el pedido de prueba de Pedidos")
@@ -349,6 +371,21 @@ def correr():
             ok(all(pproy.normalizar_codigo(x) == "" for x in ("", "NULL", "null", "NONE", "N/A", "00000000", None)),
                "normalizar_codigo descarta NULL y centinelas")
             ok(pproy.normalizar_codigo("26P03M12") == "26P03M12", "normalizar_codigo conserva código válido")
+
+            # 15) armar_mail_entrega excluye ítems no entregados en esta entrega (entregado_ahora=0)
+            cuerpo_ent_f = pp.armar_mail_entrega({
+                "nro": "P-20261217-100002-0002", "remito": "R-20261217-100002-0002", "legajo": "10246",
+                "empleado": "VERA", "obra": "26P88M01", "cuenta": "1555111", "centro_costo": "0642",
+                "ubicacion": "1551", "uso": "3401", "imputacion": "1-E-1555111-0642-1551-3401-26P88M01",
+                "estado": "PARCIAL", "entregado_por": "ECKERT", "fecha_entrega": "2026-12-17 11:00",
+                "observaciones_despacho": "Parcial",
+                "items": [
+                    {"matricula": "03102013525", "descripcion": "Cable", "um": "Metro", "cantidad": 10, "entregado": 4, "entregado_ahora": 4, "pendiente": 6, "causa": "Solo 4"},
+                    {"matricula": "99887766554", "descripcion": "No entregado", "um": "Pieza", "cantidad": 2, "entregado": 0, "entregado_ahora": 0, "pendiente": 2, "causa": "Sin stock"},
+                ],
+            })
+            ok("03102013525" in cuerpo_ent_f and "99887766554" not in cuerpo_ent_f,
+               "armar_mail_entrega solo incluye materiales entregados (> 0)")
         finally:
             pp.REGISTRO = orig_reg
             pp.INDICE_PROYECTOS = orig_idx

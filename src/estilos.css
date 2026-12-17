@@ -830,7 +830,6 @@
                 border: none !important; box-shadow: none !important;
                 margin: 0 !important; padding: 0 !important;
                 font-size: 9.5pt;
-                break-inside: avoid;
             }
             #printArea .receipt h3 { font-size: 12pt; }
             #printArea .receipt .receipt-nro { font-size: 11pt; margin-bottom: 8pt; }
@@ -900,10 +899,10 @@
             #printArea .receipt-table.cols-recibo-3 td.cant { text-align: center; white-space: nowrap !important; }
             #printArea .receipt-table.cols-recibo-3 th.c-um  { text-align: left; white-space: nowrap !important; }
             #printArea .receipt-table.cols-recibo-3 td:last-child { white-space: nowrap !important; }
-            #printArea .receipt-footer { font-size: 7.5pt; margin-top: 10pt; }
+            #printArea .receipt-footer { font-size: 7.5pt; margin-top: 10pt; break-inside: avoid; page-break-inside: avoid; }
             #printArea .pedido-card { border: 0.5pt solid #555 !important; break-inside: avoid; }
 
-            /* ---- REMITO: A4 vertical, escala 99 %, ORIGINAL y DUPLICADO ---- */
+            /* ---- REMITO: A4 vertical, escala 99 %, copia única ---- */
             /* La escala se aplica con zoom (Chrome y Edge lo respetan al
                imprimir). El 99 % deja aire abajo y evita que el pie de firma
                se corra a una segunda hoja. */

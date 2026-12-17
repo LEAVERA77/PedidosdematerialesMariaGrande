@@ -208,7 +208,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.2', 'doGet reporta versión 2.2');
+  ok(ping.version === '2.3', 'doGet reporta versión 2.3');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -375,6 +375,33 @@ function crearSandboxGas(ghHandler) {
      'client_payload de pedido y entrega NULL mantiene <= 10 claves en raíz');
   ok(mails3.length === 2 && /A DEFINIR POR EL ENCARGADO/i.test(mails3[0].body) && /1-E-5120100-0253-1551-3401-00000000/.test(mails3[1].body),
      'mails de pedido y entrega NULL reflejan imputación pendiente y luego completa');
+
+  // Mail de pedido y entrega: solo materiales con cantidad > 0 (dispararGitHub_ conserva los 0 con causa)
+  const { sandbox: s4, fetches: fetches4, mails: mails4 } = crearSandboxGas(() => ({ getResponseCode: () => 204, getContentText: () => '' }));
+  const rPedFilt = JSON.parse(s4.doPost({ postData: { contents: JSON.stringify({
+    accion: 'pedido', nro_pedido: 'P-20261217-120500-8888', legajo: '10486', usuario: 'GRIMALDI',
+    obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '',
+    uso_en_entrega: true, proyecto_id: '26P03M12__26P03M12_1', observaciones: 'Filtro pedido',
+    items: [
+      { matricula: '03102013525', descripcion: 'Cable marcado', um: 'Metro', cantidad: 5 },
+      { matricula: '03001080024', descripcion: 'Poste en cero', um: 'Pieza', cantidad: 0 }
+    ]
+  }) } }).getContent());
+  ok(rPedFilt.ok === true && mails4.length === 1 && mails4[0].body.includes('03102013525') && !mails4[0].body.includes('03001080024') && !mails4[0].htmlBody.includes('03001080024'),
+     'enviarMailPedido_ excluye ítems con cantidad 0 (solo marcados)');
+  const rEntFilt = JSON.parse(s4.doPost({ postData: { contents: JSON.stringify({
+    accion: 'pedido_entregar', nro_pedido: 'P-20261217-120500-8888', legajo: '11123', legajo_pedido: '10486',
+    uso: '3401', observaciones: 'Entrega parcial filtrada',
+    items: [
+      { matricula: '03102013525', descripcion: 'Cable', um: 'Metro', pedido: 5, cantidad: 3, causa: 'Solo 3' },
+      { matricula: '03001080024', descripcion: 'Poste no entregado', um: 'Pieza', pedido: 2, cantidad: 0, causa: 'Sin stock' }
+    ]
+  }) } }).getContent());
+  const dispEnt4 = JSON.parse(fetches4[1].opts.payload).client_payload;
+  ok(rEntFilt.ok === true && dispEnt4.items.length === 2,
+     'dispararGitHub_ sigue enviando ítems en 0 con causa para registrar en Detalle');
+  ok(mails4.length === 2 && mails4[1].body.includes('03102013525') && !mails4[1].body.includes('03001080024') && !mails4[1].htmlBody.includes('03001080024'),
+     'enviarMailEntrega_ solo incluye materiales entregados (> 0)');
 
   // Borrar el nuevo SIN-COD__2563914 primero para probar borrado limpio del original
   const rDelNull = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: 'SIN-COD__2563914' }) } }).getContent());
@@ -594,6 +621,41 @@ async function correrDom() {
   await new Promise(r => setTimeout(r, 150));
   ok(posts.length === 4 && posts[3].cuenta === '5120100' && posts[3].centro_costo === '0253' && posts[3].ubicacion === '1551' && posts[3].uso === '3401' && posts[3].imputacion_en_entrega === true,
      'Despacho envía imputación completa en pedido_entregar');
+
+  // Verificar que imprimirRemitoModal genera una sola copia (sin duplicado ni salto de hoja)
+  dom.window.print = () => {};
+  doc.getElementById('remitoContent').innerHTML = '<h3>ENERSA</h3><div class="receipt-nro">REMITO TEST</div>';
+  dom.window.imprimirRemitoModal();
+  const pa1 = doc.getElementById('printArea');
+  ok(!!pa1 && pa1.querySelectorAll('.copia-remito').length === 1 && pa1.querySelectorAll('.salto-hoja').length === 0 && !/DUPLICADO/.test(pa1.innerHTML),
+     'imprimirRemitoModal genera exactamente 1 copia sin DUPLICADO ni salto-hoja');
+  // Llamar dos veces seguidas no duplica #printArea
+  dom.window.imprimirRemitoModal();
+  ok(doc.querySelectorAll('#printArea').length === 1, 'llamar imprimir dos veces no deja dos #printArea');
+  if (doc.getElementById('printArea')) doc.getElementById('printArea').remove();
+
+  // Verificar que desmarcar un ítem limpia su input y no queda en la selección
+  const pCard = doc.getElementById('proyEnviarPedidoBtn');
+  if (doc.getElementById('proyVolverBtn')) doc.getElementById('proyVolverBtn').click();
+  doc.getElementById('verProyectosBtn').click();
+  await new Promise(r => setTimeout(r, 80));
+  if (doc.getElementById('proyBuscarInput')) {
+    doc.getElementById('proyBuscarInput').value = 'valdez';
+    doc.getElementById('proyBuscarInput').dispatchEvent(new dom.window.Event('input'));
+    const c0 = doc.querySelector('.proy-card');
+    if (c0) {
+      c0.click();
+      const ch = doc.querySelector('[data-proy-chk="03001080024"]');
+      const ic = doc.querySelector('[data-proy-cant="03001080024"]');
+      if (ch && ic) {
+        ch.checked = true; ch.dispatchEvent(new dom.window.Event('change'));
+        ok(ic.value !== '', 'marcar un ítem completa la cantidad');
+        ch.checked = false; ch.dispatchEvent(new dom.window.Event('change'));
+        ok(ic.value === '' && doc.getElementById('proyEnviarPedidoBtn').disabled === true,
+           'desmarcar un ítem limpia el campo de cantidad y deshabilita envío si no quedan marcados');
+      }
+    }
+  }
 
   dom.window.close();
 }

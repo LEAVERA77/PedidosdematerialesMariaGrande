@@ -8,12 +8,13 @@ la hoja "Proyectos" para devolver los saldos disponibles a su estado previo.
 NO envía correos ni modifica proyectos/indice.json.
 
 Uso:
-  python3 scripts/revertir_pedido_prueba.py --pedidos P-20261217-101500-1234
+  python3 scripts/revertir_pedido_prueba.py --pedidos 1234
   python3 scripts/revertir_pedido_prueba.py --pedidos P-20261217-101500-1234 --limpiar-bitacora --aplicar
 """
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
 
@@ -22,6 +23,8 @@ import openpyxl
 RAIZ = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RAIZ / "scripts"))
 import procesar_pedido as pp  # noqa: E402
+
+RE_SUFIJO_4 = re.compile(r"^[#-]?(\d{4})$")
 
 
 def _parsear_lista(valores: list[str]) -> list[str]:
@@ -34,19 +37,92 @@ def _parsear_lista(valores: list[str]) -> list[str]:
     return out
 
 
+def _indice_pedidos_libro(wb: openpyxl.Workbook) -> dict[str, str]:
+    """Devuelve {N°_PEDIDO_UPPER: resumen} leyendo Pedidos, Detalle y Bitacora."""
+    info: dict[str, str] = {}
+    if "Pedidos" in wb.sheetnames:
+        ws_p = wb["Pedidos"]
+        cab = [str(c.value or "").strip().upper() for c in ws_p[1]]
+        if "N° PEDIDO" in cab:
+            cn = cab.index("N° PEDIDO") + 1
+            cf = (cab.index("FECHA") + 1) if "FECHA" in cab else None
+            ce = (cab.index("EMPLEADO") + 1) if "EMPLEADO" in cab else None
+            cs = (cab.index("ESTADO") + 1) if "ESTADO" in cab else None
+            for r in range(2, ws_p.max_row + 1):
+                nro = str(ws_p.cell(r, cn).value or "").strip().upper()
+                if not nro:
+                    continue
+                partes = []
+                if cf and ws_p.cell(r, cf).value:
+                    partes.append(str(ws_p.cell(r, cf).value).strip())
+                if ce and ws_p.cell(r, ce).value:
+                    partes.append(str(ws_p.cell(r, ce).value).strip())
+                if cs and ws_p.cell(r, cs).value:
+                    partes.append(str(ws_p.cell(r, cs).value).strip())
+                info[nro] = " · ".join(partes)
+    if "Detalle" in wb.sheetnames:
+        ws_d = wb["Detalle"]
+        cab_d = [str(c.value or "").strip().upper() for c in ws_d[1]]
+        if "N° PEDIDO" in cab_d:
+            cd = cab_d.index("N° PEDIDO") + 1
+            for r in range(2, ws_d.max_row + 1):
+                nro = str(ws_d.cell(r, cd).value or "").strip().upper()
+                if nro and nro not in info:
+                    info[nro] = "solo Detalle"
+    if "Bitacora" in wb.sheetnames:
+        ws_b = wb["Bitacora"]
+        cab_b = [str(c.value or "").strip().upper() for c in ws_b[1]]
+        if "N° PEDIDO" in cab_b:
+            cb = cab_b.index("N° PEDIDO") + 1
+            ini = 2
+        else:
+            cb = 2
+            ini = 1
+        for r in range(ini, ws_b.max_row + 1):
+            nro = str(ws_b.cell(r, cb).value or "").strip().upper()
+            if nro and nro not in info:
+                info[nro] = "solo Bitacora"
+    return info
+
+
+def _resolver_objetivos(wb: openpyxl.Workbook, terminos: list[str]) -> set[str]:
+    """Resuelve números completos o sufijos de 4 dígitos; aborta si hay ambigüedad."""
+    indice = _indice_pedidos_libro(wb)
+    objetivos: set[str] = set()
+    for term in terminos:
+        m = RE_SUFIJO_4.match(term)
+        if m:
+            dig = m.group(1)
+            coinc = sorted(n for n in indice if n == dig or n.endswith(f"-{dig}"))
+            if len(coinc) == 1:
+                objetivos.add(coinc[0])
+            elif len(coinc) > 1:
+                detalle = "; ".join(f"{n} ({indice[n]})" if indice[n] else n for n in coinc)
+                raise ValueError(
+                    f"Los últimos 4 dígitos '{dig}' coinciden con {len(coinc)} pedidos: {detalle}. "
+                    "Indicá el N° de pedido completo para evitar borrar el equivocado."
+                )
+            else:
+                objetivos.add(dig)
+        else:
+            objetivos.add(term)
+    return objetivos
+
+
 def revertir_pedidos(
     ruta: Path,
     numeros: list[str],
     limpiar_bitacora: bool = False,
     aplicar: bool = False,
-) -> dict[str, int]:
-    objetivos = set(_parsear_lista(numeros))
-    if not objetivos:
-        raise ValueError("Indicá al menos un número de pedido.")
+) -> dict[str, object]:
+    terminos = _parsear_lista(numeros)
+    if not terminos:
+        raise ValueError("Indicá al menos un número de pedido (o sus últimos 4 dígitos).")
     if not ruta.exists():
         raise FileNotFoundError(f"No existe {ruta}")
 
     wb = openpyxl.load_workbook(ruta)
+    objetivos = _resolver_objetivos(wb, terminos)
     eliminados_p = 0
     eliminados_d = 0
     eliminados_b = 0
@@ -106,7 +182,7 @@ def revertir_pedidos(
     print(f"  · Encontrados en Pedidos: {eliminados_p} -> {', '.join(sorted(encontrados)) or '(ninguno)'}")
     print(f"  · Filas en Detalle      : {eliminados_d}")
     print(f"  · Filas en Bitacora     : {eliminados_b}" + (" (se conservaron)" if not limpiar_bitacora else ""))
-    if aplicar and eliminados_p > 0:
+    if aplicar and (eliminados_p > 0 or eliminados_d > 0 or eliminados_b > 0):
         print("  · Hoja 'Proyectos' recalculada y registro guardado.")
     elif not aplicar:
         print("  · Agregá --aplicar para ejecutar los cambios.")
@@ -115,12 +191,13 @@ def revertir_pedidos(
         "pedidos": eliminados_p,
         "detalle": eliminados_d,
         "bitacora": eliminados_b,
+        "resueltos": sorted(objetivos),
     }
 
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Revierte pedidos de prueba en Pedidos_Maria_Grande.xlsx (sin mails).")
-    ap.add_argument("--pedidos", nargs="+", required=True, help="N° de pedido (separados por espacio o coma)")
+    ap.add_argument("--pedidos", nargs="+", required=True, help="Últimos 4 dígitos (ej. 1234) o N° completo, separados por espacio o coma")
     ap.add_argument("--limpiar-bitacora", action="store_true", help="Elimina también las filas del pedido en Bitacora")
     ap.add_argument("--aplicar", action="store_true", help="Aplica los cambios (sin esto solo simula)")
     ap.add_argument("--archivo", default=str(pp.REGISTRO), help="Ruta al archivo Excel")

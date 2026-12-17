@@ -358,7 +358,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
-    version: '2.2',
+        version: '2.3',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -997,7 +997,9 @@ function enviarMail_(asunto, cuerpo, destinatarios, respuestaA, htmlBody) {
 }
 
 function enviarMailPedido_(datos) {
-  var items = datos.items || [];
+  var items = (datos.items || []).filter(function (it) {
+    return it && (Number(String(it.cantidad || 0).replace(',', '.')) || 0) > 0;
+  });
   var total = 0;
   var filas = items.map(function (it, i) {
     total += Number(it.cantidad) || 0;
@@ -1103,7 +1105,10 @@ function enviarMailPedido_(datos) {
 }
 
 function enviarMailEntrega_(datos) {
-  var items = datos.items || [];
+  // Al solicitante se le informan únicamente los materiales entregados (> 0).
+  var items = (datos.items || []).filter(function (it) {
+    return it && (Number(String(it.cantidad || 0).replace(',', '.')) || 0) > 0;
+  });
   var entregado = 0;
   var pedido = 0;
   var pendiente = 0;

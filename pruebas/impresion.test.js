@@ -69,21 +69,22 @@ ok(/#printArea \.receipt,[\s\S]{0,300}max-width: 100% !important/.test(CSS),
 ok(/\.receipt-datos \{[\s\S]{0,200}grid-template-columns: 1fr 1fr/.test(CSS),
    'los datos van en dos columnas, sin apilarse');
 
-console.log('\n• Remito: A4 vertical, escala 99 %, ORIGINAL y DUPLICADO');
-ok(/const COPIAS_REMITO = \['ORIGINAL', 'DUPLICADO'\]/.test(APP), 'define las dos copias');
+console.log('\n• Remito e impresión: A4 vertical, escala 99 %, copia única (sin duplicado)');
+ok(/const COPIAS_REMITO = \['ORIGINAL'\]/.test(APP), 'define una sola copia (ORIGINAL)');
+ok(!/DUPLICADO/.test(APP), 'no contiene DUPLICADO en la app');
+ok(!/ORIGINAL Y DUPLICADO/.test(APP), 'no muestra la leyenda ORIGINAL Y DUPLICADO');
+ok(!/classList\.add\('salto-hoja'\)/.test(APP), 'no inserta salto de página entre copias');
 ok(/const ESCALA_REMITO = 0\.99/.test(APP), 'la escala es 99 %');
-ok(/COPIAS_REMITO\.forEach/.test(APP), 'imprime una copia por cada sello');
-ok(/copia\.setAttribute\('data-copia', sello\)/.test(APP), 'cada copia queda identificada');
+ok(/COPIAS_REMITO\.forEach/.test(APP), 'imprime la copia configurada');
+ok(/copia\.setAttribute\('data-copia', sello\)/.test(APP), 'la copia queda identificada');
 ok(/classList\.add\('remito', 'copia-remito'\)/.test(APP), 'y marcada para el CSS de impresión');
-ok(/classList\.add\('salto-hoja'\)/.test(APP), 'separa ORIGINAL de DUPLICADO');
 ok(/documentElement\.classList\.add\('hoja-remito'\)/.test(APP), 'activa el modo remito al imprimir');
 ok(/#printArea \.sello-copia \{[\s\S]{0,400}text-transform: uppercase/.test(CSS), 'el sello va en mayúsculas');
-ok(/html\.hoja-remito #printArea \.salto-hoja \{[\s\S]{0,160}page-break-after: always/.test(CSS),
-   'el salto de página funciona también en navegadores viejos');
 ok(/html\.hoja-remito #printArea \.copia-remito:last-child \{[\s\S]{0,120}break-after: auto/.test(CSS),
-   'la última copia no deja una hoja en blanco');
-ok(/ORIGINAL Y DUPLICADO/.test(APP), 'la leyenda ORIGINAL Y DUPLICADO está en el remito');
+   'la copia no deja una hoja en blanco');
 ok(/zoom: var\(--escala-remito, 0\.99\)/.test(CSS), 'el CSS aplica la escala del 99 %');
+ok((APP.match(/if \(prevPrint\) prevPrint\.remove\(\)/g) || []).length === 3,
+   'las 3 funciones de impresión limpian cualquier #printArea previo');
 
 console.log('\n\u2022 Anchos de columna: ninguna tabla de impresión se reparte en tercios');
 

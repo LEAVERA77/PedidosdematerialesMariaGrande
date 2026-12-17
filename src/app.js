@@ -4812,18 +4812,21 @@ document.addEventListener('DOMContentLoaded', function () {
             chk.addEventListener('change', function () {
                 const mat = chk.dataset.proyChk;
                 const maxV = Number(chk.dataset.max || 0);
-                const cur = proyectoSeleccion[mat] || { marcado: false, cantidad: '' };
-                cur.marcado = chk.checked;
-                if (chk.checked && (!cur.cantidad || Number(String(cur.cantidad).replace(',', '.')) <= 0)) {
-                    cur.cantidad = N.formatearCantidad(maxV);
-                }
-                proyectoSeleccion[mat] = cur;
                 const tr = chk.closest('tr');
-                if (tr) {
-                    tr.classList.toggle('seleccionado', chk.checked);
-                    const inpC = tr.querySelector('[data-proy-cant]');
-                    if (inpC && chk.checked) inpC.value = cur.cantidad;
+                const inpC = tr ? tr.querySelector('[data-proy-cant]') : null;
+                if (chk.checked) {
+                    const cur = proyectoSeleccion[mat] || { marcado: true, cantidad: '' };
+                    cur.marcado = true;
+                    if (!cur.cantidad || Number(String(cur.cantidad).replace(',', '.')) <= 0) {
+                        cur.cantidad = N.formatearCantidad(maxV);
+                    }
+                    proyectoSeleccion[mat] = cur;
+                    if (inpC) inpC.value = cur.cantidad;
+                } else {
+                    delete proyectoSeleccion[mat];
+                    if (inpC) inpC.value = '';
                 }
+                if (tr) tr.classList.toggle('seleccionado', chk.checked);
                 actualizarResumenSeleccion(p, est);
             });
         });
@@ -4862,6 +4865,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const sel = proyectoSeleccion[it.matricula];
             const inp = $('proyectosBody').querySelector('[data-proy-cant="' + escSel(it.matricula) + '"]');
             if (inp) inp.classList.remove('invalido');
+            if (it.disponible <= 0) { if (sel) delete proyectoSeleccion[it.matricula]; return; }
             if (!sel || !sel.marcado) return;
             const crudo = String(sel.cantidad || '').trim();
             if (!crudo) { errores.push('Ingresá cantidad para ' + it.matricula); if (inp) inp.classList.add('invalido'); return; }
@@ -4900,6 +4904,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const items = [];
         for (let i = 0; i < est.items.length; i++) {
             const it = est.items[i];
+            if (it.disponible <= 0) continue;
             const sel = proyectoSeleccion[it.matricula];
             if (!sel || !sel.marcado) continue;
             const v = Number(String(sel.cantidad || '').replace(',', '.'));
@@ -5056,7 +5061,6 @@ document.addEventListener('DOMContentLoaded', function () {
         const nro = p.numeroRemito || ('R-' + String(p.nro || '').replace('P-', ''));
         $('remitoContent').innerHTML =
             '<h3>ENERSA · ALMACÉN MARÍA GRANDE</h3>' +
-            '<div class="remito-leyenda">ORIGINAL Y DUPLICADO</div>' +
             '<div class="receipt-nro">REMITO N° ' + escaparHTML(nro) + '</div>' +
             '<div class="receipt-datos">' +
                 '<p><span>Pedido N°:</span> <strong>' + escaparHTML(p.nro) + '</strong></p>' +
@@ -5097,14 +5101,13 @@ document.addEventListener('DOMContentLoaded', function () {
         mostrarRemito(pedido);
     }
 
-    /** El remito va por duplicado: una hoja ORIGINAL y otra DUPLICADO. */
-    const COPIAS_REMITO = ['ORIGINAL', 'DUPLICADO'];
+    /** El remito se imprime en una sola hoja (sin duplicado). */
+    const COPIAS_REMITO = ['ORIGINAL'];
     /** Escala de impresión del remito. 99 % evita que el pie se corra a otra hoja. */
     const ESCALA_REMITO = 0.99;
 
     /**
-     * "Imprimir remito": A4 VERTICAL, ESCALA 99 %, y las dos copias
-     * (ORIGINAL y DUPLICADO) en la misma impresión, una por hoja.
+     * "Imprimir remito": A4 VERTICAL, ESCALA 99 %, una sola copia (ORIGINAL).
      */
     window.imprimirRemitoModal = function () {
         const contenido = $('remitoContent');
@@ -5113,11 +5116,14 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         retirarHoja();
+        const prevPrint = $('printArea');
+        if (prevPrint) prevPrint.remove();
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
 
-        COPIAS_REMITO.forEach(function (sello, i) {
+        COPIAS_REMITO.forEach(function (sello) {
             const copia = contenido.cloneNode(true);
+            copia.removeAttribute('id');
             copia.classList.add('remito', 'copia-remito');
             copia.style.width = '100%';
             copia.style.maxWidth = '100%';
@@ -5127,8 +5133,6 @@ document.addEventListener('DOMContentLoaded', function () {
             marca.className = 'sello-copia';
             marca.textContent = sello;
             copia.insertBefore(marca, copia.firstChild);
-            // separa ORIGINAL de DUPLICADO
-            if (i < COPIAS_REMITO.length - 1) copia.classList.add('salto-hoja');
             printArea.appendChild(copia);
         });
 
@@ -5208,6 +5212,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const cards = contenedor ? contenedor.querySelectorAll('.pedido-card') : [];
         if (!cards.length) { alert('No hay pedidos para imprimir.'); return; }
 
+        const prevPrint = $('printArea');
+        if (prevPrint) prevPrint.remove();
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
         // 14 columnas con table-layout:fixed y anchos declarados en el CSS de
@@ -5289,9 +5295,12 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
         retirarHoja();
+        const prevPrint = $('printArea');
+        if (prevPrint) prevPrint.remove();
         const printArea = document.createElement('div');
         printArea.id = 'printArea';
         const ticket = contenido.cloneNode(true);
+        ticket.removeAttribute('id');
         ticket.classList.add('ticket');
         ticket.style.width = '100%';
         ticket.style.maxWidth = '100%';

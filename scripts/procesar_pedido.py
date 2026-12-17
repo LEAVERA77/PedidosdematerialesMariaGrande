@@ -1024,6 +1024,8 @@ def armar_mail_pedido(nro, pedido) -> str:
         if pedido.get("proyecto_referencia")
         else ""
     )
+    items_enviados = [i for i in pedido["items"] if float(i.get("cantidad") or 0) > 0]
+    total_enviado = sum(float(i.get("cantidad") or 0) for i in items_enviados)
     return (
         f"PEDIDO DE MATERIALES {nro}\n"
         f"Almacén María Grande · ENERSA\n"
@@ -1040,9 +1042,9 @@ def armar_mail_pedido(nro, pedido) -> str:
         f"{SALTO if pedido.get('ubicacion') else ''}"
         f"Observaciones: {pedido['observaciones']}\n"
         f"{'-' * 62}\n"
-        f"{_lineas_mail(pedido['items'])}\n"
+        f"{_lineas_mail(items_enviados)}\n"
         f"{'-' * 62}\n"
-        f"Total: {len(pedido['items'])} ítem(s) · {cantidad_texto(pedido['total'])}\n"
+        f"Total: {len(items_enviados)} ítem(s) · {cantidad_texto(total_enviado)}\n"
         f"Pendiente de despacho por el encargado de suministro.\n"
     )
 
@@ -1050,6 +1052,10 @@ def armar_mail_pedido(nro, pedido) -> str:
 def armar_mail_entrega(reg) -> str:
     nombres_cuentas = cargar_nombres_cuentas()
     nombres_usos = cargar_nombres_usos()
+    entregados = [
+        i for i in reg["items"]
+        if float(i.get("entregado_ahora", i.get("entregado", 0)) or 0) > 0
+    ]
     return (
         f"ENTREGA DE MATERIALES · PEDIDO {reg['nro']} · REMITO {reg['remito']}\n"
         f"Almacén María Grande · ENERSA\n"
@@ -1064,11 +1070,11 @@ def armar_mail_entrega(reg) -> str:
         f"Despachó    : {reg['entregado_por']} · {reg['fecha_entrega']}\n"
         f"Observaciones del despacho: {reg['observaciones_despacho']}\n"
         f"{'-' * 62}\n"
-        f"{_lineas_mail(reg['items'], mostrar_causa=True)}\n"
+        f"{_lineas_mail(entregados, mostrar_causa=True)}\n"
         f"{'-' * 62}\n"
-        f"Entregado {cantidad_texto(sum(float(i['entregado']) for i in reg['items']))} · "
-        f"Pedido {cantidad_texto(sum(float(i['cantidad']) for i in reg['items']))} · "
-        f"Pendiente {cantidad_texto(sum(float(i['pendiente']) for i in reg['items']))}\n"
+        f"Entregado {cantidad_texto(sum(float(i['entregado']) for i in entregados))} · "
+        f"Pedido {cantidad_texto(sum(float(i['cantidad']) for i in entregados))} · "
+        f"Pendiente {cantidad_texto(sum(float(i['pendiente']) for i in entregados))}\n"
     )
 
 
@@ -1246,6 +1252,7 @@ def registrar_entrega(datos):
             "um": str(fila_celda[col["UM"] - 1].value or "") if "UM" in col else "",
             "cantidad": cantidad,
             "entregado": entregada_total,
+            "entregado_ahora": entregada,
             "pendiente": pendiente,
             "causa": causa,
             "estado": estado,
