@@ -491,13 +491,16 @@
      * un proyecto con código en col. B y el Uso aún lo debe definir el
      * encargado del almacén al entregar, muestra el hueco de Uso explícito.
      */
-    function armarImputacionVisible(cuenta, centroCosto, ubicacion, uso, codigoObra, usoEnEntrega) {
+    function armarImputacionVisible(cuenta, centroCosto, ubicacion, uso, codigoObra, usoEnEntrega, imputacionEnEntrega) {
         const completa = armarImputacion(cuenta, centroCosto, ubicacion, uso, codigoObra);
         if (completa) return completa;
         const cta = String(cuenta || '').replace(/[^0-9]/g, '');
         const cc = String(centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
         const ub = String(ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
         const cod = String(codigoObra || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (imputacionEnEntrega) {
+            return '1-E-' + (cta || 'PENDIENTE') + '-' + (cc || 'PENDIENTE') + '-' + (ub || 'PENDIENTE') + '-PENDIENTE-' + (cod || '00000000');
+        }
         if (usoEnEntrega && cta && cc && ub && cod) {
             return '1-E-' + cta + '-' + cc + '-' + ub + '-PENDIENTE-' + cod;
         }
@@ -529,9 +532,26 @@
         return Number.isSafeInteger(n) && n >= 1 ? n : null;
     }
 
-    /** Normaliza código de proyecto (solo letras y números en mayúscula). */
+    const CODIGOS_PROYECTO_VACIOS = {
+        '': true, NULL: true, NONE: true, NA: true, ND: true,
+        SIN: true, SINCODIGO: true, NINGUNO: true, NINGUNA: true
+    };
+
+    /** Normaliza código de proyecto (solo letras y números en mayúscula; NULL/vacíos → ''). */
     function normalizarCodigoProyecto(v) {
-        return String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        const s = String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        if (CODIGOS_PROYECTO_VACIOS[s] || /^0+$/.test(s)) return '';
+        return s;
+    }
+
+    /** Clave canónica de deduplicación: número de requerimiento (col. A), o id si falta. */
+    function claveRequerimientoProyecto(p) {
+        if (p && typeof p === 'object') {
+            const req = limpiarCeldaProyecto(p.requerimiento).toUpperCase().replace(/[^0-9A-Za-z_-]+/g, '');
+            if (req) return req;
+            return limpiarCeldaProyecto(p.id).toUpperCase();
+        }
+        return limpiarCeldaProyecto(p).toUpperCase().replace(/[^0-9A-Za-z_-]+/g, '');
     }
 
     /**
@@ -969,14 +989,16 @@
         (filas || []).forEach(function (f) {
             if (!f) return;
             const codigo = normalizarCodigoProyecto(f.proyecto);
-            const tieneCodigo = !!codigo && codigo !== '00000000';
+            const tieneCodigo = !!codigo;
             const req = limpiarCeldaProyecto(f.requerimiento).toUpperCase();
             const reqId = req.replace(/[^0-9A-Za-z_-]+/g, '');
             let pid;
             if (tieneCodigo) {
                 pid = reqId ? (codigo + '__' + reqId) : codigo;
+            } else if (reqId) {
+                pid = 'SIN-COD__' + reqId;
             } else {
-                const suf = reqId || slugProyecto(f.referencia || stem);
+                const suf = slugProyecto(f.referencia || stem);
                 pid = 'SIN-COD__' + suf + '_' + hashCortoTexto(stem + '|' + suf);
             }
 
@@ -992,7 +1014,8 @@
                     cuenta: tieneCodigo ? PROYECTO_DEFECTO.cuenta : '',
                     centro_costo: tieneCodigo ? PROYECTO_DEFECTO.centroCosto : '',
                     ubicacion: tieneCodigo ? PROYECTO_DEFECTO.ubicacion : '',
-                    uso_en_entrega: tieneCodigo,
+                    uso_en_entrega: true,
+                    imputacion_en_entrega: !tieneCodigo,
                     archivo_pdf: archivoPdf,
                     pdf_version: 1,
                     corte_en: '',
@@ -1309,6 +1332,7 @@
         limpiarCeldaProyecto: limpiarCeldaProyecto,
         normalizarLineaProyecto: normalizarLineaProyecto,
         normalizarCodigoProyecto: normalizarCodigoProyecto,
+        claveRequerimientoProyecto: claveRequerimientoProyecto,
         parsearNumeroLocal: parsearNumeroLocal,
         redondearCantidad: redondearCantidad,
         sanitizarNombrePdf: sanitizarNombrePdf,

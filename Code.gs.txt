@@ -239,6 +239,9 @@ function doPost(e) {
     }
 
     // --- 4. Pedido nuevo ---
+    if (datos.imputacion_en_entrega && datos.proyecto_id && !datos.obra) {
+      datos.obra = '00000000';
+    }
     if (!datos.items || !datos.items.length || !datos.obra) {
       return json_({ ok: false, motivo: 'payload_invalido' });
     }
@@ -355,7 +358,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'ENERSA Pedido de Materiales - Almacén María Grande',
-    version: '2.1',
+    version: '2.2',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -419,7 +422,11 @@ function imputacionVisible_(datos) {
   var c = String(datos.cuenta || '').replace(/[^0-9]/g, '');
   var cc = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
   var ub = String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var u = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
   var o = norm_(datos.obra).slice(0, 8);
+  if (datos.imputacion_en_entrega) {
+    return '1-E-' + (c || 'PENDIENTE') + '-' + (cc || 'PENDIENTE') + '-' + (ub || 'PENDIENTE') + '-' + (u || 'PENDIENTE') + '-' + (o || '00000000');
+  }
   if (datos.uso_en_entrega && c && cc && ub && o) {
     return '1-E-' + c + '-' + cc + '-' + ub + '-PENDIENTE-' + o;
   }
@@ -427,22 +434,38 @@ function imputacionVisible_(datos) {
 }
 
 function validarPedido_(datos) {
-  if (!/^[0-9A-Z]{8}$/.test(norm_(datos.obra).slice(0, 8))) {
+  var impEnEntrega = !!(datos.imputacion_en_entrega && datos.proyecto_id);
+  var usoEnEntrega = impEnEntrega || !!(datos.uso_en_entrega && datos.proyecto_id);
+
+  var obra = norm_(datos.obra).slice(0, 8);
+  if (!obra && impEnEntrega) obra = '00000000';
+  if (!/^[0-9A-Z]{8}$/.test(obra)) {
     return { ok: false, motivo: 'codigo_obra_invalido' };
   }
   var cuenta = String(datos.cuenta || '').replace(/[^0-9]/g, '');
-  if (!/^[0-9]{7}$/.test(cuenta)) return { ok: false, motivo: 'cuenta_invalida' };
-  if (CUENTAS && !CUENTAS[cuenta]) return { ok: false, motivo: 'cuenta_invalida' };
+  if (cuenta) {
+    if (!/^[0-9]{7}$/.test(cuenta)) return { ok: false, motivo: 'cuenta_invalida' };
+    if (CUENTAS && !CUENTAS[cuenta]) return { ok: false, motivo: 'cuenta_invalida' };
+  } else if (!impEnEntrega) {
+    return { ok: false, motivo: 'cuenta_invalida' };
+  }
 
   var centro = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-  if (!/^[0-9A-Z]{4}$/.test(centro)) return { ok: false, motivo: 'centro_costo_invalido' };
+  if (centro) {
+    if (!/^[0-9A-Z]{4}$/.test(centro)) return { ok: false, motivo: 'centro_costo_invalido' };
+  } else if (!impEnEntrega) {
+    return { ok: false, motivo: 'centro_costo_invalido' };
+  }
 
   var ubicacion = String(datos.ubicacion || datos.localizacion || '')
     .replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-  if (!/^[0-9A-Z]{4}$/.test(ubicacion)) return { ok: false, motivo: 'ubicacion_invalida' };
+  if (ubicacion) {
+    if (!/^[0-9A-Z]{4}$/.test(ubicacion)) return { ok: false, motivo: 'ubicacion_invalida' };
+  } else if (!impEnEntrega) {
+    return { ok: false, motivo: 'ubicacion_invalida' };
+  }
 
   var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
-  var usoEnEntrega = !!(datos.uso_en_entrega && datos.proyecto_id);
   if (uso) {
     if (!/^[0-9]{4,5}$/.test(uso)) return { ok: false, motivo: 'uso_invalido' };
     if (USOS && !USOS[uso]) return { ok: false, motivo: 'uso_invalido' };
@@ -462,9 +485,33 @@ function validarEntrega_(datos, accion) {
   if (accion === 'pedido_anular') return { ok: true };
   if (obs.length < 3) return { ok: false, motivo: 'observaciones_invalidas' };
 
+  var meta = datos.nro_pedido ? leerMetaPedido_(datos.nro_pedido) : {};
+  var cuenta = String(datos.cuenta || '').replace(/[^0-9]/g, '');
+  var centro = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var ubicacion = String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+  var obra = norm_(datos.obra).slice(0, 8);
   var uso = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
-  var metaUso = datos.nro_pedido ? leerMetaPedido_(datos.nro_pedido) : {};
-  var requiereUso = !!datos.uso_en_entrega || !!(metaUso && metaUso.uso_en_entrega && !metaUso.uso);
+
+  var requiereImp = !!datos.imputacion_en_entrega || !!(meta && meta.imputacion_en_entrega && (!meta.cuenta || !meta.centro_costo || !meta.ubicacion));
+  var requiereUso = requiereImp || !!datos.uso_en_entrega || !!(meta && meta.uso_en_entrega && !meta.uso);
+
+  if (requiereImp) {
+    if (!cuenta) return { ok: false, motivo: 'cuenta_obligatoria' };
+    if (!centro) return { ok: false, motivo: 'centro_costo_obligatorio' };
+    if (!ubicacion) return { ok: false, motivo: 'ubicacion_obligatoria' };
+  }
+  if (cuenta && (!/^[0-9]{7}$/.test(cuenta) || (CUENTAS && !CUENTAS[cuenta]))) {
+    return { ok: false, motivo: 'cuenta_invalida' };
+  }
+  if (centro && !/^[0-9A-Z]{4}$/.test(centro)) {
+    return { ok: false, motivo: 'centro_costo_invalido' };
+  }
+  if (ubicacion && !/^[0-9A-Z]{4}$/.test(ubicacion)) {
+    return { ok: false, motivo: 'ubicacion_invalida' };
+  }
+  if (obra && !/^[0-9A-Z]{8}$/.test(obra)) {
+    return { ok: false, motivo: 'codigo_obra_invalido' };
+  }
   if (requiereUso && !uso) {
     return { ok: false, motivo: 'uso_obligatorio' };
   }
@@ -540,12 +587,23 @@ function completarDatosEntrega_(datos) {
   var impNueva = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
   if (impNueva) datos.imputacion = impNueva;
   else if (!datos.imputacion) datos.imputacion = p.imputacion || '';
-  if (meta && meta.proyecto_id && datos.uso && datos.uso !== meta.uso && datos.nro_pedido) {
-    try {
-      meta.uso = String(datos.uso).replace(/[^0-9]/g, '');
-      PropertiesService.getScriptProperties()
-        .setProperty('pedido_meta_' + String(datos.nro_pedido).trim().toUpperCase(), JSON.stringify(meta));
-    } catch (e) {}
+  if (meta && meta.proyecto_id && datos.nro_pedido) {
+    var ctaM = String(datos.cuenta || '').replace(/[^0-9]/g, '');
+    var ccM = String(datos.centro_costo || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    var ubM = String(datos.ubicacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    var obM = norm_(datos.obra).slice(0, 8);
+    var usoM = String(datos.uso || '').replace(/[^0-9]/g, '');
+    if (ctaM !== (meta.cuenta || '') || ccM !== (meta.centro_costo || '') || ubM !== (meta.ubicacion || '') || obM !== (meta.obra || '') || usoM !== (meta.uso || '')) {
+      try {
+        if (ctaM) meta.cuenta = ctaM;
+        if (ccM) meta.centro_costo = ccM;
+        if (ubM) meta.ubicacion = ubM;
+        if (obM) meta.obra = obM;
+        if (usoM) meta.uso = usoM;
+        PropertiesService.getScriptProperties()
+          .setProperty('pedido_meta_' + String(datos.nro_pedido).trim().toUpperCase(), JSON.stringify(meta));
+      } catch (e) {}
+    }
   }
   return datos;
 }
@@ -743,7 +801,8 @@ function registrarMetaPedido_(datos) {
       uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
       proyecto_id: String(datos.proyecto_id || '').slice(0, 120),
       proyecto_referencia: String(datos.proyecto_referencia || '').slice(0, 200),
-      uso_en_entrega: !!datos.uso_en_entrega
+      uso_en_entrega: !!datos.uso_en_entrega,
+      imputacion_en_entrega: !!datos.imputacion_en_entrega
     };
     PropertiesService.getScriptProperties()
       .setProperty('pedido_meta_' + nro, JSON.stringify(meta));
@@ -952,15 +1011,28 @@ function enviarMailPedido_(datos) {
   });
 
   var imputacion = imputacionVisible_(datos);
+  var impPend = !!datos.imputacion_en_entrega;
+  var txtPend = 'A DEFINIR POR EL ENCARGADO DEL ALMACÉN AL ENTREGAR';
+  var htmlPend = 'A definir por el encargado del almacén al entregar';
+  var cuentaTexto = datos.cuenta
+    ? (datos.cuenta + (nombreCuenta_(datos.cuenta) ? ' - ' + nombreCuenta_(datos.cuenta) : ''))
+    : (impPend ? txtPend : '');
+  var cuentaHtml = datos.cuenta
+    ? (datos.cuenta + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : ''))
+    : (impPend ? htmlPend : '');
+  var ccTexto = datos.centro_costo || (impPend ? txtPend : '');
+  var ccHtml = datos.centro_costo || (impPend ? htmlPend : '');
+  var ubTexto = datos.ubicacion || (impPend ? txtPend : '');
+  var ubHtml = datos.ubicacion || (impPend ? htmlPend : '');
   var usoTexto = datos.uso
     ? (datos.uso + (nombreUso_(datos.uso) ? ' - ' + nombreUso_(datos.uso) : ''))
-    : (datos.uso_en_entrega ? 'A DEFINIR POR EL ENCARGADO DEL ALMACÉN AL ENTREGAR' : '');
+    : ((datos.uso_en_entrega || impPend) ? txtPend : '');
   var usoHtml = datos.uso
     ? (datos.uso + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : ''))
-    : (datos.uso_en_entrega ? 'A definir por el encargado del almacén al entregar' : '');
+    : ((datos.uso_en_entrega || impPend) ? htmlPend : '');
   var lineaProyTexto = '';
   if (datos.proyecto_codigo || datos.proyecto_requerimiento) {
-    lineaProyTexto += 'Proyecto PDF : ' + (datos.proyecto_codigo || '(sin código)') +
+    lineaProyTexto += 'Proyecto PDF : ' + (datos.proyecto_codigo || '(sin proyecto — no es obra)') +
       (datos.proyecto_requerimiento ? ' · Req. ' + datos.proyecto_requerimiento : '') + '\n';
   }
   if (datos.proyecto_referencia) {
@@ -979,8 +1051,8 @@ function enviarMailPedido_(datos) {
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     lineaProyTexto +
     'Obra         : ' + norm_(datos.obra).slice(0, 8) + '\n' +
-    'Cuenta       : ' + (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' - ' + nombreCuenta_(datos.cuenta) : '') + '\n' +
-    'Centro costo : ' + datos.centro_costo + (datos.ubicacion ? ' · Ubicación: ' + datos.ubicacion : '') + '\n' +
+    'Cuenta       : ' + cuentaTexto + '\n' +
+    'Centro costo : ' + ccTexto + (ubTexto ? ' · Ubicación: ' + ubTexto : '') + '\n' +
     'Uso          : ' + usoTexto + '\n' +
     'Imputación   : ' + imputacion + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n' +
@@ -1003,7 +1075,7 @@ function enviarMailPedido_(datos) {
     ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')]
   ];
   if (datos.proyecto_codigo || datos.proyecto_requerimiento) {
-    paresCab.push(['Proyecto PDF', (datos.proyecto_codigo || '(sin código)') +
+    paresCab.push(['Proyecto PDF', (datos.proyecto_codigo || '(sin proyecto — no es obra)') +
       (datos.proyecto_requerimiento ? ' · Req. ' + datos.proyecto_requerimiento : '')]);
   }
   if (datos.proyecto_referencia) {
@@ -1011,9 +1083,9 @@ function enviarMailPedido_(datos) {
   }
   paresCab.push(
     ['Obra', norm_(datos.obra).slice(0, 8)],
-    ['Cuenta', (datos.cuenta || '') + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : '')],
-    ['Centro de costo', datos.centro_costo || ''],
-    ['Localización', datos.ubicacion || ''],
+    ['Cuenta', cuentaHtml],
+    ['Centro de costo', ccHtml],
+    ['Localización', ubHtml],
     ['Uso', usoHtml],
     ['Imputación', imputacion],
     ['Observaciones', datos.observaciones || '—']
@@ -1103,6 +1175,9 @@ function enviarMailEntrega_(datos) {
     ['Obra', norm_(datos.obra || '').slice(0, 8)]
   ];
   if (datos.proyecto_referencia) paresEnt.push(['Referencia', datos.proyecto_referencia]);
+  if (datos.cuenta) paresEnt.push(['Cuenta', datos.cuenta + (nombreCuenta_(datos.cuenta) ? ' — ' + nombreCuenta_(datos.cuenta) : '')]);
+  if (datos.centro_costo) paresEnt.push(['Centro de costo', datos.centro_costo]);
+  if (datos.ubicacion) paresEnt.push(['Localización', datos.ubicacion]);
   if (datos.uso) paresEnt.push(['Uso', datos.uso + (nombreUso_(datos.uso) ? ' — ' + nombreUso_(datos.uso) : '')]);
   paresEnt.push(
     ['Imputación', impEntrega],
@@ -1352,9 +1427,18 @@ function dispararGitHub_(datos) {
       observaciones: datos.observaciones || '',
       encargado: datos.encargado || datos.usuario || ''
     };
+    var ctaEnt = String(datos.cuenta || '').replace(/[^0-9]/g, '');
+    var ccEnt = String(datos.centro_costo || datos.centroCosto || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    var ubEnt = String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+    var obraEnt = norm_(datos.obra).slice(0, 8);
     var usoEnt = String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, '');
+    if (ctaEnt) bloqueEntrega.cuenta = ctaEnt;
+    if (ccEnt) bloqueEntrega.centro_costo = ccEnt;
+    if (ubEnt) bloqueEntrega.ubicacion = ubEnt;
+    if (obraEnt) bloqueEntrega.obra = obraEnt;
     if (usoEnt) bloqueEntrega.uso = usoEnt;
     if (datos.uso_en_entrega) bloqueEntrega.uso_en_entrega = true;
+    if (datos.imputacion_en_entrega) bloqueEntrega.imputacion_en_entrega = true;
     if (datos.proyecto_id) bloqueEntrega.proyecto_id = String(datos.proyecto_id).slice(0, 120);
     payload = {
       event_type: 'actualizar_pedidos',
@@ -1387,6 +1471,7 @@ function dispararGitHub_(datos) {
       bloquePedido.proyecto_requerimiento = String(datos.proyecto_requerimiento || '').slice(0, 60);
       bloquePedido.proyecto_referencia = String(datos.proyecto_referencia || '').slice(0, 200);
       bloquePedido.uso_en_entrega = !!datos.uso_en_entrega;
+      bloquePedido.imputacion_en_entrega = !!datos.imputacion_en_entrega;
       bloquePedido.pdf_version = Number(datos.pdf_version) || 1;
     }
     payload = {
@@ -1543,12 +1628,34 @@ function normalizarLineaProyecto_(valor) {
   return m ? parseInt(m[1], 10) : null;
 }
 
+function normalizarCodigoProyecto_(valor) {
+  var s = norm_(valor || '').slice(0, 16);
+  var vacios = { '': 1, NULL: 1, NONE: 1, NA: 1, ND: 1, SIN: 1, SINCODIGO: 1, NINGUNO: 1, NINGUNA: 1 };
+  if (vacios[s] || /^0+$/.test(s)) return '';
+  return s;
+}
+
+function claveRequerimientoProyecto_(p) {
+  if (!p || typeof p !== 'object') return '';
+  var req = String(p.requerimiento || '').replace(/\s+/g, ' ').trim().toUpperCase().replace(/[^0-9A-Za-z_-]+/g, '');
+  if (req) return req;
+  return String(p.id || '').trim().toUpperCase();
+}
+
 function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
   if (!p || typeof p !== 'object') return null;
+  var codigo = normalizarCodigoProyecto_(p.codigo);
+  var tieneCodigo = !!codigo && p.tiene_codigo !== false;
+  var req = String(p.requerimiento || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60);
+  var reqId = req.replace(/[^0-9A-Za-z_-]+/g, '');
   var id = String(p.id || '').replace(/[^0-9A-Za-z_.-]/g, '').slice(0, 120);
+  if (tieneCodigo) {
+    if (!id) id = reqId ? (codigo + '__' + reqId) : codigo;
+  } else {
+    if (reqId) id = 'SIN-COD__' + reqId;
+    else if (!id) return null;
+  }
   if (!id) return null;
-  var codigo = norm_(p.codigo || '').slice(0, 16);
-  var tieneCodigo = !!codigo && codigo !== '00000000' && p.tiene_codigo !== false;
   var itemsRaw = Array.isArray(p.items) ? p.items : [];
   var items = [];
   for (var i = 0; i < itemsRaw.length; i++) {
@@ -1599,14 +1706,15 @@ function normalizarProyectoEntrada_(p, archivoPdf, legajo, usuario, ahora) {
   return {
     id: id,
     codigo: tieneCodigo ? codigo : '',
-    requerimiento: String(p.requerimiento || '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 60),
+    requerimiento: req,
     fecha_requisicion: String(p.fecha_requisicion || '').replace(/\s+/g, ' ').trim().slice(0, 32),
     referencia: String(p.referencia || '').replace(/\s+/g, ' ').trim().slice(0, 200),
     tiene_codigo: tieneCodigo,
     cuenta: tieneCodigo ? '1555111' : '',
     centro_costo: tieneCodigo ? '0642' : '',
     ubicacion: tieneCodigo ? '1551' : '',
-    uso_en_entrega: tieneCodigo,
+    uso_en_entrega: true,
+    imputacion_en_entrega: !tieneCodigo,
     archivo_pdf: archivoPdf,
     pdf_version: 1,
     corte_en: '',
@@ -1660,8 +1768,6 @@ function cargarProyectoGitHub_(datos) {
   }
   if (!nuevos.length) return { ok: false, motivo: 'sin_items_proyecto' };
 
-  var sobrescribir = !!datos.sobrescribir;
-  var reiniciarCorte = !!datos.reiniciar_corte;
   var lock = null;
   try {
     if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
@@ -1672,8 +1778,42 @@ function cargarProyectoGitHub_(datos) {
     return { ok: false, motivo: 'ocupado', detalle: 'Otro usuario está subiendo un proyecto. Intentá en unos segundos.' };
   }
 
+  function construirMapasExistentes_(lista) {
+    var porId = {};
+    var porReq = {};
+    for (var j = 0; j < lista.length; j++) {
+      var item = lista[j];
+      if (!item) continue;
+      if (item.id) porId[String(item.id).trim().toUpperCase()] = j;
+      var cr = claveRequerimientoProyecto_(item);
+      if (cr) porReq[cr] = j;
+    }
+    return { porId: porId, porReq: porReq };
+  }
+
+  function filtrarNuevos_(listaCand, mapas) {
+    var agregar = [];
+    var omitidos = [];
+    var vistos = {};
+    for (var n = 0; n < listaCand.length; n++) {
+      var np = listaCand[n];
+      var idU = String(np.id || '').trim().toUpperCase();
+      var cr = claveRequerimientoProyecto_(np);
+      var clave = cr || idU;
+      var yaExiste = (cr && mapas.porReq[cr] !== undefined) || (idU && mapas.porId[idU] !== undefined);
+      if (yaExiste || (clave && vistos[clave])) {
+        if (yaExiste) omitidos.push(np.requerimiento || np.codigo || np.id);
+        continue;
+      }
+      if (clave) vistos[clave] = true;
+      agregar.push(np);
+    }
+    return { agregar: agregar, omitidos: omitidos };
+  }
+
   try {
-    // 1) Comprobar índice antes de subir el binario
+    // 1) Leer índice y separar requerimientos nuevos de los ya existentes.
+    //    Regla: NUNCA se pisan requerimientos ya guardados ni se cambian sus entregas.
     var lectIdx = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
     if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
     var indice = { version: 1, actualizado_en: '', proyectos: [] };
@@ -1682,37 +1822,40 @@ function cargarProyectoGitHub_(datos) {
       if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
     }
 
-    var mapaExist = {};
-    for (var j = 0; j < indice.proyectos.length; j++) {
-      if (indice.proyectos[j] && indice.proyectos[j].id) mapaExist[indice.proyectos[j].id] = j;
-    }
-    var existentes = nuevos.filter(function (np) { return mapaExist[np.id] !== undefined; }).map(function (np) { return np.id; });
-    if (existentes.length && !sobrescribir) {
-      return { ok: false, motivo: 'proyecto_existente', existentes: existentes };
+    var mapas = construirMapasExistentes_(indice.proyectos);
+    var inicial = filtrarNuevos_(nuevos, mapas);
+    if (!inicial.agregar.length) {
+      return {
+        ok: true,
+        accion: 'proyecto_cargar',
+        sin_cambios: true,
+        guardados: [],
+        omitidos: inicial.omitidos,
+        indice: indice
+      };
     }
 
-    // 2) Subir el PDF / Excel original a proyectos/pdfs/
+    // 2) Subir el PDF / Excel original a proyectos/pdfs/ (sin pisar archivos previos)
     var lectPdf = ghLeerArchivo_(rutaPdf);
     if (!lectPdf.ok) return { ok: false, motivo: 'error_github', detalle: lectPdf.detalle || '' };
-    if (lectPdf.existe && !sobrescribir && !existentes.length) {
+    if (lectPdf.existe) {
       var mExt = nombreArchivo.match(/(\.[^.]+)$/);
       var ext = mExt ? mExt[1] : '.pdf';
       nombreArchivo = nombreArchivo.slice(0, nombreArchivo.length - ext.length) + '-' + Date.now() + ext;
       rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
-      nuevos.forEach(function (np) { np.archivo_pdf = rutaPdf; });
-      lectPdf = { ok: true, existe: false, sha: '' };
+      inicial.agregar.forEach(function (np) { np.archivo_pdf = rutaPdf; });
     }
-    var etiquetas = nuevos.map(function (np) { return np.codigo || np.id; }).slice(0, 3).join(', ');
+    var etiquetas = inicial.agregar.map(function (np) { return np.requerimiento || np.codigo || np.id; }).slice(0, 3).join(', ');
     var resPdf = ghEscribirArchivo_(
       rutaPdf, b64,
-      'Proyecto PDF: ' + etiquetas + (nuevos.length > 3 ? ' (+' + (nuevos.length - 3) + ')' : '') + ' · Legajo ' + legajo,
-      lectPdf.existe ? lectPdf.sha : ''
+      'Proyecto PDF: ' + etiquetas + (inicial.agregar.length > 3 ? ' (+' + (inicial.agregar.length - 3) + ')' : '') + ' · Legajo ' + legajo,
+      ''
     );
     if (!resPdf.ok) {
       return { ok: false, motivo: 'error_subir_pdf', detalle: resPdf.detalle || ('HTTP ' + resPdf.code) };
     }
 
-    // 3) Actualizar proyectos/indice.json (con reintento ante conflicto 409)
+    // 3) Agregar solo los requerimientos nuevos a proyectos/indice.json (reintento ante 409)
     var intentos = 0;
     while (intentos < 3) {
       intentos++;
@@ -1721,33 +1864,25 @@ function cargarProyectoGitHub_(datos) {
         if (!lectIdx.ok) return { ok: false, motivo: 'error_github', detalle: lectIdx.detalle || '' };
         indice = (lectIdx.existe && lectIdx.texto) ? JSON.parse(lectIdx.texto) : { version: 1, proyectos: [] };
         if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
-        mapaExist = {};
-        for (var k = 0; k < indice.proyectos.length; k++) {
-          if (indice.proyectos[k] && indice.proyectos[k].id) mapaExist[indice.proyectos[k].id] = k;
+        mapas = construirMapasExistentes_(indice.proyectos);
+        inicial = filtrarNuevos_(nuevos, mapas);
+        inicial.agregar.forEach(function (np) { np.archivo_pdf = rutaPdf; });
+        if (!inicial.agregar.length) {
+          return {
+            ok: true,
+            accion: 'proyecto_cargar',
+            sin_cambios: true,
+            guardados: [],
+            omitidos: inicial.omitidos,
+            indice: indice
+          };
         }
       }
       var guardados = [];
-      for (var n = 0; n < nuevos.length; n++) {
-        var np = JSON.parse(JSON.stringify(nuevos[n]));
-        if (mapaExist[np.id] !== undefined) {
-          var prev = indice.proyectos[mapaExist[np.id]];
-          np.pdf_version = (Number(prev.pdf_version) || 1) + (reiniciarCorte ? 1 : 0);
-          np.corte_en = reiniciarCorte ? ahora : String(prev.corte_en || '');
-          var hist = Array.isArray(prev.historial_pdfs) ? prev.historial_pdfs.slice() : [];
-          if (prev.archivo_pdf && (prev.archivo_pdf !== np.archivo_pdf || reiniciarCorte)) {
-            hist.push({
-              archivo_pdf: prev.archivo_pdf,
-              pdf_version: Number(prev.pdf_version) || 1,
-              subido_en: prev.subido_en || '',
-              subido_por: prev.subido_por || ''
-            });
-          }
-          if (hist.length) np.historial_pdfs = hist.slice(-20);
-          indice.proyectos[mapaExist[np.id]] = np;
-        } else {
-          indice.proyectos.push(np);
-          mapaExist[np.id] = indice.proyectos.length - 1;
-        }
+      for (var n = 0; n < inicial.agregar.length; n++) {
+        var np = JSON.parse(JSON.stringify(inicial.agregar[n]));
+        np.archivo_pdf = rutaPdf;
+        indice.proyectos.push(np);
         guardados.push(np);
       }
       indice.version = 1;
@@ -1758,7 +1893,7 @@ function cargarProyectoGitHub_(datos) {
       var jsonTexto = JSON.stringify(indice, null, 2) + '\n';
       var resIdx = ghEscribirArchivo_(
         PROYECTOS_INDICE_RUTA, ghCodificarUtf8_(jsonTexto),
-        'Índice proyectos: ' + etiquetas + ' · Legajo ' + legajo,
+        'Índice proyectos (+' + guardados.length + ' nuevos): ' + etiquetas + ' · Legajo ' + legajo,
         lectIdx.existe ? lectIdx.sha : ''
       );
       if (resIdx.ok) {
@@ -1767,6 +1902,7 @@ function cargarProyectoGitHub_(datos) {
           accion: 'proyecto_cargar',
           archivo_pdf: rutaPdf,
           guardados: guardados,
+          omitidos: inicial.omitidos,
           indice: indice
         };
       }

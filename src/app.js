@@ -2215,8 +2215,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const c = combos[campo];
         if (c && c.valor()) return c.valor();
         // compatibilidad: si el campo se completó a mano y coincide con el plan
-        const planCampo = (campo === 'cuenta' || campo === 'proyCuenta') ? CUENTAS
-            : (campo === 'centroCosto' || campo === 'proyCentro') ? CENTROS
+        const planCampo = (campo === 'cuenta' || campo === 'proyCuenta' || campo === 'despachoCuenta') ? CUENTAS
+            : (campo === 'centroCosto' || campo === 'proyCentro' || campo === 'despachoCentro') ? CENTROS
             : (campo === 'usoCodigo' || campo === 'proyUso' || campo === 'despachoUso') ? USOS
             : UBICACIONES;
         const directo = buscarEnPlan(planCampo, $(campo) ? $(campo).value : '');
@@ -2354,6 +2354,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function mostrarComprobante(datos, nroPedido) {
+        // El comprobante se imprime SIEMPRE en A4 vertical: la orientación se
+        // deja preparada desde que se abre el modal, así "Imprimir ticket"
+        // no depende de la hoja que haya quedado de una impresión anterior.
+        prepararHoja('vertical');
         comprobanteActual = { datos: datos, nro: nroPedido, fechaHora: new Date().toLocaleString('es-AR') };
         const filas = datos.items.map(function (i) {
             return '<tr><td>' + escaparHTML(i.descripcion) + '<br><span class="chip">' + escaparHTML(i.matricula) + '</span></td>' +
@@ -2368,10 +2372,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<p><span>Fecha:</span> <strong>' + escaparHTML(datos.fecha) + '</strong></p>' +
                 '<p><span>Empleado:</span> <strong>' + escaparHTML(sesion ? sesion.nombre : '') + '</strong></p>' +
                 '<p><span>Legajo:</span> <strong>' + escaparHTML(sesion ? sesion.legajo : '') + '</strong></p>' +
-                '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.obra) + '</strong></p>' +
+                '<p><span>Código de Obra:</span> <strong>' + escaparHTML(datos.imputacionEnEntrega && datos.obra === '00000000' ? '00000000 (no es obra)' : datos.obra) + '</strong></p>' +
                 (datos.proyectoReferencia ? '<p class="ancho-total"><span>Referencia:</span> <strong>' + escaparHTML(datos.proyectoReferencia) + '</strong></p>' : '') +
-                (!datos.usoCodigo && datos.usoEnEntrega ? '<p class="ancho-total"><span>Uso:</span> <strong>A definir por el almacén al entregar</strong></p>' : '') +
-                '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>' +
+                (datos.imputacionEnEntrega
+                    ? '<p class="ancho-total"><span>Imputación:</span> <strong>A definir por el encargado del almacén al entregar</strong></p>'
+                    : ((!datos.usoCodigo && datos.usoEnEntrega ? '<p class="ancho-total"><span>Uso:</span> <strong>A definir por el almacén al entregar</strong></p>' : '') +
+                       '<p class="ancho-total"><span>Imputación:</span> <strong class="mono">' + escaparHTML(datos.imputacion || '') + '</strong></p>')) +
             '</div>' +
             bloqueObservaciones(datos.observaciones) +
             '<table class="receipt-table cols-recibo-3"><colgroup>' +
@@ -2384,10 +2390,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<span class="receipt-dev">Dispositivo: ' + escaparHTML(DISPOSITIVO.id) + ' · Huella ' + escaparHTML(DISPOSITIVO.huellaCorta) + '<br>' + escaparHTML(DISPOSITIVO.resumen) + '</span>' +
                 '<p style="display:block; margin-top:0.5rem;">Comprobante generado automáticamente</p>' +
             '</div>';
-        // El comprobante se imprime SIEMPRE en A4 vertical: la orientación se
-        // deja preparada desde que se abre el modal, así "Imprimir ticket"
-        // no depende de la hoja que haya quedado de una impresión anterior.
-        prepararHoja('vertical');
+        // El comprobante se imprime SIEMPRE en A4 vertical (prepararHoja al inicio).
         $('receiptModal').style.display = 'flex';
     }
 
@@ -2661,6 +2664,7 @@ document.addEventListener('DOMContentLoaded', function () {
         pedidos.forEach(function (p) { p.detalle = detalles[p.nro] || []; });
         pedidos.sort(function (a, b) { return String(b.fecha).localeCompare(String(a.fecha)); });
         pedidosAgrupados = pedidos;
+        limpiarRecientesConfirmados(pedidos);
         return pedidos;
     }
 
@@ -2750,9 +2754,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     chipEstado(p.estado) +
                     '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
                     (opts.mostrarEmpleado !== false ? '<span class="quien">' + escaparHTML(p.empleado) + ' · Leg. ' + escaparHTML(p.legajo) + '</span>' : '') +
-                    '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                    '<span class="chip obra">' + (p.proyectoId && p.obra === '00000000' ? 'SIN OBRA' : ('OBRA ' + escaparHTML(p.obra))) + '</span>' +
                     (p.proyectoId ? '<span class="chip proyecto"><i class="fas fa-folder-open"></i> PROYECTO</span>' : '') +
-                    (!p.usoCodigo && p.estado !== 'ANULADO' ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '') +
+                    (p.estado !== 'ANULADO' && (!p.cuenta || !p.centroCosto || !p.ubicacion)
+                        ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> IMPUTACIÓN PENDIENTE</span>'
+                        : (!p.usoCodigo && p.estado !== 'ANULADO' ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '')) +
                 '</div>' +
                 '<div style="text-align:right; font-size:0.8rem; color:var(--text-muted);">' +
                     (p.detalle || []).length + ' ítem(s) · pedido ' + escaparHTML(N.formatearCantidad(tot.pedido)) +
@@ -2761,9 +2767,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>' +
             '</summary>' +
             '<div class="pedido-meta">' +
-                '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta) || '—') + '</span>' +
+                '<span><strong>Cuenta:</strong> ' + (p.cuenta ? escaparHTML(etiquetaCuenta(p.cuenta) || p.cuenta) : '<em>A definir al entregar</em>') + '</span>' +
                 '<span><strong>Uso:</strong> ' + (p.usoCodigo ? escaparHTML(etiquetaUso(p.usoCodigo)) : '<em>A definir al entregar</em>') + '</span>' +
-                '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto || '—') + '</span>' +
+                '<span><strong>Centro de costo:</strong> ' + (p.centroCosto ? escaparHTML(p.centroCosto) : '<em>A definir al entregar</em>') + '</span>' +
                 (p.referenciaProyecto ? '<span><strong>Referencia:</strong> ' + escaparHTML(p.referenciaProyecto) + '</span>' : '') +
                 '<span><strong>Imputación:</strong> <span class="mono">' + escaparHTML(p.imputacion || '—') + '</span></span>' +
                 '<span><strong>Observaciones:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
@@ -3081,11 +3087,11 @@ document.addEventListener('DOMContentLoaded', function () {
             const pChk = (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (x) {
                 return String(x.nro || '').trim().toUpperCase() === String(nro || '').trim().toUpperCase();
             });
-            if (pChk && !pChk.usoCodigo) {
+            if (pChk && (!pChk.usoCodigo || !pChk.cuenta || !pChk.centroCosto || !pChk.ubicacion)) {
                 $('pedidosModal').style.display = 'none';
                 $('despachoModal').style.display = 'flex';
                 abrirDespacho(nro);
-                showToast('Este pedido de proyecto requiere cargar el Uso antes de registrar la entrega.');
+                showToast(!pChk.cuenta ? 'Este pedido requiere completar la imputación antes de registrar la entrega.' : 'Este pedido de proyecto requiere cargar el Uso antes de registrar la entrega.');
                 return;
             }
         }
@@ -3250,17 +3256,28 @@ document.addEventListener('DOMContentLoaded', function () {
     function leerUsoDespacho() {
         if (!despachoActual) return '';
         if (despachoActual.usoCodigo) return despachoActual.usoCodigo;
-        const hid = $('despachoUsoValor') ? String($('despachoUsoValor').value || '').trim() : '';
-        if (hid && buscarEnPlan(USOS, hid)) return buscarEnPlan(USOS, hid).codigo;
-        const txt = $('despachoUso') ? String($('despachoUso').value || '').trim() : '';
-        const directo = buscarEnPlan(USOS, txt);
-        return directo ? directo.codigo : '';
+        return leerComboSimple('despachoUso', USOS);
+    }
+
+    function leerImputacionDespacho() {
+        const p = despachoActual || {};
+        const cuenta = p.cuenta || leerComboSimple('despachoCuenta', CUENTAS);
+        const centro = p.centroCosto || leerComboSimple('despachoCentro', CENTROS);
+        const ubicacion = p.ubicacion || leerComboSimple('despachoUbicacion', UBICACIONES);
+        const uso = leerUsoDespacho();
+        const obraInp = $('despachoObra') ? N.normalizarObra($('despachoObra').value) : '';
+        const obra = obraInp || p.obra || '00000000';
+        return { cuenta: cuenta, centro: centro, ubicacion: ubicacion, uso: uso, obra: obra };
     }
 
     function renderFormularioDespacho() {
         const p = despachoActual;
         if (!p) return;
+        const faltaImpCompleta = !p.cuenta || !p.centroCosto || !p.ubicacion;
         const faltaUso = !p.usoCodigo;
+        const faltaAlgoImp = faltaImpCompleta || faltaUso;
+        const ubDespInit = p.ubicacion || LOCALIZACION_FIJA || '1551';
+        const ubDespTxt = ubDespInit + (nombreDeUbicacion(ubDespInit) ? ' — ' + nombreDeUbicacion(ubDespInit) : '');
         const tienePrevio = (p.detalle || []).some(function (d) { return (d.cantidadEntregada || 0) > 0; });
         const filas = (p.detalle || []).map(function (d, i) {
             const entregada = Number(d.cantidadEntregada || 0);
@@ -3282,8 +3299,55 @@ document.addEventListener('DOMContentLoaded', function () {
             '</tr>';
         }).join('');
 
-        const cajaUso = faltaUso
-            ? '<div class="despacho-uso-box">' +
+        let cajaUso = '';
+        if (faltaImpCompleta) {
+            cajaUso = '<div class="despacho-uso-box">' +
+                '<div style="font-weight:700; margin-bottom:0.45rem;"><i class="fas fa-tag"></i> Imputación contable completa (proyecto NULL / no es obra — obligatoria al entregar)</div>' +
+                '<div class="proy-preview-grid">' +
+                    (!p.cuenta
+                        ? '<div><label for="despachoCuenta">Cuenta contable <span class="required"></span></label>' +
+                          '<div class="combo" id="combodespachoCuenta">' +
+                              '<input type="text" id="despachoCuenta" autocomplete="off" spellcheck="false" placeholder="Código o nombre de cuenta…" aria-autocomplete="list" aria-controls="despachoCuentaLista" role="combobox" aria-expanded="false">' +
+                              '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver cuentas"><i class="fas fa-chevron-down"></i></button>' +
+                              '<input type="hidden" id="despachoCuentaValor" value="">' +
+                              '<ul class="combo-lista" id="despachoCuentaLista" role="listbox"></ul>' +
+                          '</div></div>'
+                        : '') +
+                    (!p.centroCosto
+                        ? '<div><label for="despachoCentro">Centro de costo <span class="required"></span></label>' +
+                          '<div class="combo" id="combodespachoCentro">' +
+                              '<input type="text" id="despachoCentro" autocomplete="off" spellcheck="false" placeholder="Código o nombre de centro…" aria-autocomplete="list" aria-controls="despachoCentroLista" role="combobox" aria-expanded="false">' +
+                              '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver centros"><i class="fas fa-chevron-down"></i></button>' +
+                              '<input type="hidden" id="despachoCentroValor" value="">' +
+                              '<ul class="combo-lista" id="despachoCentroLista" role="listbox"></ul>' +
+                          '</div></div>'
+                        : '') +
+                    (!p.ubicacion
+                        ? '<div><label for="despachoUbicacion">Localización <span class="required"></span></label>' +
+                          '<div class="combo" id="combodespachoUbicacion">' +
+                              '<input type="text" id="despachoUbicacion" autocomplete="off" spellcheck="false" value="' + escaparHTML(ubDespTxt) + '" aria-autocomplete="list" aria-controls="despachoUbicacionLista" role="combobox" aria-expanded="false">' +
+                              '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver ubicaciones"><i class="fas fa-chevron-down"></i></button>' +
+                              '<input type="hidden" id="despachoUbicacionValor" value="' + escaparHTML(ubDespInit) + '">' +
+                              '<ul class="combo-lista" id="despachoUbicacionLista" role="listbox"></ul>' +
+                          '</div></div>'
+                        : '') +
+                    (faltaUso
+                        ? '<div><label for="despachoUso">Uso contable <span class="required"></span></label>' +
+                          '<div class="combo" id="combodespachoUso">' +
+                              '<input type="text" id="despachoUso" autocomplete="off" spellcheck="false" placeholder="Código o nombre del uso…" aria-autocomplete="list" aria-controls="despachoUsoLista" role="combobox" aria-expanded="false">' +
+                              '<button type="button" class="combo-flecha" tabindex="-1" aria-label="Ver usos"><i class="fas fa-chevron-down"></i></button>' +
+                              '<input type="hidden" id="despachoUsoValor" value="">' +
+                              '<ul class="combo-lista" id="despachoUsoLista" role="listbox"></ul>' +
+                          '</div></div>'
+                        : '') +
+                    '<div><label for="despachoObra">Código de obra (8 car.)</label>' +
+                        '<input type="text" id="despachoObra" maxlength="8" value="' + escaparHTML(p.obra || '00000000') + '" placeholder="00000000" style="text-transform:uppercase;">' +
+                        '<small style="font-size:0.7rem; color:var(--text-muted);">Dejá 00000000 si no corresponde a obra.</small></div>' +
+                '</div>' +
+                '<div class="despacho-uso-hint" id="despachoUsoHint">Completá la imputación del plan oficial antes de registrar la entrega.</div>' +
+              '</div>';
+        } else if (faltaUso) {
+            cajaUso = '<div class="despacho-uso-box">' +
                 '<label for="despachoUso"><i class="fas fa-tag"></i> Uso contable (obligatorio para este pedido de proyecto) <span class="required"></span></label>' +
                 '<div class="combo" id="combodespachoUso">' +
                     '<input type="text" id="despachoUso" autocomplete="off" spellcheck="false" placeholder="Escribí el código o el nombre del uso…" aria-autocomplete="list" aria-controls="despachoUsoLista" role="combobox" aria-expanded="false">' +
@@ -3292,8 +3356,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<ul class="combo-lista" id="despachoUsoLista" role="listbox"></ul>' +
                 '</div>' +
                 '<div class="despacho-uso-hint" id="despachoUsoHint">Elegí el Uso del plan oficial para completar la imputación antes de registrar la entrega.</div>' +
-              '</div>'
-            : '';
+              '</div>';
+        }
 
         $('despachoBody').innerHTML =
             '<div class="despacho-card" id="despachoForm">' +
@@ -3301,15 +3365,17 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<span class="id">' + escaparHTML(p.nro) + '</span>' + chipEstado(p.estado) +
                     '<span class="fecha">' + escaparHTML(formatearFecha(p.fecha)) + '</span>' +
                     '<span><strong>' + escaparHTML(p.empleado) + '</strong> · Leg. ' + escaparHTML(p.legajo) + '</span>' +
-                    '<span class="chip obra">OBRA ' + escaparHTML(p.obra) + '</span>' +
+                    '<span class="chip obra" id="despachoObraChip">' + (faltaImpCompleta && p.obra === '00000000' ? 'SIN OBRA' : ('OBRA ' + escaparHTML(p.obra))) + '</span>' +
                     (p.proyectoId ? '<span class="chip proyecto"><i class="fas fa-folder-open"></i> PROYECTO</span>' : '') +
-                    (faltaUso ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '') +
+                    (faltaImpCompleta
+                        ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> IMPUTACIÓN PENDIENTE</span>'
+                        : (faltaUso ? '<span class="chip uso-pendiente"><i class="fas fa-tag"></i> USO PENDIENTE</span>' : '')) +
                 '</div>' +
                 '<div class="despacho-meta">' +
-                    '<span><strong>Cuenta:</strong> ' + escaparHTML(etiquetaCuenta(p.cuenta)) + '</span>' +
+                    '<span><strong>Cuenta:</strong> <span id="despachoCuentaResumen">' + (p.cuenta ? escaparHTML(etiquetaCuenta(p.cuenta)) : '<em>A definir al entregar</em>') + '</span></span>' +
                     '<span><strong>Uso:</strong> <span id="despachoUsoResumen">' + (faltaUso ? '<em>A definir al entregar</em>' : escaparHTML(etiquetaUso(p.usoCodigo))) + '</span></span>' +
-                    '<span><strong>Centro de costo:</strong> ' + escaparHTML(p.centroCosto) + '</span>' +
-                    (p.ubicacion ? '<span><strong>Localización:</strong> ' + escaparHTML(p.ubicacion) + '</span>' : '') +
+                    '<span><strong>Centro de costo:</strong> <span id="despachoCentroResumen">' + (p.centroCosto ? escaparHTML(p.centroCosto) : '<em>A definir al entregar</em>') + '</span></span>' +
+                    '<span><strong>Localización:</strong> <span id="despachoUbicResumen">' + (p.ubicacion ? escaparHTML(p.ubicacion) : '<em>A definir al entregar</em>') + '</span></span>' +
                     (p.referenciaProyecto ? '<span><strong>Referencia:</strong> ' + escaparHTML(p.referenciaProyecto) + '</span>' : '') +
                     '<span><strong>Imputación:</strong> <span class="imp" id="despachoImpPreview">' + escaparHTML(p.imputacion) + '</span></span>' +
                     '<span><strong>Observaciones del solicitante:</strong> ' + escaparHTML(p.observaciones || '—') + '</span>' +
@@ -3339,13 +3405,36 @@ document.addEventListener('DOMContentLoaded', function () {
                 '</div>' +
             '</div>';
 
-        if (faltaUso) {
-            combos.despachoUso = prepararCombo('despachoUso', function () { return USOS; }, {
+        function montarComboDesp(id, plan, inicial) {
+            if (!$(id)) return;
+            combos[id] = prepararCombo(id, function () { return plan; }, {
                 alElegir: function () { recalcularDespacho(); },
                 alEscribir: function () { recalcularDespacho(); }
             });
-            if (combos.despachoUso) combos.despachoUso.cargar(USOS, 'No se pudo cargar el plan de usos.');
-            $('despachoUso').addEventListener('blur', function () { setTimeout(recalcularDespacho, 150); });
+            if (combos[id]) combos[id].cargar(plan);
+            if (inicial) {
+                const enc = buscarEnPlan(plan, inicial);
+                if (enc) {
+                    if ($(id + 'Valor')) $(id + 'Valor').value = enc.codigo;
+                    $(id).value = enc.codigo + ' — ' + enc.nombre;
+                }
+            }
+            $(id).addEventListener('blur', function () { setTimeout(recalcularDespacho, 150); });
+        }
+        if (faltaImpCompleta) {
+            montarComboDesp('despachoCuenta', CUENTAS, '');
+            montarComboDesp('despachoCentro', CENTROS, '');
+            montarComboDesp('despachoUbicacion', UBICACIONES, ubDespInit);
+            if ($('despachoObra')) {
+                $('despachoObra').addEventListener('input', function () {
+                    const ob = N.normalizarObra($('despachoObra').value);
+                    if ($('despachoObra').value !== ob) $('despachoObra').value = ob;
+                    recalcularDespacho();
+                });
+            }
+        }
+        if (faltaUso) {
+            montarComboDesp('despachoUso', USOS, '');
         }
 
         $('despachoCompletarTodoBtn').addEventListener('click', function () {
@@ -3408,21 +3497,37 @@ document.addEventListener('DOMContentLoaded', function () {
             if (resto > 0 && causa && String(causa.value || '').trim().length < 3) avisos.push(d.descripcion);
         });
 
+        const faltaImpCompleta = !despachoActual.cuenta || !despachoActual.centroCosto || !despachoActual.ubicacion;
         const faltaUso = !despachoActual.usoCodigo;
-        const usoElegido = leerUsoDespacho();
-        if (faltaUso) {
-            const ub = despachoActual.ubicacion || LOCALIZACION_FIJA || '1551';
-            const imp = usoElegido
-                ? (N.armarImputacion(despachoActual.cuenta, despachoActual.centroCosto, ub, usoElegido, despachoActual.obra) || despachoActual.imputacion)
-                : despachoActual.imputacion;
+        if (faltaImpCompleta || faltaUso) {
+            const dImp = leerImputacionDespacho();
+            const ub = dImp.ubicacion || LOCALIZACION_FIJA || '1551';
+            const imp = (dImp.cuenta && dImp.centro && dImp.ubicacion && dImp.uso && N.validarObra(dImp.obra).ok)
+                ? (N.armarImputacion(dImp.cuenta, dImp.centro, dImp.ubicacion, dImp.uso, dImp.obra) || despachoActual.imputacion)
+                : N.armarImputacionVisible(dImp.cuenta, dImp.centro, faltaImpCompleta ? dImp.ubicacion : ub, dImp.uso, dImp.obra, faltaUso, faltaImpCompleta) || despachoActual.imputacion;
             if ($('despachoImpPreview')) $('despachoImpPreview').textContent = imp;
-            if ($('despachoUsoResumen')) $('despachoUsoResumen').innerHTML = usoElegido ? escaparHTML(etiquetaUso(usoElegido)) : '<em>A definir al entregar</em>';
+            if ($('despachoCuentaResumen')) $('despachoCuentaResumen').innerHTML = dImp.cuenta ? escaparHTML(etiquetaCuenta(dImp.cuenta)) : '<em>A definir al entregar</em>';
+            if ($('despachoCentroResumen')) $('despachoCentroResumen').innerHTML = dImp.centro ? escaparHTML(dImp.centro) : '<em>A definir al entregar</em>';
+            if ($('despachoUbicResumen')) $('despachoUbicResumen').innerHTML = (dImp.ubicacion || (!faltaImpCompleta ? ub : '')) ? escaparHTML(dImp.ubicacion || ub) : '<em>A definir al entregar</em>';
+            if ($('despachoUsoResumen')) $('despachoUsoResumen').innerHTML = dImp.uso ? escaparHTML(etiquetaUso(dImp.uso)) : '<em>A definir al entregar</em>';
+            if ($('despachoObraChip') && faltaImpCompleta) $('despachoObraChip').textContent = dImp.obra === '00000000' ? 'SIN OBRA' : ('OBRA ' + dImp.obra);
+            const impLista = !!(dImp.cuenta && dImp.centro && dImp.ubicacion && dImp.uso && N.validarObra(dImp.obra).ok);
             if ($('despachoUsoHint')) {
-                $('despachoUsoHint').innerHTML = usoElegido
+                $('despachoUsoHint').innerHTML = impLista
                     ? '<i class="fas fa-circle-check" style="color:var(--success-color);"></i> Imputación final: <strong>' + escaparHTML(imp) + '</strong>'
-                    : 'Elegí el Uso del plan oficial para completar la imputación antes de registrar la entrega.';
+                    : (faltaImpCompleta
+                        ? 'Completá Cuenta, Centro de costo, Localización y Uso del plan oficial antes de registrar la entrega.'
+                        : 'Elegí el Uso del plan oficial para completar la imputación antes de registrar la entrega.');
             }
-            if (!usoElegido) errores.unshift('Seleccioná el Uso contable del pedido.');
+            if (faltaImpCompleta) {
+                if (!N.validarObra(dImp.obra).ok) errores.unshift('Código de obra inválido (8 caracteres o 00000000).');
+                else if (!dImp.cuenta) errores.unshift('Seleccioná la Cuenta contable del pedido.');
+                else if (!dImp.centro) errores.unshift('Seleccioná el Centro de costo del pedido.');
+                else if (!dImp.ubicacion) errores.unshift('Seleccioná la Localización del pedido.');
+                else if (!dImp.uso) errores.unshift('Seleccioná el Uso contable del pedido.');
+            } else if (!dImp.uso) {
+                errores.unshift('Seleccioná el Uso contable del pedido.');
+            }
         }
 
         const obs = String($('despachoObservaciones').value || '').trim();
@@ -3476,16 +3581,29 @@ document.addEventListener('DOMContentLoaded', function () {
             total += valor;
         });
 
+        const faltaImpCompleta = !despachoActual.cuenta || !despachoActual.centroCosto || !despachoActual.ubicacion;
         const faltaUso = !despachoActual.usoCodigo;
-        const usoFinal = leerUsoDespacho();
-        if (faltaUso && !usoFinal && !soloRemito) {
-            showToast('Seleccioná el Uso contable antes de registrar la entrega.', true);
-            if ($('despachoUso')) $('despachoUso').focus();
-            return;
+        const dImp = leerImputacionDespacho();
+        const cuentaFinal = dImp.cuenta || despachoActual.cuenta || '';
+        const ccFinal = dImp.centro || despachoActual.centroCosto || '';
+        const ubDesp = dImp.ubicacion || despachoActual.ubicacion || (faltaImpCompleta ? '' : (LOCALIZACION_FIJA || '1551'));
+        const usoFinal = dImp.uso || despachoActual.usoCodigo || '';
+        const obraFinal = (faltaImpCompleta ? dImp.obra : (despachoActual.obra || '')) || '00000000';
+        if (!soloRemito) {
+            if (faltaImpCompleta) {
+                if (!N.validarObra(obraFinal).ok) { showToast('El código de obra debe tener 8 caracteres (o 00000000).', true); if ($('despachoObra')) $('despachoObra').focus(); return; }
+                if (!cuentaFinal) { showToast('Seleccioná la Cuenta contable antes de registrar la entrega.', true); if ($('despachoCuenta')) $('despachoCuenta').focus(); return; }
+                if (!ccFinal) { showToast('Seleccioná el Centro de costo antes de registrar la entrega.', true); if ($('despachoCentro')) $('despachoCentro').focus(); return; }
+                if (!ubDesp) { showToast('Seleccioná la Localización antes de registrar la entrega.', true); if ($('despachoUbicacion')) $('despachoUbicacion').focus(); return; }
+            }
+            if ((faltaUso || faltaImpCompleta) && !usoFinal) {
+                showToast('Seleccioná el Uso contable antes de registrar la entrega.', true);
+                if ($('despachoUso')) $('despachoUso').focus();
+                return;
+            }
         }
-        const ubDesp = despachoActual.ubicacion || LOCALIZACION_FIJA || '1551';
-        const impFinal = (faltaUso && usoFinal)
-            ? (N.armarImputacion(despachoActual.cuenta, despachoActual.centroCosto, ubDesp, usoFinal, despachoActual.obra) || despachoActual.imputacion)
+        const impFinal = (cuentaFinal && ccFinal && ubDesp && usoFinal && N.validarObra(obraFinal).ok)
+            ? (N.armarImputacion(cuentaFinal, ccFinal, ubDesp, usoFinal, obraFinal) || despachoActual.imputacion)
             : (despachoActual.imputacion || '');
 
         if (problemas.length) { showToast(problemas[0], true); return; }
@@ -3494,7 +3612,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (soloRemito) {
             mostrarRemito(Object.assign({}, despachoActual, {
-                usoCodigo: usoFinal || despachoActual.usoCodigo,
+                obra: obraFinal,
+                cuenta: cuentaFinal,
+                centroCosto: ccFinal,
+                ubicacion: ubDesp,
+                usoCodigo: usoFinal,
                 imputacion: impFinal,
                 entrega: items, observacionesDespacho: obs,
                 entregadoPor: sesion.nombre + ' · Leg. ' + sesion.legajo,
@@ -3529,12 +3651,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 solicitante_legajo: legajoSolicitante,
                 usuario_pedido: (despachoActual.empleado || '') +
                     (legajoSolicitante ? ' · Leg. ' + legajoSolicitante : ''),
-                obra: despachoActual.obra || '',
-                cuenta: despachoActual.cuenta || '',
-                centro_costo: despachoActual.centroCosto || '',
+                obra: obraFinal,
+                cuenta: cuentaFinal,
+                centro_costo: ccFinal,
                 ubicacion: ubDesp,
-                uso: usoFinal || despachoActual.usoCodigo || '',
-                uso_en_entrega: faltaUso,
+                uso: usoFinal,
+                uso_en_entrega: faltaUso || faltaImpCompleta,
+                imputacion_en_entrega: faltaImpCompleta,
                 proyecto_id: despachoActual.proyectoId || '',
                 proyecto_referencia: despachoActual.referenciaProyecto || '',
                 imputacion: impFinal,
@@ -3546,7 +3669,11 @@ document.addEventListener('DOMContentLoaded', function () {
             if (resp.ok === false) throw new Error(resp.motivo || 'el servidor rechazó la entrega');
             const numeroRemito = (resp && resp.remito) || ('R-' + String(despachoActual.nro || '').replace('P-', ''));
             const remito = Object.assign({}, despachoActual, {
-                usoCodigo: usoFinal || despachoActual.usoCodigo,
+                obra: obraFinal,
+                cuenta: cuentaFinal,
+                centroCosto: ccFinal,
+                ubicacion: ubDesp,
+                usoCodigo: usoFinal,
                 imputacion: impFinal,
                 entrega: items,
                 observacionesDespacho: obs,
@@ -3788,7 +3915,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         actualizarBadgeProyectosBanner();
                         return proyectosIndice;
                     }
-                    if (data && data.version && parseFloat(data.version) < 2.1) {
+                    if (data && data.version && parseFloat(data.version) < 2.2) {
                         backendSoportaProyectos = false;
                     }
                 }
@@ -3912,7 +4039,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const urlPdf = construirUrlPdfProyecto(p.archivo_pdf);
             const tituloCod = p.tiene_codigo
                 ? '<span class="chip obra">' + escaparHTML(p.codigo) + '</span>'
-                : '<span class="chip sin-codigo">SIN CÓDIGO</span>';
+                : '<span class="chip sin-codigo" title="No es obra — imputación a cargo del almacén al entregar">NO ES OBRA (NULL)</span>';
             return '<div class="proy-card" data-abrir-proy="' + escaparHTML(p.id) + '" tabindex="0" role="button">' +
                 '<div class="proy-card-top">' +
                     '<div class="proy-card-titulo">' +
@@ -4029,15 +4156,18 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function recalcularIdProyectoEditado(pr, nombreArchivo) {
         const cod = N.normalizarCodigoProyecto(pr.codigo);
-        pr.codigo = (cod && cod !== '00000000') ? cod : '';
+        pr.codigo = cod || '';
         pr.tiene_codigo = !!pr.codigo;
         pr.cuenta = pr.tiene_codigo ? N.PROYECTO_DEFECTO.cuenta : '';
-        pr.centro_costo = pr.tiene_codigo ? N.PROYECTO_DEFECTO.centro_costo : '';
+        pr.centro_costo = pr.tiene_codigo ? N.PROYECTO_DEFECTO.centroCosto : '';
         pr.ubicacion = pr.tiene_codigo ? N.PROYECTO_DEFECTO.ubicacion : '';
-        pr.uso_en_entrega = pr.tiene_codigo;
+        pr.uso_en_entrega = true;
+        pr.imputacion_en_entrega = !pr.tiene_codigo;
         const req = String(pr.requerimiento || '').trim().toUpperCase().replace(/[^0-9A-Za-z_-]/g, '');
         if (pr.tiene_codigo) {
             pr.id = req ? (pr.codigo + '__' + req) : pr.codigo;
+        } else if (req) {
+            pr.id = 'SIN-COD__' + req;
         } else if (!pr.id || pr.id.indexOf('SIN-COD__') !== 0) {
             const base = (pr.referencia || nombreArchivo || 'PROYECTO').replace(/[^0-9A-Za-z]+/g, '_').toUpperCase().slice(0, 28) || 'PROYECTO';
             let h = 2166136261;
@@ -4047,10 +4177,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function existeRequerimientoGuardado(pr) {
+        const clave = N.claveRequerimientoProyecto(pr);
+        const idU = String((pr && pr.id) || '').trim().toUpperCase();
+        return proyectosIndice.some(function (x) {
+            if (!x) return false;
+            const cx = N.claveRequerimientoProyecto(x);
+            if (clave && cx && cx === clave) return true;
+            return !!(idU && x.id && String(x.id).trim().toUpperCase() === idU);
+        });
+    }
+
     function renderVistaCargar(mensajeError, cargando) {
         const avisoBackend = backendSoportaProyectos === false
             ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
-              '<strong>Falta actualizar el Apps Script a la versión 2.1.</strong> Podés previsualizar el archivo acá, pero para guardarlo en el repositorio un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
+              '<strong>Falta actualizar el Apps Script a la versión 2.2.</strong> Podés previsualizar el archivo acá, pero para guardarlo en el repositorio un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
               '</div></div>'
             : '';
 
@@ -4059,29 +4200,31 @@ document.addEventListener('DOMContentLoaded', function () {
             contenidoPreview = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Analizando el archivo…</p>';
         } else if (proyectoCargaEstado) {
             const st = proyectoCargaEstado;
-            const existentes = st.proyectos.filter(function (pr) {
-                return proyectosIndice.some(function (x) { return x.id === pr.id; });
+            const existentes = [];
+            const nuevosLista = [];
+            st.proyectos.forEach(function (pr, pi) {
+                if (existeRequerimientoGuardado(pr)) existentes.push({ pr: pr, pi: pi });
+                else nuevosLista.push({ pr: pr, pi: pi });
             });
             const cajaExistente = existentes.length
-                ? '<div class="proy-aviso warn"><i class="fas fa-code-branch"></i><div>' +
-                  '<strong>Ya existe un proyecto guardado con este código/requerimiento:</strong> ' +
-                  existentes.map(function (e) { return '<code>' + escaparHTML(e.codigo || e.id) + '</code>'; }).join(', ') +
-                  '<div style="margin-top:0.45rem; display:flex; flex-direction:column; gap:0.3rem;">' +
-                      '<label style="display:flex; gap:0.4rem; align-items:flex-start; cursor:pointer;">' +
-                          '<input type="radio" name="proyModoResubida" value="corregir"' + (!st.reiniciarCorte ? ' checked' : '') + '>' +
-                          '<span><strong>Corregir archivo / mantener entregas de la app:</strong> reemplaza el PDF pero sigue descontando las entregas ya registradas acá.</span>' +
-                      '</label>' +
-                      '<label style="display:flex; gap:0.4rem; align-items:flex-start; cursor:pointer;">' +
-                          '<input type="radio" name="proyModoResubida" value="corte"' + (st.reiniciarCorte ? ' checked' : '') + '>' +
-                          '<span><strong>Nuevo corte del ERP:</strong> el PDF ya tiene descontadas las entregas anteriores (las entregas viejas de la app no se restan dos veces).</span>' +
-                      '</label>' +
-                  '</div></div></div>'
+                ? '<div class="proy-aviso warn"><i class="fas fa-shield-halved"></i><div>' +
+                  '<strong>' + existentes.length + ' requerimiento(s) ya guardado(s) se omitirán automáticamente</strong> ' +
+                  '(no se sobrescriben ni se modifican sus entregas previas): ' +
+                  existentes.map(function (e) {
+                      const p = e.pr;
+                      return '<code>' + escaparHTML(p.requerimiento || p.codigo || p.id) + '</code>' +
+                          (p.codigo ? ' (' + escaparHTML(p.codigo) + ')' : ' (NULL)');
+                  }).join(', ') +
+                  '.</div></div>'
                 : '';
 
-            const bloques = st.proyectos.map(function (pr, pi) {
+            const colapsar = nuevosLista.length > 2;
+            const bloques = nuevosLista.map(function (entry) {
+                const pr = entry.pr;
+                const pi = entry.pi;
                 const impInfo = pr.tiene_codigo
                     ? '<div class="proy-aviso ok" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-wand-magic-sparkles"></i><span>Con código de proyecto: se completará solo <strong>Cuenta 1555111 · C. costo 0642 · Loc. 1551</strong> y el <strong>Uso</strong> lo ingresará el encargado del almacén al entregar.</span></div>'
-                    : '<div class="proy-aviso warn" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-triangle-exclamation"></i><span>Sin código en columna B: al solicitar materiales de este proyecto el usuario deberá completar la imputación manualmente (o escribí el código arriba si lo conocés).</span></div>';
+                    : '<div class="proy-aviso info" style="margin:0.4rem 0 0.7rem;"><i class="fas fa-building-circle-check"></i><span><strong>No es obra (proyecto vacío / NULL):</strong> el solicitante NO ingresa imputación. La imputación completa la cargará el <strong>encargado del almacén al entregar</strong>.</span></div>';
                 const filas = (pr.items || []).map(function (it, ii) {
                     const lnVal = normalizarLineaLocal(it.linea);
                     const lnOrigen = Array.isArray(it.lineas_origen) && it.lineas_origen.length > 1
@@ -4100,9 +4243,20 @@ document.addEventListener('DOMContentLoaded', function () {
                         '<td><button type="button" class="btn-icon" title="Quitar fila" data-del-pi="' + pi + '" data-del-ii="' + ii + '"><i class="fas fa-trash-can"></i></button></td>' +
                     '</tr>';
                 }).join('');
-                return '<div class="proy-preview-bloque">' +
+                const resumenCard =
+                    '<summary style="cursor:pointer; display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center; font-weight:700; padding:0.2rem 0;">' +
+                        (pr.tiene_codigo
+                            ? '<span class="chip obra">' + escaparHTML(pr.codigo) + '</span>'
+                            : '<span class="chip sin-codigo">NO ES OBRA (NULL)</span>') +
+                        (pr.requerimiento ? '<span class="chip">Req. ' + escaparHTML(pr.requerimiento) + '</span>' : '') +
+                        '<span style="color:var(--text-main);">' + escaparHTML(pr.referencia || '(Sin referencia)') + '</span>' +
+                        '<span style="margin-left:auto; font-size:0.78rem; color:var(--text-muted); font-weight:600;">' + (pr.items || []).length + ' ítem(s)</span>' +
+                    '</summary>';
+                return '<details class="proy-preview-bloque"' + (colapsar ? '' : ' open') + '>' +
+                    resumenCard +
+                    '<div style="margin-top:0.65rem;">' +
                     '<div class="proy-preview-grid">' +
-                        '<div><label>Código proyecto (col. B)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="codigo" value="' + escaparHTML(pr.codigo || '') + '" placeholder="Ej. 26P03M12" maxlength="16"></div>' +
+                        '<div><label>Código proyecto (col. B)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="codigo" value="' + escaparHTML(pr.codigo || '') + '" placeholder="Vacío / NULL si no es obra" maxlength="16"></div>' +
                         '<div><label>Requerimiento (col. A)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="requerimiento" value="' + escaparHTML(pr.requerimiento || '') + '" placeholder="Ej. 26P03M12_1"></div>' +
                         '<div><label>Fecha requisición</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="fecha_requisicion" value="' + escaparHTML(pr.fecha_requisicion || '') + '"></div>' +
                         '<div class="ancho-2"><label>Referencia (col. J)</label><input type="text" data-hdr-pi="' + pi + '" data-hdr="referencia" value="' + escaparHTML(pr.referencia || '') + '" placeholder="Nombre / cliente / localidad"></div>' +
@@ -4117,19 +4271,27 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<div style="margin-top:0.5rem;">' +
                         '<button type="button" class="btn btn-secondary btn-sm" data-add-row-pi="' + pi + '"><i class="fas fa-plus"></i> Agregar fila</button>' +
                     '</div>' +
-                '</div>';
+                    '</div>' +
+                '</details>';
             }).join('');
 
-            const totalItems = st.proyectos.reduce(function (a, pr) { return a + (pr.items || []).length; }, 0);
+            const totalItemsNuevos = nuevosLista.reduce(function (a, e) { return a + (e.pr.items || []).length; }, 0);
             contenidoPreview =
                 '<div class="proy-aviso info"><i class="fas fa-file-circle-check"></i><span>Archivo: <strong>' + escaparHTML(st.nombreArchivo) + '</strong> · ' +
-                st.proyectos.length + ' proyecto(s) · ' + totalItems + ' material(es). Revisá o editá cualquier dato antes de guardar.</span></div>' +
+                st.proyectos.length + ' requerimiento(s) detectado(s) · <strong>' + nuevosLista.length + ' nuevo(s)</strong> (' + totalItemsNuevos + ' material(es))' +
+                (existentes.length ? ' · ' + existentes.length + ' ya guardado(s) (omitido/s)' : '') +
+                '.' + (colapsar ? ' Hacé clic en cada requerimiento para expandir y revisar.' : '') + '</span></div>' +
                 cajaExistente +
                 bloques +
+                (nuevosLista.length === 0
+                    ? '<div class="proy-aviso ok"><i class="fas fa-circle-check"></i><span>Todos los requerimientos de este archivo ya están cargados en el repositorio. No hay nada nuevo para agregar.</span></div>'
+                    : '') +
                 '<div class="proy-submit-bar">' +
                     '<button type="button" class="btn btn-secondary btn-sm" id="proyCancelarCargaBtn"><i class="fas fa-rotate-left"></i> Elegir otro archivo</button>' +
-                    '<button type="button" class="btn btn-primary" id="proyGuardarCargaBtn"><i class="fas fa-cloud-arrow-up"></i> ' +
-                        (existentes.length ? 'Actualizar proyecto en el repositorio' : 'Guardar proyecto en el repositorio') +
+                    '<button type="button" class="btn btn-primary" id="proyGuardarCargaBtn"' + (nuevosLista.length === 0 ? ' disabled' : '') + '><i class="fas fa-cloud-arrow-up"></i> ' +
+                        (nuevosLista.length === 0
+                            ? 'Sin requerimientos nuevos'
+                            : 'Agregar ' + nuevosLista.length + ' requerimiento(s) nuevo(s)') +
                     '</button>' +
                 '</div>';
         }
@@ -4193,9 +4355,6 @@ document.addEventListener('DOMContentLoaded', function () {
 
         if (proyectoCargaEstado) {
             const st = proyectoCargaEstado;
-            $('proyectosBody').querySelectorAll('input[name="proyModoResubida"]').forEach(function (r) {
-                r.addEventListener('change', function () { st.reiniciarCorte = (r.value === 'corte'); });
-            });
             $('proyectosBody').querySelectorAll('[data-hdr-pi]').forEach(function (inp) {
                 inp.addEventListener('change', function () {
                     const pr = st.proyectos[Number(inp.dataset.hdrPi)];
@@ -4315,9 +4474,12 @@ document.addEventListener('DOMContentLoaded', function () {
             showToast('Cada proyecto necesita al menos un material con matrícula y cantidad.', true);
             return;
         }
-        const hayExistentes = limpios.some(function (pr) {
-            return proyectosIndice.some(function (x) { return x.id === pr.id; });
-        });
+        const soloNuevos = limpios.filter(function (pr) { return !existeRequerimientoGuardado(pr); });
+        if (!soloNuevos.length) {
+            showToast('Todos los requerimientos de este archivo ya están guardados. No se sobrescriben los existentes.');
+            return;
+        }
+        const omitidosLocal = limpios.length - soloNuevos.length;
         const btn = $('proyGuardarCargaBtn');
         if (btn) {
             btn.disabled = true;
@@ -4330,19 +4492,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 usuario: sesion.nombre,
                 nombre_archivo: st.nombreArchivo,
                 archivo_base64: st.base64,
-                proyectos: limpios,
-                sobrescribir: hayExistentes,
-                reiniciar_corte: !!st.reiniciarCorte
+                proyectos: soloNuevos
             });
             if (resp.ok === false) {
                 if (resp.motivo === 'proyecto_existente') {
                     await cargarIndiceProyectos(true).catch(function () {});
-                    renderVistaCargar('El proyecto ya existe en el repositorio. Elegí si querés corregir el archivo o tomarlo como un corte nuevo del ERP y volvé a guardar.', false);
+                    renderVistaCargar('El servidor indicó que uno o más requerimientos ya existen. Actualizá Apps Script a Code.gs v2.2 para omitir duplicados automáticamente sin pisarlos.', false);
                     return;
                 }
                 if (resp.motivo === 'payload_invalido') {
                     backendSoportaProyectos = false;
-                    renderVistaCargar('El servidor de Apps Script todavía está en una versión anterior (2.0). Hay que volver a implementar apps-script/Code.gs (versión 2.1) para guardar PDFs.', false);
+                    renderVistaCargar('El servidor de Apps Script todavía está en una versión anterior. Hay que volver a implementar apps-script/Code.gs (versión 2.2) para guardar PDFs.', false);
                     return;
                 }
                 throw new Error(resp.detalle || resp.motivo || 'No se pudo guardar el proyecto.');
@@ -4356,9 +4516,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 proyectosIndiceTs = 0;
                 await cargarIndiceProyectos(true).catch(function () {});
             }
-            const guardados = Array.isArray(r.guardados) ? r.guardados : limpios;
+            const guardados = Array.isArray(r.guardados) ? r.guardados : soloNuevos;
+            const omitidosTotal = omitidosLocal + (Array.isArray(r.omitidos) ? r.omitidos.length : 0);
             proyectoCargaEstado = null;
-            showToast('✅ ' + (hayExistentes ? 'Proyecto actualizado' : 'Proyecto guardado') + ' en el repositorio (' + guardados.length + ').');
+            if (r.sin_cambios || !guardados.length) {
+                showToast('Todos los requerimientos ya estaban guardados (' + omitidosTotal + ' omitido/s).');
+            } else {
+                showToast('✅ Se agregaron ' + guardados.length + ' requerimiento(s) nuevo(s)' +
+                    (omitidosTotal ? ' · ' + omitidosTotal + ' ya guardado(s) omitido(s).' : '.'));
+            }
             if (guardados.length === 1) {
                 proyectoActivoId = guardados[0].id;
                 proyectoSeleccion = {};
@@ -4486,16 +4652,11 @@ document.addEventListener('DOMContentLoaded', function () {
                       '</div>' +
                   '</div>' +
               '</div>'
-            : '<div class="proy-imputacion manual">' +
-                  '<div class="proy-aviso warn" style="margin-top:0;"><i class="fas fa-triangle-exclamation"></i><span>Este proyecto no tiene código en la columna B. Completá la imputación manualmente para enviar el pedido.</span></div>' +
-                  '<div class="proy-preview-grid">' +
-                      '<div><label for="proyObra">Código de Obra (8 car.) *</label><input type="text" id="proyObra" maxlength="8" placeholder="OBRA0001" style="text-transform:uppercase;"></div>' +
-                      '<div><label for="proyCuenta">Cuenta contable *</label><div class="combo" id="comboproyCuenta"><input type="text" id="proyCuenta" autocomplete="off" placeholder="Código o nombre…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyCuentaValor"><ul class="combo-lista" id="proyCuentaLista" role="listbox"></ul></div></div>' +
-                      '<div><label for="proyCentro">Centro de costo *</label><div class="combo" id="comboproyCentro"><input type="text" id="proyCentro" autocomplete="off" placeholder="Código o nombre…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyCentroValor"><ul class="combo-lista" id="proyCentroLista" role="listbox"></ul></div></div>' +
-                      '<div><label for="proyUbicacion">Localización *</label><div class="combo" id="comboproyUbicacion"><input type="text" id="proyUbicacion" autocomplete="off" value="1551 — ' + escaparHTML(nombreDeUbicacion('1551') || 'Area María Grande') + '"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyUbicacionValor" value="1551"><ul class="combo-lista" id="proyUbicacionLista" role="listbox"></ul></div></div>' +
-                      '<div class="ancho-2"><label for="proyUso">Uso contable *</label><div class="combo" id="comboproyUso"><input type="text" id="proyUso" autocomplete="off" placeholder="Código o nombre del uso…"><button type="button" class="combo-flecha" tabindex="-1"><i class="fas fa-chevron-down"></i></button><input type="hidden" id="proyUsoValor"><ul class="combo-lista" id="proyUsoLista" role="listbox"></ul></div></div>' +
-                  '</div>' +
-                  '<div><span style="font-size:0.74rem; color:var(--text-muted);">Imputación: </span><span class="proy-imputacion-codigo" id="proyImpPreview">1-E-…</span></div>' +
+            : '<div class="proy-imputacion">' +
+                  '<div class="proy-aviso info" style="margin:0;"><i class="fas fa-building-circle-check"></i><div>' +
+                      '<strong>No es una obra (proyecto NULL / sin código).</strong> No hace falta que completes la imputación: elegí los materiales que necesitás y el <strong>encargado del almacén</strong> cargará la cuenta, centro de costo, localización y uso correspondientes al momento de entregar.' +
+                  '</div></div>' +
+                  '<div style="margin-top:0.5rem;"><span style="font-size:0.74rem; color:var(--text-muted);">Imputación: </span><span class="proy-imputacion-codigo" id="proyImpPreview">A definir por el encargado del almacén al entregar</span></div>' +
               '</div>';
 
         const historialHtml = est.pedidos_vinculados.length
@@ -4523,13 +4684,13 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<button type="button" class="btn btn-secondary btn-sm" id="proyVolverBtn"><i class="fas fa-arrow-left"></i> Volver a proyectos</button>' +
                 '<div style="display:flex; gap:0.45rem; flex-wrap:wrap;">' +
                     (urlPdf ? '<a class="btn btn-secondary btn-sm" href="' + escaparHTML(urlPdf) + '" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> Ver PDF original</a>' : '') +
-                    '<button type="button" class="btn btn-secondary btn-sm" id="proyActualizarPdfBtn"><i class="fas fa-file-arrow-up"></i> Actualizar PDF</button>' +
+                    '<button type="button" class="btn btn-secondary btn-sm" id="proyActualizarPdfBtn"><i class="fas fa-file-arrow-up"></i> Subir nuevo PDF</button>' +
                     (puedeBorrar ? '<button type="button" class="btn btn-danger btn-sm" id="proyEliminarBtn"><i class="fas fa-trash-can"></i> Eliminar</button>' : '') +
                 '</div>' +
             '</div>' +
             '<div class="proy-detalle-hero">' +
                 '<div class="proy-card-titulo">' +
-                    (p.tiene_codigo ? '<span class="chip obra">OBRA ' + escaparHTML(p.codigo) + '</span>' : '<span class="chip sin-codigo">SIN CÓDIGO</span>') +
+                    (p.tiene_codigo ? '<span class="chip obra">OBRA ' + escaparHTML(p.codigo) + '</span>' : '<span class="chip sin-codigo" title="No es obra — imputación a cargo del almacén al entregar">NO ES OBRA (NULL)</span>') +
                     (p.requerimiento ? '<span class="chip">Req. ' + escaparHTML(p.requerimiento) + '</span>' : '') +
                     chipEstadoProyecto(r.estado_proyecto) +
                     ((p.pdf_version || 1) > 1 ? '<span class="chip">v' + Number(p.pdf_version) + '</span>' : '') +
@@ -4582,23 +4743,13 @@ document.addEventListener('DOMContentLoaded', function () {
         function actualizarImpDetalle() {
             const prev = $('proyImpPreview');
             if (!prev) return;
-            const ubAct = leerComboSimple('proyUbicacion', UBICACIONES);
-            if (ubAct) proyectoImpBorrador.ubicacion = ubAct;
             if (p.tiene_codigo) {
+                const ubAct = leerComboSimple('proyUbicacion', UBICACIONES);
+                if (ubAct) proyectoImpBorrador.ubicacion = ubAct;
                 const ub = ubAct || '1551';
                 prev.textContent = N.armarImputacionVisible('1555111', '0642', ub, '', p.codigo, true);
             } else {
-                const ob = N.normalizarObra($('proyObra') ? $('proyObra').value : '');
-                if ($('proyObra') && $('proyObra').value !== ob) $('proyObra').value = ob;
-                const cta = leerComboSimple('proyCuenta', CUENTAS);
-                const cc = leerComboSimple('proyCentro', CENTROS);
-                const ub = ubAct;
-                const uso = leerComboSimple('proyUso', USOS);
-                proyectoImpBorrador.obra = ob;
-                proyectoImpBorrador.cuenta = cta;
-                proyectoImpBorrador.centro = cc;
-                proyectoImpBorrador.uso = uso;
-                prev.textContent = N.armarImputacion(cta, cc, ub, uso, ob) || '1-E-…';
+                prev.textContent = 'A definir por el encargado del almacén al entregar';
             }
             actualizarResumenSeleccion(p, est);
         }
@@ -4619,13 +4770,8 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             $(id).addEventListener('blur', function () { setTimeout(actualizarImpDetalle, 150); });
         }
-        montarComboProy('proyUbicacion', UBICACIONES, ubDef);
-        if (!p.tiene_codigo) {
-            if ($('proyObra') && proyectoImpBorrador.obra) $('proyObra').value = proyectoImpBorrador.obra;
-            montarComboProy('proyCuenta', CUENTAS, proyectoImpBorrador.cuenta);
-            montarComboProy('proyCentro', CENTROS, proyectoImpBorrador.centro);
-            montarComboProy('proyUso', USOS, proyectoImpBorrador.uso);
-            if ($('proyObra')) $('proyObra').addEventListener('input', actualizarImpDetalle);
+        if (p.tiene_codigo) {
+            montarComboProy('proyUbicacion', UBICACIONES, ubDef);
         }
 
         $('proyVolverBtn').addEventListener('click', function () {
@@ -4736,14 +4882,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const obs = String($('proyObservaciones') ? $('proyObservaciones').value : '').trim();
             if (obs.length < 3) errores.push('Completá las observaciones.');
         }
-        if (!errores.length && !p.tiene_codigo) {
-            const ob = N.normalizarObra($('proyObra') ? $('proyObra').value : '');
-            if (!N.validarObra(ob).ok) errores.push('Completá el Código de Obra (8 caracteres).');
-            else if (!leerComboSimple('proyCuenta', CUENTAS)) errores.push('Seleccioná una Cuenta contable.');
-            else if (!leerComboSimple('proyCentro', CENTROS)) errores.push('Seleccioná un Centro de costo.');
-            else if (!leerComboSimple('proyUbicacion', UBICACIONES)) errores.push('Seleccioná una Localización.');
-            else if (!leerComboSimple('proyUso', USOS)) errores.push('Seleccioná un Uso contable.');
-        } else if (!errores.length && p.tiene_codigo) {
+        if (!errores.length && p.tiene_codigo) {
             if (!leerComboSimple('proyUbicacion', UBICACIONES)) errores.push('Seleccioná una Localización válida.');
         }
 
@@ -4780,15 +4919,15 @@ document.addEventListener('DOMContentLoaded', function () {
         const obs = String($('proyObservaciones') ? $('proyObservaciones').value : '').replace(/\s+/g, ' ').trim();
         if (obs.length < 3) { showToast('Las observaciones son obligatorias.', true); return; }
 
-        const obra = p.tiene_codigo ? p.codigo : N.normalizarObra($('proyObra').value);
-        const cuenta = p.tiene_codigo ? '1555111' : leerComboSimple('proyCuenta', CUENTAS);
-        const cc = p.tiene_codigo ? '0642' : leerComboSimple('proyCentro', CENTROS);
-        const ub = leerComboSimple('proyUbicacion', UBICACIONES) || (p.tiene_codigo ? '1551' : '');
-        const uso = p.tiene_codigo ? '' : leerComboSimple('proyUso', USOS);
-        const usoEnEntrega = !!p.tiene_codigo;
-        const imp = usoEnEntrega
-            ? N.armarImputacionVisible(cuenta, cc, ub, '', obra, true)
-            : N.armarImputacion(cuenta, cc, ub, uso, obra);
+        const esObra = !!p.tiene_codigo;
+        const obra = esObra ? p.codigo : '00000000';
+        const cuenta = esObra ? '1555111' : '';
+        const cc = esObra ? '0642' : '';
+        const ub = esObra ? (leerComboSimple('proyUbicacion', UBICACIONES) || '1551') : '';
+        const uso = '';
+        const usoEnEntrega = true;
+        const imputacionEnEntrega = !esObra;
+        const imp = N.armarImputacionVisible(cuenta, cc, ub, uso, obra, usoEnEntrega, imputacionEnEntrega);
 
         const btn = $('proyEnviarPedidoBtn');
         if (btn) {
@@ -4816,6 +4955,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 proyecto_requerimiento: p.requerimiento || '',
                 proyecto_referencia: p.referencia || '',
                 uso_en_entrega: usoEnEntrega,
+                imputacion_en_entrega: imputacionEnEntrega,
                 pdf_version: Number(p.pdf_version) || 1,
                 items: items,
                 dispositivo: datosDispositivo(),
@@ -4823,8 +4963,8 @@ document.addEventListener('DOMContentLoaded', function () {
             };
             const resp = await enviarAlBackend(payload);
             if (resp.ok === false) {
-                if (resp.motivo === 'uso_invalido' && usoEnEntrega) {
-                    throw new Error('El Apps Script aún está en la versión 2.0 y exige Uso al pedir. Implementá Code.gs v2.1 primero.');
+                if ((resp.motivo === 'uso_invalido' || resp.motivo === 'cuenta_invalida') && (usoEnEntrega || imputacionEnEntrega)) {
+                    throw new Error('El Apps Script aún está en una versión anterior. Implementá Code.gs v2.2 primero.');
                 }
                 throw new Error(resp.detalle || resp.motivo || 'El servidor rechazó el pedido.');
             }
@@ -4846,11 +4986,13 @@ document.addEventListener('DOMContentLoaded', function () {
             if (estadoMail && estadoMail.enviado === false) {
                 showToast('⚠ Pedido ' + nroPedido + ' registrado, pero el mail NO salió: ' + (estadoMail.error || 'error'), true);
             } else {
-                showToast('✅ Pedido ' + nroPedido + ' enviado al almacén.' + (usoEnEntrega ? ' El Uso lo definirá el encargado al entregar.' : ''));
+                showToast('✅ Pedido ' + nroPedido + ' enviado al almacén. ' +
+                    (imputacionEnEntrega ? 'La imputación la definirá el encargado al entregar.' : 'El Uso lo definirá el encargado al entregar.'));
             }
             const datosComp = {
                 fecha: fecha, obra: obra, cuenta: cuenta, centroCosto: cc,
                 ubicacion: ub, usoCodigo: uso, usoEnEntrega: usoEnEntrega,
+                imputacionEnEntrega: imputacionEnEntrega,
                 proyectoReferencia: p.referencia || '',
                 imputacion: imp, observaciones: obs, items: items
             };

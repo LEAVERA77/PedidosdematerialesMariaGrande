@@ -63,8 +63,8 @@ def correr():
         cable_x = next(i for i in con_c["items"] if i["matricula"] == "03102013525")
         ok(cable_x["cantidad_total"] == 15 and cable_x["cantidad_entregada_pdf"] == 2 and cable_x["cantidad_pendiente_pdf"] == 13,
            "fusiona matrículas duplicadas en Excel")
-        ok(sin_c["id"].startswith("SIN-COD__") and sin_c["uso_en_entrega"] is False,
-           "fila sin col. B genera SIN-COD sin uso diferido")
+        ok(sin_c["id"] == "SIN-COD__REQ_X" and sin_c["uso_en_entrega"] is True and sin_c["imputacion_en_entrega"] is True,
+           "fila sin col. B genera SIN-COD__REQ_X con imputación diferida")
 
         print("\n• Backend procesar_pedido.py: pedido diferido, saldos y entrega")
         reg_tmp = tmp / "Pedidos_Maria_Grande.xlsx"
@@ -260,6 +260,95 @@ def correr():
                 vals_ln = [ws_p.cell(r, 5).value for r in range(2, ws_p.max_row + 1)]
                 ok(all(isinstance(v, int) and v >= 1 for v in vals_ln),
                    f"hoja Proyectos guarda LÍNEA como int positivo: {vals_ln[:5]}")
+            # 11) Flujo completo de proyecto NULL / no es obra (imputación diferida)
+            with redirect_stdout(io.StringIO()):
+                pp.crear_pedido({
+                    "nro_pedido": "P-20261217-100006-0006", "legajo": "10246", "obra": "",
+                    "cuenta": "", "centro_costo": "", "ubicacion": "", "uso": "",
+                    "imputacion_en_entrega": True, "uso_en_entrega": True,
+                    "proyecto_id": "SIN-COD__REQ_X", "proyecto_referencia": "SIN COD",
+                    "observaciones": "[PRUEBA] Pedido NULL sin imputación",
+                    "items": [{"matricula": "03102013525", "cantidad": 2}],
+                })
+            wb = openpyxl.load_workbook(reg_tmp)
+            _, peds = pp.filas_como_dict(wb["Pedidos"])
+            p_null = next(r for r in peds if r.get("N° PEDIDO") == "P-20261217-100006-0006")
+            ok(p_null["CÓDIGO DE OBRA"] == "00000000" and "PENDIENTE" in str(p_null["IMPUTACIÓN"]),
+               "pedido NULL guarda obra 00000000 e imputación PENDIENTE")
+            for campo_falta, payload_e, cod_esp in [
+                ("cuenta", {"centro_costo": "0253", "ubicacion": "1551", "uso": "3401"}, "cuenta_obligatoria"),
+                ("centro", {"cuenta": "5120100", "ubicacion": "1551", "uso": "3401"}, "centro_costo_obligatorio"),
+                ("ubicacion", {"cuenta": "5120100", "centro_costo": "0253", "uso": "3401"}, "ubicacion_obligatoria"),
+                ("uso", {"cuenta": "5120100", "centro_costo": "0253", "ubicacion": "1551"}, "uso_obligatorio"),
+            ]:
+                err_f = None
+                try:
+                    with redirect_stdout(io.StringIO()):
+                        pp.registrar_entrega(dict(
+                            {"nro_pedido": "P-20261217-100006-0006", "legajo": "11123",
+                             "observaciones": "Falta campo",
+                             "items": [{"matricula": "03102013525", "cantidad": 2, "causa": ""}]},
+                            **payload_e,
+                        ))
+                except pp.ErrorPedido as e:
+                    err_f = str(e)
+                ok(err_f == cod_esp, f"entrega NULL sin {campo_falta} rechazada ({err_f})")
+            with redirect_stdout(io.StringIO()):
+                pp.registrar_entrega({
+                    "nro_pedido": "P-20261217-100006-0006", "legajo": "11123",
+                    "cuenta": "5120100", "centro_costo": "0253", "ubicacion": "1551",
+                    "uso": "3401", "obra": "00000000",
+                    "observaciones": "Entrega NULL completa",
+                    "items": [{"matricula": "03102013525", "cantidad": 2, "causa": ""}],
+                })
+            wb = openpyxl.load_workbook(reg_tmp)
+            _, peds = pp.filas_como_dict(wb["Pedidos"])
+            p_null = next(r for r in peds if r.get("N° PEDIDO") == "P-20261217-100006-0006")
+            ok(p_null["ESTADO"] == "ENTREGADO"
+               and str(p_null["CUENTA"]) == "5120100"
+               and str(p_null["CENTRO DE COSTO"]) == "0253"
+               and str(p_null["LOCALIZACIÓN"]) == "1551"
+               and str(p_null["USO"]) == "3401"
+               and p_null["IMPUTACIÓN"] == "1-E-5120100-0253-1551-3401-00000000",
+               "entrega NULL guarda imputación completa en Pedidos")
+
+            # 12) fusionar_proyectos solo agrega requerimientos nuevos (append-only por defecto)
+            idx_m = {"version": 1, "proyectos": [{"id": "26P03M12__26P03M12_1", "requerimiento": "26P03M12_1", "items": []}]}
+            g, om = pproy.fusionar_proyectos(idx_m, [
+                {"id": "OTRO__26P03M12_1", "requerimiento": "26P03M12_1", "items": []},
+                {"id": "SIN-COD__2563914", "requerimiento": "2563914", "items": []},
+            ])
+            ok(g == ["2563914"] and om == ["26P03M12_1"] and len(idx_m["proyectos"]) == 2
+               and idx_m["proyectos"][0]["id"] == "26P03M12__26P03M12_1",
+               "fusionar_proyectos deduplica por requerimiento sin pisar existente")
+
+            # 13) revertir_pedido_prueba.py: dry-run no modifica, --aplicar revierte por completo
+            import revertir_pedido_prueba as rev
+            with redirect_stdout(io.StringIO()):
+                r_dry = rev.revertir_pedidos(reg_tmp, ["P-20261217-100006-0006"], limpiar_bitacora=True, aplicar=False)
+            ok(r_dry["pedidos"] == 1 and r_dry["detalle"] == 1 and r_dry["bitacora"] >= 1,
+               f"revertir dry-run detecta pedido/detalle/bitácora ({r_dry})")
+            wb_dry = openpyxl.load_workbook(reg_tmp)
+            ok(any(r.get("N° PEDIDO") == "P-20261217-100006-0006" for r in pp.filas_como_dict(wb_dry["Pedidos"])[1]),
+               "revertir dry-run no borra el registro")
+            with redirect_stdout(io.StringIO()):
+                rev.revertir_pedidos(reg_tmp, ["P-20261217-100006-0006"], limpiar_bitacora=True, aplicar=True)
+            wb_rev = openpyxl.load_workbook(reg_tmp)
+            ok(not any(r.get("N° PEDIDO") == "P-20261217-100006-0006" for r in pp.filas_como_dict(wb_rev["Pedidos"])[1]),
+               "revertir --aplicar elimina el pedido de prueba de Pedidos")
+            ok(not any(r.get("N° PEDIDO") == "P-20261217-100006-0006" for r in pp.filas_como_dict(wb_rev["Detalle"])[1]),
+               "revertir --aplicar elimina sus ítems de Detalle")
+            ok(not any(str(wb_rev["Bitacora"].cell(row, 2).value or "") == "P-20261217-100006-0006" for row in range(2, wb_rev["Bitacora"].max_row + 1)),
+               "revertir --limpiar-bitacora elimina sus entradas de Bitacora")
+            _, p_hrev = pp.filas_como_dict(wb_rev["Proyectos"])
+            n_hrev = next(r for r in p_hrev if r["PROYECTO_ID"] == "SIN-COD__REQ_X")
+            ok(float(n_hrev["DISPONIBLE"]) == 2 and float(n_hrev["ENTREGADO APP"]) == 0,
+               "revertir --aplicar restaura saldo disponible en hoja Proyectos")
+
+            # 14) normalizar_codigo descarta NULL/NONE/00000000
+            ok(all(pproy.normalizar_codigo(x) == "" for x in ("", "NULL", "null", "NONE", "N/A", "00000000", None)),
+               "normalizar_codigo descarta NULL y centinelas")
+            ok(pproy.normalizar_codigo("26P03M12") == "26P03M12", "normalizar_codigo conserva código válido")
         finally:
             pp.REGISTRO = orig_reg
             pp.INDICE_PROYECTOS = orig_idx

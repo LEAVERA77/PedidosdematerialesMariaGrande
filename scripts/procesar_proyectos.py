@@ -85,8 +85,24 @@ def normalizar_matricula(m: Any) -> str:
     return re.sub(r"[^0-9A-Za-z]", "", str(m or "")).upper()
 
 
+CODIGOS_PROYECTO_VACIOS = {"", "NULL", "NONE", "NA", "ND", "SIN", "SINCODIGO", "NINGUNO", "NINGUNA"}
+
+
 def normalizar_codigo(c: Any) -> str:
-    return re.sub(r"[^0-9A-Za-z]", "", str(c or "")).upper()
+    s = re.sub(r"[^0-9A-Za-z]", "", str(c or "")).upper()
+    if s in CODIGOS_PROYECTO_VACIOS or re.fullmatch(r"0+", s):
+        return ""
+    return s
+
+
+def clave_requerimiento(p: dict[str, Any] | str | None) -> str:
+    """Clave canónica de deduplicación: número de requerimiento (col. A), o id si falta."""
+    if isinstance(p, dict):
+        req = re.sub(r"[^0-9A-Za-z_-]+", "", limpiar_celda(p.get("requerimiento")).upper())
+        if req:
+            return req
+        return limpiar_celda(p.get("id")).upper()
+    return re.sub(r"[^0-9A-Za-z_-]+", "", limpiar_celda(p).upper())
 
 
 def slug_seguro(texto: str, maximo: int = 48) -> str:
@@ -236,21 +252,110 @@ def _extraer_filas_pdfplumber(ruta: Path) -> list[list[str]]:
 
 
 def _extraer_filas_pymupdf(ruta: Path) -> list[list[str]]:
+    """Extrae filas A..J usando los spans y coordenadas X de PyMuPDF.
+
+    Soporta PDFs multipágina donde solo la primera página tiene bordes o
+    encabezado (ej. exportación de Excel «Materiales pendientes PROYECTOS»).
+    """
     import pymupdf
-    filas: list[list[str]] = []
+    from collections import defaultdict
+
+    filas_raw: list[list[tuple[float, float, str]]] = []
     doc = pymupdf.open(str(ruta))
     try:
         for page in doc:
-            tabs = page.find_tables()
-            if tabs and tabs.tables:
-                for t in tabs.tables:
-                    for row in t.extract():
-                        limpias = [limpiar_celda(c) for c in row]
-                        if any(limpias):
-                            filas.append(limpias)
+            by_y: dict[float, list[tuple[float, float, str]]] = defaultdict(list)
+            for b in page.get_text("dict").get("blocks", []):
+                if b.get("type") != 0:
+                    continue
+                for l in b.get("lines", []):
+                    y_raw = float(l["bbox"][1])
+                    # Agrupar en bandas de Y (tolerancia 1.8 pt para filas compactas)
+                    y_key = None
+                    for ky in by_y:
+                        if abs(ky - y_raw) <= 1.8:
+                            y_key = ky
+                            break
+                    if y_key is None:
+                        y_key = y_raw
+                    for s in l.get("spans", []):
+                        txt = limpiar_celda(s.get("text"))
+                        if txt:
+                            by_y[y_key].append((float(s["bbox"][0]), float(s["bbox"][2]), txt))
+            for y_key in sorted(by_y):
+                spans = sorted(by_y[y_key], key=lambda item: item[0])
+                if spans:
+                    filas_raw.append(spans)
     finally:
         doc.close()
-    return filas
+
+    if not filas_raw:
+        return []
+
+    # Aprender los rangos X de las 10 columnas A..J a partir de las filas completas
+    # (10 spans donde el 5° parece matrícula y el 7° parece cantidad).
+    col_x0 = [float("inf")] * 10
+    col_x1 = [0.0] * 10
+    muestras = 0
+    for spans in filas_raw:
+        if len(spans) == 10:
+            mat_cand = normalizar_matricula(spans[4][2])
+            tot_cand = parsear_numero(spans[6][2])
+            if re.search(r"\d{6,}", mat_cand) and tot_cand is not None:
+                for ci, (x0, x1, _) in enumerate(spans):
+                    if x0 < col_x0[ci]:
+                        col_x0[ci] = x0
+                    if x1 > col_x1[ci]:
+                        col_x1[ci] = x1
+                muestras += 1
+
+    if muestras == 0:
+        # Respaldo: find_tables() clásico si el PDF no tiene el layout de 10 spans
+        filas_fb: list[list[str]] = []
+        doc = pymupdf.open(str(ruta))
+        try:
+            for page in doc:
+                tabs = page.find_tables()
+                if tabs and tabs.tables:
+                    for t in tabs.tables:
+                        for row in t.extract():
+                            limpias = [limpiar_celda(c) for c in row]
+                            if any(limpias):
+                                filas_fb.append(limpias)
+        finally:
+            doc.close()
+        return filas_fb
+
+    # Puntos de corte entre columnas contiguas
+    cortes = [(col_x1[i] + col_x0[i + 1]) / 2.0 for i in range(9)]
+
+    def col_de(x0: float, x1: float) -> int:
+        # Para columnas alineadas a la derecha (línea y cantidades), el centro cae mejor
+        xm = (x0 + x1) / 2.0
+        for i, c in enumerate(cortes):
+            if xm < c:
+                return i
+        return 9
+
+    salida: list[list[str]] = []
+    for spans in filas_raw:
+        if _es_fila_encabezado([t for _, _, t in spans]):
+            salida.append([
+                "Numero de requerimiento", "Proyecto", "Fecha requisición",
+                "Número línea", "Matrícula", "Descripción", "Cantidad Total",
+                "Cantidad entregada SUM", "Cantidad Pendiente", "Referencia",
+            ])
+            continue
+        if len(spans) == 10 and re.search(r"\d{4,}", normalizar_matricula(spans[4][2])) and parsear_numero(spans[6][2]) is not None:
+            salida.append([t for _, _, t in spans])
+            continue
+        buckets = [""] * 10
+        for x0, x1, txt in spans:
+            ci = col_de(x0, x1)
+            buckets[ci] = f"{buckets[ci]} {txt}".strip() if buckets[ci] else txt
+        if any(buckets):
+            salida.append(buckets)
+    return salida
 
 
 def _extraer_filas_excel(ruta: Path) -> list[list[str]]:
@@ -328,13 +433,15 @@ def agrupar_proyectos(
 
     for f in filas:
         codigo = normalizar_codigo(f.get("proyecto"))
-        tiene_codigo = bool(codigo) and codigo != "00000000"
+        tiene_codigo = bool(codigo)
         req = limpiar_celda(f.get("requerimiento")).upper()
         req_id = re.sub(r"[^0-9A-Za-z_-]+", "", req)
         if tiene_codigo:
             pid = f"{codigo}__{req_id}" if req_id else codigo
+        elif req_id:
+            pid = f"SIN-COD__{req_id}"
         else:
-            suf = req_id or slug_seguro(f.get("referencia") or stem)
+            suf = slug_seguro(f.get("referencia") or stem)
             h = hashlib.sha1(f"{stem}|{suf}".encode("utf-8")).hexdigest()[:6].upper()
             pid = f"SIN-COD__{suf}_{h}"
 
@@ -350,7 +457,8 @@ def agrupar_proyectos(
                 "cuenta": CUENTA_PROYECTO if tiene_codigo else "",
                 "centro_costo": CENTRO_PROYECTO if tiene_codigo else "",
                 "ubicacion": UBICACION_PROYECTO if tiene_codigo else "",
-                "uso_en_entrega": tiene_codigo,
+                "uso_en_entrega": True,
+                "imputacion_en_entrega": not tiene_codigo,
                 "archivo_pdf": archivo_pdf,
                 "pdf_version": 1,
                 "corte_en": "",
@@ -441,11 +549,14 @@ def parsear_archivo_proyecto(
     if ext == ".pdf":
         filas_crudas: list[list[str]] = []
         try:
-            filas_crudas = _extraer_filas_pdfplumber(ruta)
+            filas_crudas = _extraer_filas_pymupdf(ruta)
         except ImportError:
             filas_crudas = []
         if not filas_crudas:
-            filas_crudas = _extraer_filas_pymupdf(ruta)
+            try:
+                filas_crudas = _extraer_filas_pdfplumber(ruta)
+            except ImportError:
+                filas_crudas = []
     elif ext in (".xlsx", ".xls"):
         filas_crudas = _extraer_filas_excel(ruta)
     else:
@@ -505,16 +616,23 @@ def fusionar_proyectos(
     sobrescribir: bool = False,
     reiniciar_corte: bool = False,
 ) -> tuple[list[str], list[str]]:
-    existentes = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
+    existentes_id = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
+    existentes_req = {}
+    for i, p in enumerate(indice["proyectos"]):
+        cr = clave_requerimiento(p)
+        if cr:
+            existentes_req[cr] = i
     guardados: list[str] = []
     omitidos: list[str] = []
     for p in nuevos:
         pid = p["id"]
-        if pid in existentes:
+        creq = clave_requerimiento(p)
+        idx_prev = existentes_req.get(creq) if creq in existentes_req else existentes_id.get(pid)
+        if idx_prev is not None:
             if not sobrescribir:
-                omitidos.append(pid)
+                omitidos.append(creq or pid)
                 continue
-            prev = indice["proyectos"][existentes[pid]]
+            prev = indice["proyectos"][idx_prev]
             p["pdf_version"] = int(prev.get("pdf_version") or 1) + (1 if reiniciar_corte else 0)
             p["corte_en"] = ahora_iso() if reiniciar_corte else str(prev.get("corte_en") or "")
             hist = list(prev.get("historial_pdfs") or [])
@@ -527,12 +645,18 @@ def fusionar_proyectos(
                 })
             if hist:
                 p["historial_pdfs"] = hist[-20:]
-            indice["proyectos"][existentes[pid]] = p
-            guardados.append(pid)
+            indice["proyectos"][idx_prev] = p
+            existentes_id[pid] = idx_prev
+            if creq:
+                existentes_req[creq] = idx_prev
+            guardados.append(creq or pid)
         else:
             indice["proyectos"].append(p)
-            existentes[pid] = len(indice["proyectos"]) - 1
-            guardados.append(pid)
+            pos = len(indice["proyectos"]) - 1
+            existentes_id[pid] = pos
+            if creq:
+                existentes_req[creq] = pos
+            guardados.append(creq or pid)
     return guardados, omitidos
 
 
@@ -591,8 +715,18 @@ def main(argv: list[str] | None = None) -> int:
     if args.copiar:
         DIR_PDFS.mkdir(parents=True, exist_ok=True)
         destino = DIR_PDFS / nombre
-        if destino.resolve() != ruta:
-            shutil.copy2(ruta, destino)
+        if destino.exists() and destino.resolve() != ruta:
+            h_orig = hashlib.sha1(ruta.read_bytes()).hexdigest()
+            h_dest = hashlib.sha1(destino.read_bytes()).hexdigest()
+            if h_orig != h_dest:
+                sello = datetime.now(TZ_AR).strftime("%Y%m%d-%H%M%S")
+                destino = DIR_PDFS / f"{destino.stem}-{sello}{destino.suffix}"
+                rel = f"proyectos/pdfs/{destino.name}"
+                for p in nuevos:
+                    p["archivo_pdf"] = rel
+        if not destino.exists() or destino.resolve() != ruta:
+            if not destino.exists():
+                shutil.copy2(ruta, destino)
 
     indice = leer_indice()
     guardados, omitidos = fusionar_proyectos(indice, nuevos, sobrescribir=args.sobrescribir,

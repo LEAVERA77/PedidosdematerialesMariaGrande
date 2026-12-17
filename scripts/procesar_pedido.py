@@ -273,11 +273,13 @@ def cargar_indice_proyectos() -> dict[str, dict]:
         return {}
 
 
-def armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra) -> str:
+def armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra, imp_completa: bool = False) -> str:
     cta = re.sub(r"[^0-9]", "", str(cuenta or ""))
     cc = re.sub(r"[^0-9A-Za-z]", "", str(centro_costo or "")).upper()
     ub = re.sub(r"[^0-9A-Za-z]", "", str(ubicacion or "")).upper()
     cod = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()
+    if imp_completa:
+        return f"1-E-{cta or 'PENDIENTE'}-{cc or 'PENDIENTE'}-{ub or 'PENDIENTE'}-PENDIENTE-{cod or '00000000'}"
     if not (cta and cc and ub and cod):
         return ""
     return f"1-E-{cta}-{cc}-{ub}-PENDIENTE-{cod}"
@@ -690,36 +692,8 @@ def validar_pedido(datos, wb, maestro):
     if activo in ("NO", "FALSE", "0"):
         raise ErrorPedido("legajo_inactivo")
 
-    obra = normalizar_obra(datos.get("obra") or datos.get("codigo_obra"))
-    if not re.fullmatch(r"[0-9A-Z]{8}", obra):
-        raise ErrorPedido("codigo_obra_invalido")
-
-    cuenta = re.sub(r"[^0-9]", "", str(datos.get("cuenta") or ""))
-    cuentas_validas = dict(plan_cuentas())
-    cuentas_validas.update({c: n for c, n in cargar_cuentas_personalizadas().items()})
-    if cuenta not in cuentas_validas:
-        raise ErrorPedido("cuenta_invalida")
-
-    centro_costo = re.sub(r"[^0-9A-Za-z]", "", str(datos.get("centro_costo") or datos.get("centroCosto") or "")).upper()[:8]
-    if not centro_costo:
-        raise ErrorPedido("centro_costo_invalido")
-    centros_validos = dict(plan_centros())
-    centros_validos.update({c: n for c, n in _leer_catalogo("Centros", 1, 8).items()})
-    if centro_costo not in centros_validos:
-        raise ErrorPedido("centro_costo_no_en_plan")
-
-    ubicacion = re.sub(r"[^0-9A-Za-z]", "", str(
-        datos.get("ubicacion") or datos.get("localizacion") or "")).upper()[:8]
-    ubicaciones_validas = dict(plan_ubicaciones())
-    ubicaciones_validas.update({u: n for u, n in _leer_catalogo("Ubicaciones", 4, 8).items()})
-    if not ubicacion:
-        raise ErrorPedido("ubicacion_invalida")
-    if ubicacion not in ubicaciones_validas:
-        raise ErrorPedido("ubicacion_no_en_plan")
-
     proyecto_id = re.sub(r"\s+", " ", str(datos.get("proyecto_id") or "")).strip()[:120]
     proyecto_referencia = re.sub(r"\s+", " ", str(datos.get("proyecto_referencia") or "")).strip()[:200]
-    uso_en_entrega = bool(datos.get("uso_en_entrega")) and bool(proyecto_id)
     pdf_version = a_entero(datos.get("pdf_version"), 1) or 1
     proyecto_info = cargar_indice_proyectos().get(proyecto_id) if proyecto_id else None
     proyecto_items_map = {}
@@ -728,6 +702,48 @@ def validar_pedido(datos, wb, maestro):
             pm = normalizar_matricula(pit.get("matricula"))
             if pm:
                 proyecto_items_map[pm] = pit
+
+    cuenta_raw = re.sub(r"[^0-9]", "", str(datos.get("cuenta") or ""))
+    centro_raw = re.sub(r"[^0-9A-Za-z]", "", str(datos.get("centro_costo") or datos.get("centroCosto") or "")).upper()[:8]
+    imputacion_en_entrega = bool(proyecto_id) and (
+        bool(datos.get("imputacion_en_entrega"))
+        or (proyecto_info is not None and not proyecto_info.get("tiene_codigo") and not cuenta_raw and not centro_raw)
+    )
+    uso_en_entrega = imputacion_en_entrega or (bool(datos.get("uso_en_entrega")) and bool(proyecto_id))
+
+    obra = normalizar_obra(datos.get("obra") or datos.get("codigo_obra"))
+    if not obra and imputacion_en_entrega:
+        obra = "00000000"
+    if not re.fullmatch(r"[0-9A-Z]{8}", obra):
+        raise ErrorPedido("codigo_obra_invalido")
+
+    cuenta = cuenta_raw
+    if cuenta:
+        cuentas_validas = dict(plan_cuentas())
+        cuentas_validas.update({c: n for c, n in cargar_cuentas_personalizadas().items()})
+        if cuenta not in cuentas_validas:
+            raise ErrorPedido("cuenta_invalida")
+    elif not imputacion_en_entrega:
+        raise ErrorPedido("cuenta_invalida")
+
+    centro_costo = centro_raw
+    if centro_costo:
+        centros_validos = dict(plan_centros())
+        centros_validos.update({c: n for c, n in _leer_catalogo("Centros", 1, 8).items()})
+        if centro_costo not in centros_validos:
+            raise ErrorPedido("centro_costo_no_en_plan")
+    elif not imputacion_en_entrega:
+        raise ErrorPedido("centro_costo_invalido")
+
+    ubicacion = re.sub(r"[^0-9A-Za-z]", "", str(
+        datos.get("ubicacion") or datos.get("localizacion") or "")).upper()[:8]
+    if ubicacion:
+        ubicaciones_validas = dict(plan_ubicaciones())
+        ubicaciones_validas.update({u: n for u, n in _leer_catalogo("Ubicaciones", 4, 8).items()})
+        if ubicacion not in ubicaciones_validas:
+            raise ErrorPedido("ubicacion_no_en_plan")
+    elif not imputacion_en_entrega:
+        raise ErrorPedido("ubicacion_invalida")
 
     uso = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
     usos_validos = dict(plan_usos())
@@ -742,12 +758,14 @@ def validar_pedido(datos, wb, maestro):
     if len(observaciones) < 3 or len(observaciones) > 500:
         raise ErrorPedido("observaciones_invalidas")
 
-    if uso:
+    if cuenta and centro_costo and ubicacion and uso:
         imputacion = armar_imputacion(cuenta, centro_costo, ubicacion, uso, obra)
         if not imputacion or not PATRON_IMPUTACION.match(imputacion):
             raise ErrorPedido("imputacion_invalida")
     else:
-        imputacion = armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra)
+        imputacion = armar_imputacion_pendiente(
+            cuenta, centro_costo, ubicacion, obra, imp_completa=imputacion_en_entrega
+        )
         if not imputacion:
             raise ErrorPedido("imputacion_invalida")
 
@@ -995,6 +1013,12 @@ def armar_mail_pedido(nro, pedido) -> str:
         if pedido.get("uso")
         else "A definir por el encargado del almacén al entregar"
     )
+    cuenta_txt = (
+        f"{pedido['cuenta']} - {nombres_cuentas.get(pedido['cuenta'], '')}"
+        if pedido.get("cuenta")
+        else "A definir por el encargado del almacén al entregar"
+    )
+    cc_txt = pedido.get("centro_costo") or "A definir por el encargado del almacén al entregar"
     linea_ref = (
         f"Referencia  : {pedido['proyecto_referencia']}\n"
         if pedido.get("proyecto_referencia")
@@ -1008,8 +1032,8 @@ def armar_mail_pedido(nro, pedido) -> str:
         f"Fecha       : {pedido['fecha']}\n"
         f"Obra        : {pedido['obra']}\n"
         f"{linea_ref}"
-        f"Cuenta      : {pedido['cuenta']} - {nombres_cuentas.get(pedido['cuenta'], '')}\n"
-        f"Centro costo: {pedido['centro_costo']}\n"
+        f"Cuenta      : {cuenta_txt}\n"
+        f"Centro costo: {cc_txt}\n"
         f"Uso         : {uso_txt}\n"
         f"Imputación  : {pedido['imputacion']}\n"
         f"{('Ubicación   : ' + pedido['ubicacion'] + ' - ' + nombres_ubicaciones.get(pedido['ubicacion'], '')) if pedido.get('ubicacion') else ''}"
@@ -1091,8 +1115,70 @@ def registrar_entrega(datos):
     if len(obs_despacho) < 3:
         raise ErrorPedido("observaciones_invalidas")
 
-    # Si el pedido vino de un proyecto PDF sin Uso asignado, el encargado del
-    # almacén debe informarlo al registrar la entrega.
+    # Si el pedido vino de un proyecto PDF sin imputación completa o sin Uso,
+    # el encargado del almacén debe completarlos al registrar la entrega.
+    cta_actual = re.sub(r"[^0-9]", "", str(reg.get("CUENTA") or ""))
+    cta_nueva = re.sub(r"[^0-9]", "", str(datos.get("cuenta") or ""))
+    cta_final = cta_actual
+    if not cta_actual:
+        if not cta_nueva:
+            raise ErrorPedido("cuenta_obligatoria")
+        cuentas_validas = dict(plan_cuentas())
+        cuentas_validas.update(cargar_cuentas_personalizadas())
+        if cta_nueva not in cuentas_validas:
+            raise ErrorPedido("cuenta_invalida")
+        cta_final = cta_nueva
+    elif cta_nueva and cta_nueva != cta_actual:
+        cuentas_validas = dict(plan_cuentas())
+        cuentas_validas.update(cargar_cuentas_personalizadas())
+        if cta_nueva not in cuentas_validas:
+            raise ErrorPedido("cuenta_invalida")
+        cta_final = cta_nueva
+
+    cc_actual = re.sub(r"[^0-9A-Za-z]", "", str(reg.get("CENTRO DE COSTO") or "")).upper()[:8]
+    cc_nuevo = re.sub(r"[^0-9A-Za-z]", "", str(datos.get("centro_costo") or datos.get("centroCosto") or "")).upper()[:8]
+    cc_final = cc_actual
+    if not cc_actual:
+        if not cc_nuevo:
+            raise ErrorPedido("centro_costo_obligatorio")
+        centros_validos = dict(plan_centros())
+        centros_validos.update(_leer_catalogo("Centros", 1, 8))
+        if cc_nuevo not in centros_validos:
+            raise ErrorPedido("centro_costo_no_en_plan")
+        cc_final = cc_nuevo
+    elif cc_nuevo and cc_nuevo != cc_actual:
+        centros_validos = dict(plan_centros())
+        centros_validos.update(_leer_catalogo("Centros", 1, 8))
+        if cc_nuevo not in centros_validos:
+            raise ErrorPedido("centro_costo_no_en_plan")
+        cc_final = cc_nuevo
+
+    ub_actual = re.sub(r"[^0-9A-Za-z]", "", str(reg.get("LOCALIZACIÓN") or "")).upper()[:8]
+    ub_nueva = re.sub(r"[^0-9A-Za-z]", "", str(datos.get("ubicacion") or datos.get("localizacion") or "")).upper()[:8]
+    ub_final = ub_actual
+    if not ub_actual:
+        if not ub_nueva:
+            raise ErrorPedido("ubicacion_obligatoria")
+        ub_validas = dict(plan_ubicaciones())
+        ub_validas.update(_leer_catalogo("Ubicaciones", 4, 8))
+        if ub_nueva not in ub_validas:
+            raise ErrorPedido("ubicacion_no_en_plan")
+        ub_final = ub_nueva
+    elif ub_nueva and ub_nueva != ub_actual:
+        ub_validas = dict(plan_ubicaciones())
+        ub_validas.update(_leer_catalogo("Ubicaciones", 4, 8))
+        if ub_nueva not in ub_validas:
+            raise ErrorPedido("ubicacion_no_en_plan")
+        ub_final = ub_nueva
+
+    obra_actual = normalizar_obra(reg.get("CÓDIGO DE OBRA"))
+    obra_nueva = normalizar_obra(datos.get("obra") or datos.get("codigo_obra"))
+    obra_final = obra_actual
+    if obra_nueva and obra_nueva != obra_actual:
+        if not re.fullmatch(r"[0-9A-Z]{8}", obra_nueva):
+            raise ErrorPedido("codigo_obra_invalido")
+        obra_final = obra_nueva
+
     uso_actual = re.sub(r"[^0-9]", "", str(reg.get("USO") or ""))
     uso_nuevo = re.sub(r"[^0-9]", "", str(datos.get("uso") or datos.get("uso_codigo") or ""))
     uso_final = uso_actual
@@ -1192,29 +1278,45 @@ def registrar_entrega(datos):
     ws_p.cell(row=fila_pedido, column=cabecera.index("ENTREGADO POR") + 1,
               value=f"{nombre_operador} · Leg. {operador}")
     imputacion_final = str(reg.get("IMPUTACIÓN") or "")
-    if uso_final and uso_final != uso_actual:
-        if "USO" in cabecera:
+    cambio_imp = (
+        (cta_final and cta_final != cta_actual)
+        or (cc_final and cc_final != cc_actual)
+        or (ub_final and ub_final != ub_actual)
+        or (obra_final and obra_final != obra_actual)
+        or (uso_final and uso_final != uso_actual)
+    )
+    if cambio_imp:
+        if cta_final and "CUENTA" in cabecera:
+            ws_p.cell(row=fila_pedido, column=cabecera.index("CUENTA") + 1, value=cta_final)
+        if cc_final and "CENTRO DE COSTO" in cabecera:
+            ws_p.cell(row=fila_pedido, column=cabecera.index("CENTRO DE COSTO") + 1, value=cc_final)
+        if ub_final and "LOCALIZACIÓN" in cabecera:
+            ws_p.cell(row=fila_pedido, column=cabecera.index("LOCALIZACIÓN") + 1, value=ub_final)
+        if obra_final and "CÓDIGO DE OBRA" in cabecera:
+            ws_p.cell(row=fila_pedido, column=cabecera.index("CÓDIGO DE OBRA") + 1, value=obra_final)
+        if uso_final and "USO" in cabecera:
             ws_p.cell(row=fila_pedido, column=cabecera.index("USO") + 1, value=uso_final)
-        cta_reg = str(reg.get("CUENTA") or "")
-        cc_reg = str(reg.get("CENTRO DE COSTO") or "")
-        ub_reg = str(reg.get("LOCALIZACIÓN") or "1551")
-        obra_reg = str(reg.get("CÓDIGO DE OBRA") or "")
-        imp_calc = armar_imputacion(cta_reg, cc_reg, ub_reg, uso_final, obra_reg)
+        imp_calc = armar_imputacion(cta_final, cc_final, ub_final or "1551", uso_final, obra_final)
         if imp_calc:
             imputacion_final = imp_calc
             if "IMPUTACIÓN" in cabecera:
                 ws_p.cell(row=fila_pedido, column=cabecera.index("IMPUTACIÓN") + 1, value=imputacion_final)
-            if "IMPUTACIÓN" in col:
-                for df in detalle_final:
-                    df["fila"][col["IMPUTACIÓN"] - 1].value = imputacion_final
+        for df in detalle_final:
+            if imp_calc and "IMPUTACIÓN" in col:
+                df["fila"][col["IMPUTACIÓN"] - 1].value = imputacion_final
+            if obra_final and obra_final != obra_actual and "CÓDIGO DE OBRA" in col:
+                df["fila"][col["CÓDIGO DE OBRA"] - 1].value = obra_final
     if "OBSERVACIONES" in cabecera:
         ws_p.cell(row=fila_pedido, column=cabecera.index("OBSERVACIONES") + 1,
                   value=(str(reg.get("OBSERVACIONES") or "") + " | Despacho: " + obs_despacho).strip(" |")[:500])
 
+    nota_imp = ""
+    if cambio_imp:
+        nota_imp = f" · imputación asignada {imputacion_final}" if (cta_final != cta_actual or cc_final != cc_actual or ub_final != ub_actual or obra_final != obra_actual) else f" · uso asignado {uso_final}"
     agregar_bitacora(wb, {**datos, "nro_pedido": nro}, "ENTREGA", operador, nombre_operador,
                      f"Remito {numero_remito} · entregado {cantidad_texto(total_entregado)} de "
                      f"{cantidad_texto(total_pedido)} · pendiente {cantidad_texto(total_pendiente)}"
-                     + (f" · uso asignado {uso_final}" if uso_final and uso_final != uso_actual else ""))
+                     + nota_imp)
 
     if str(reg.get("PROYECTO_ID") or "").strip():
         actualizar_hoja_proyectos(wb)
@@ -1226,10 +1328,10 @@ def registrar_entrega(datos):
         "fecha": str(reg.get("FECHA") or ""),
         "legajo": normalizar_legajo(reg.get("LEGAJO")),
         "empleado": str(reg.get("EMPLEADO") or ""),
-        "obra": str(reg.get("CÓDIGO DE OBRA") or ""),
-        "cuenta": str(reg.get("CUENTA") or ""),
-        "centro_costo": str(reg.get("CENTRO DE COSTO") or ""),
-        "ubicacion": str(reg.get("LOCALIZACIÓN") or ""),
+        "obra": obra_final or str(reg.get("CÓDIGO DE OBRA") or ""),
+        "cuenta": cta_final or str(reg.get("CUENTA") or ""),
+        "centro_costo": cc_final or str(reg.get("CENTRO DE COSTO") or ""),
+        "ubicacion": ub_final or str(reg.get("LOCALIZACIÓN") or ""),
         "uso": uso_final or str(reg.get("USO") or ""),
         "imputacion": imputacion_final,
         "observaciones": str(reg.get("OBSERVACIONES") or ""),

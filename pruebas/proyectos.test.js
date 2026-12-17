@@ -25,12 +25,12 @@ function ok(cond, msg) {
   }
 }
 
-console.log('\n• Índice generado desde el PDF de muestra (26P03M12)');
+console.log('\n• Índice generado desde los PDFs (26P03M12 + diciembre 2026)');
 {
   ok(INDICE_REAL.version === 1, 'versión 1 del índice');
-  ok(Array.isArray(INDICE_REAL.proyectos) && INDICE_REAL.proyectos.length === 1, '1 proyecto cargado');
-  const p = INDICE_REAL.proyectos[0];
-  ok(p.id === '26P03M12__26P03M12_1', 'id = 26P03M12__26P03M12_1');
+  ok(Array.isArray(INDICE_REAL.proyectos) && INDICE_REAL.proyectos.length === 13, '13 proyectos/requerimientos cargados');
+  const p = INDICE_REAL.proyectos.find(x => x.id === '26P03M12__26P03M12_1');
+  ok(!!p && p.id === '26P03M12__26P03M12_1', 'id = 26P03M12__26P03M12_1 presente e intacto');
   ok(p.codigo === '26P03M12' && p.tiene_codigo === true, 'código 26P03M12 con tiene_codigo=true');
   ok(/VALDEZ VALERIA/i.test(p.referencia), 'referencia contiene VALDEZ VALERIA');
   ok(p.cuenta === '1555111' && p.centro_costo === '0642' && p.ubicacion === '1551', 'imputación fija 1555111/0642/1551');
@@ -41,6 +41,18 @@ console.log('\n• Índice generado desde el PDF de muestra (26P03M12)');
   ok(cable && cable.cantidad_total === 74 && cable.cantidad_pendiente_pdf === 74 && /metro/i.test(cable.um),
      'matrícula 03102013525 = 74 Metro');
   ok(fs.existsSync(path.join(RAIZ, p.archivo_pdf)), 'PDF original almacenado en el repositorio');
+
+  const pNull = INDICE_REAL.proyectos.find(x => x.id === 'SIN-COD__2563914');
+  ok(!!pNull && pNull.codigo === '' && pNull.tiene_codigo === false && pNull.requerimiento === '2563914',
+     'requerimiento NULL 2563914 queda SIN-COD__2563914 (no es obra)');
+  ok(pNull.imputacion_en_entrega === true && pNull.uso_en_entrega === true && pNull.cuenta === '',
+     'requerimiento NULL difiere toda la imputación a la entrega');
+  ok(pNull.items.length === 1 && pNull.items[0].matricula === '01710003501' && pNull.items[0].cantidad_total === 4,
+     'requerimiento 2563914 fusiona líneas 1+2 en 4 unidades');
+  ok(INDICE_REAL.proyectos.every(x => fs.existsSync(path.join(RAIZ, x.archivo_pdf))),
+     'todos los PDFs referenciados en indice.json existen en el repositorio');
+  const totalItems = INDICE_REAL.proyectos.reduce((a, x) => a + x.items.length, 0);
+  ok(totalItems === 564, '564 materiales únicos en total entre los 13 requerimientos');
 }
 
 console.log('\n• Núcleo: parseo tabular, duplicados, sin código e imputación');
@@ -66,9 +78,13 @@ console.log('\n• Núcleo: parseo tabular, duplicados, sin código e imputació
   const sinCod = res.find(p => !p.tiene_codigo);
   ok(conCod && conCod.items.length === 1 && conCod.items[0].cantidad_pendiente_pdf === 60 && conCod.items[0].cantidad_total === 70,
      'fusiona matrículas repetidas dentro del mismo requerimiento');
-  ok(sinCod && sinCod.id.startsWith('SIN-COD__') && sinCod.cuenta === '' && sinCod.uso_en_entrega === false,
-     'proyecto sin col. B queda SIN-COD y sin imputación fija');
+  ok(sinCod && sinCod.id === 'SIN-COD__REQ_SIN_1' && sinCod.cuenta === '' && sinCod.uso_en_entrega === true && sinCod.imputacion_en_entrega === true,
+     'proyecto sin col. B queda SIN-COD__REQ_SIN_1 con imputación diferida');
   ok(sinCod.items[0].en_maestro === false, 'marca en_maestro=false cuando no existe en el Maestro');
+  ok(['', 'NULL', 'null', 'NONE', 'N/A', '00000000', null, undefined].every(v => Nucleo.normalizarCodigoProyecto(v) === ''),
+     'normalizarCodigoProyecto descarta NULL y centinelas');
+  ok(Nucleo.armarImputacionVisible('', '', '', '', '00000000', true, true) === '1-E-PENDIENTE-PENDIENTE-PENDIENTE-PENDIENTE-00000000',
+     'armarImputacionVisible con imputación diferida completa');
 }
 
 console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
@@ -124,14 +140,15 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
      'corte ERP (v2) no resta dos veces las entregas de v1');
 
   // Búsqueda
-  const lista = [{ proyecto: INDICE_REAL.proyectos[0], estado: Nucleo.calcularEstadoProyecto(INDICE_REAL.proyectos[0], [], []) }];
+  const pValdez = INDICE_REAL.proyectos.find(x => x.id === '26P03M12__26P03M12_1');
+  const lista = [{ proyecto: pValdez, estado: Nucleo.calcularEstadoProyecto(pValdez, [], []) }];
   ok(Nucleo.buscarProyectos(lista, '26p03m12', 'TODOS').length === 1, 'busca por código sin distinguir mayúsculas');
   ok(Nucleo.buscarProyectos(lista, 'valdez uspallata', 'PENDIENTES').length === 1, 'busca por referencia multipalabra');
   ok(Nucleo.buscarProyectos(lista, 'valdez', 'COMPLETOS').length === 0, 'filtro COMPLETOS excluye pendiente');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.1) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.2) en sandbox VM');
 function crearSandboxGas(ghHandler) {
   const props = {};
   const mails = [];
@@ -191,7 +208,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.1', 'doGet reporta versión 2.1');
+  ok(ping.version === '2.2', 'doGet reporta versión 2.2');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -260,7 +277,8 @@ function crearSandboxGas(ghHandler) {
   // proyecto_cargar + reintento 409 + proyecto_eliminar + UTF-8
   const repoFiles = {};
   let putIdxCount = 0;
-  const { sandbox: s3 } = crearSandboxGas((url, opts) => {
+  const { sandbox: s3, fetches: fetches3, mails: mails3 } = crearSandboxGas((url, opts) => {
+    if (/\/dispatches/.test(url)) return { getResponseCode: () => 204, getContentText: () => '' };
     const m = url.match(/\/contents\/(.+)$/);
     const ruta = decodeURIComponent(m[1]);
     const method = (opts.method || 'get').toLowerCase();
@@ -301,11 +319,66 @@ function crearSandboxGas(ghHandler) {
      'doGet?proyectos=1 preserva UTF-8 (acentos y ñ)');
 
   const rDup = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadCarga) } }).getContent());
-  ok(rDup.ok === false && rDup.motivo === 'proyecto_existente', 'rechaza resubida sin sobrescribir=true');
+  ok(rDup.ok === true && rDup.sin_cambios === true && rDup.guardados.length === 0 && rDup.omitidos.includes('26P50M01_1') && putIdxCount === 1,
+     'resubida de requerimiento existente se omite sin sobrescribir ni commitear');
 
-  const rUpd = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(Object.assign({}, payloadCarga, { sobrescribir: true, reiniciar_corte: true })) } }).getContent());
-  ok(rUpd.ok === true && rUpd.guardados[0].pdf_version === 2 && putIdxCount === 3,
-     'sobrescribir con reiniciar_corte=true sube pdf_version a 2 y reintenta ante HTTP 409');
+  const rDupForce = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(Object.assign({}, payloadCarga, { sobrescribir: true, reiniciar_corte: true })) } }).getContent());
+  ok(rDupForce.ok === true && rDupForce.sin_cambios === true && rDupForce.guardados.length === 0 && putIdxCount === 1,
+     'aun enviando sobrescribir=true, Code.gs nunca pisa un requerimiento existente');
+
+  // Lote mixto: 1 existente + 1 nuevo NULL -> omite existente, agrega solo el nuevo y reintenta 409
+  const payloadMixto = {
+    accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
+    nombre_archivo: '26P50M01-ÑANDÚ.pdf', // mismo nombre -> no debe pisar el PDF previo
+    archivo_base64: Buffer.from('%PDF-1.4-MIX').toString('base64'),
+    proyectos: [
+      { id: 'OTRO__26P50M01_1', codigo: 'OTRO', requerimiento: '26P50M01_1', referencia: 'INTENTO PISAR',
+        items: [{ linea: '1', matricula: '03102013525', cantidad_total: 999, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 999 }] },
+      { id: 'NULL__2563914', codigo: 'NULL', requerimiento: '2563914', referencia: 'LLAVES ANKER',
+        items: [{ linea: '1', matricula: '01710003501', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }] }
+    ]
+  };
+  const rMix = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadMixto) } }).getContent());
+  ok(rMix.ok === true && rMix.guardados.length === 1 && rMix.guardados[0].id === 'SIN-COD__2563914'
+     && rMix.guardados[0].imputacion_en_entrega === true && rMix.omitidos.includes('26P50M01_1') && putIdxCount === 3,
+     'lote mixto agrega solo el nuevo (NULL -> SIN-COD__2563914), omite existente y reintenta ante 409');
+  ok(rMix.archivo_pdf !== 'proyectos/pdfs/26P50M01-ÑANDÚ.pdf' && !!repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'],
+     'PDF con nombre repetido recibe sufijo y no pisa el archivo previo');
+  const prevIntacto = rMix.indice.proyectos.find(x => x.requerimiento === '26P50M01_1');
+  ok(prevIntacto && prevIntacto.referencia === 'ESTACIÓN MARÍA GRANDE — ÑANDÚ' && prevIntacto.items[0].cantidad_total === 10,
+     'el requerimiento existente conserva sus datos y cantidades originales intactos');
+
+  // Validar pedido NULL (imputación diferida completa) y entrega con <= 10 claves en dispatch
+  const payloadNull = {
+    accion: 'pedido', nro_pedido: 'P-20261217-120000-9999', legajo: '10486', usuario: 'GRIMALDI',
+    obra: '00000000', cuenta: '', centro_costo: '', ubicacion: '', uso: '',
+    imputacion_en_entrega: true, uso_en_entrega: true,
+    proyecto_id: 'SIN-COD__2563914', proyecto_requerimiento: '2563914', proyecto_referencia: 'LLAVES ANKER',
+    observaciones: '[PRUEBA] Pedido NULL', items: [{ matricula: '01710003501', descripcion: 'Llave', um: 'Pieza', cantidad: 2 }]
+  };
+  const rNullPed = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(payloadNull) } }).getContent());
+  ok(rNullPed.ok === true, 'Code.gs acepta pedido NULL sin cuenta/centro/ubicacion/uso');
+  const rNullEntSin = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'pedido_entregar', nro_pedido: 'P-20261217-120000-9999', legajo: '11123', legajo_pedido: '10486',
+    observaciones: 'Falta imp', items: [{ matricula: '01710003501', cantidad: 2, causa: '' }]
+  }) } }).getContent());
+  ok(rNullEntSin.ok === false && rNullEntSin.motivo === 'cuenta_obligatoria',
+     'Code.gs rechaza entrega NULL sin cuenta');
+  const rNullEntOk = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'pedido_entregar', nro_pedido: 'P-20261217-120000-9999', legajo: '11123', legajo_pedido: '10486',
+    cuenta: '5120100', centro_costo: '0253', ubicacion: '1551', uso: '3401', obra: '00000000',
+    observaciones: 'Entrega NULL OK', items: [{ matricula: '01710003501', cantidad: 2, causa: '' }]
+  }) } }).getContent());
+  ok(rNullEntOk.ok === true, 'Code.gs acepta entrega NULL con imputación completa');
+  const dispatches3 = fetches3.filter(f => /\/dispatches/.test(f.url)).map(f => JSON.parse(f.opts.payload).client_payload);
+  ok(dispatches3.length === 2 && dispatches3.every(cp => Object.keys(cp).length <= 10),
+     'client_payload de pedido y entrega NULL mantiene <= 10 claves en raíz');
+  ok(mails3.length === 2 && /A DEFINIR POR EL ENCARGADO/i.test(mails3[0].body) && /1-E-5120100-0253-1551-3401-00000000/.test(mails3[1].body),
+     'mails de pedido y entrega NULL reflejan imputación pendiente y luego completa');
+
+  // Borrar el nuevo SIN-COD__2563914 primero para probar borrado limpio del original
+  const rDelNull = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '10246', proyecto_id: 'SIN-COD__2563914' }) } }).getContent());
+  ok(rDelNull.ok === true, 'proyecto_eliminar borra SIN-COD__2563914');
 
   const rDelDeny = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({ accion: 'proyecto_eliminar', legajo: '11188', proyecto_id: '26P50M01__26P50M01_1' }) } }).getContent());
   ok(rDelDeny.ok === false && rDelDeny.motivo === 'no_autorizado', 'proyecto_eliminar bloquea legajo no autorizado');
@@ -460,6 +533,67 @@ async function correrDom() {
   await new Promise(r => setTimeout(r, 150));
   ok(posts.length === 2 && posts[1].accion === 'pedido_entregar' && posts[1].uso === '3401' && posts[1].uso_en_entrega === true,
      'Despacho envía uso=3401 y uso_en_entrega=true');
+
+  // Flujo DOM de proyecto NULL / no es obra (SIN-COD__2563914): sin campos de imputación al pedir,
+  // y con imputación completa (4 combos + obra) en Despacho.
+  doc.getElementById('despachoModal').style.display = 'none';
+  doc.getElementById('verProyectosBtn').click();
+  await new Promise(r => setTimeout(r, 100));
+  if (doc.getElementById('proyVolverBtn')) doc.getElementById('proyVolverBtn').click();
+  const busqN = doc.getElementById('proyBuscarInput');
+  busqN.value = 'anker';
+  busqN.dispatchEvent(new dom.window.Event('input'));
+  ok(doc.querySelectorAll('.proy-card').length === 1 && /NO ES OBRA \(NULL\)/.test(doc.getElementById('proyectosBody').textContent),
+     'búsqueda por "anker" muestra requerimiento NULL 2563914 como NO ES OBRA (NULL)');
+  doc.querySelector('.proy-card').click();
+  ok(!doc.getElementById('proyCuenta') && !doc.getElementById('proyCentro') && !doc.getElementById('proyUso') && !doc.getElementById('proyObra'),
+     'solicitante NO ve campos de imputación en proyecto NULL');
+  const chkN = doc.querySelector('[data-proy-chk="01710003501"]');
+  chkN.checked = true;
+  chkN.dispatchEvent(new dom.window.Event('change'));
+  ok(doc.getElementById('proyEnviarPedidoBtn').disabled === false, 'proyecto NULL permite enviar sin imputación');
+  doc.getElementById('proyEnviarPedidoBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(posts.length === 3 && posts[2].imputacion_en_entrega === true && posts[2].cuenta === '' && posts[2].centro_costo === '' && posts[2].uso === '' && posts[2].obra === '00000000',
+     'pedido NULL envía imputación vacía con imputacion_en_entrega=true y obra=00000000');
+
+  XLSX.utils.sheet_to_json = (sh) => {
+    if (sh === 'P') {
+      return [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'EMPLEADO', 'CÓDIGO DE OBRA', 'CUENTA', 'CENTRO DE COSTO', 'LOCALIZACIÓN', 'USO', 'IMPUTACIÓN', 'OBSERVACIONES', 'ESTADO', 'ÍTEMS', 'CANTIDAD PEDIDA', 'CANTIDAD ENTREGADA', 'FECHA ENTREGA', 'ENTREGADO POR', 'DISPOSITIVO', 'PROYECTO_ID', 'REFERENCIA_PROYECTO', 'PDF_VERSION'],
+        ['P-20261217-102020-3333', '2026-12-17 10:20', '10486', 'GRIMALDI, GABRIEL', '00000000', '', '', '', '', '1-E-PENDIENTE-PENDIENTE-PENDIENTE-PENDIENTE-00000000', 'Llaves', 'PENDIENTE', 1, 4, 0, '', '', '', 'SIN-COD__2563914', 'LLAVES ANKER', 1]
+      ];
+    }
+    if (sh === 'D') {
+      return [
+        ['N° PEDIDO', 'FECHA', 'LEGAJO', 'CÓDIGO DE OBRA', 'MATRÍCULA', 'DESCRIPCIÓN', 'UM', 'CANTIDAD', 'CANTIDAD ENTREGADA', 'PENDIENTE', 'CAUSA', 'ESTADO'],
+        ['P-20261217-102020-3333', '2026-12-17 10:20', '10486', '00000000', '01710003501', 'LLave sistema ANKER', 'Pieza', 4, 0, 4, '', 'PENDIENTE']
+      ];
+    }
+    return [['LEGAJO']];
+  };
+  doc.getElementById('proyectosModal').style.display = 'none';
+  doc.getElementById('verDespachoBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(/IMPUTACIÓN PENDIENTE/.test(doc.getElementById('despachoBody').textContent),
+     'Despacho muestra chip IMPUTACIÓN PENDIENTE para pedido NULL');
+  doc.querySelector('[data-despachar="P-20261217-102020-3333"]').click();
+  ok(!!doc.getElementById('despachoCuenta') && !!doc.getElementById('despachoCentro') && !!doc.getElementById('despachoUbicacion') && !!doc.getElementById('despachoUso') && !!doc.getElementById('despachoObra'),
+     'Despacho muestra los 4 combos de imputación + obra para pedido NULL');
+  doc.getElementById('despachoCompletarTodoBtn').click();
+  ok(doc.getElementById('despachoGuardarBtn').disabled === true, 'Despacho bloqueado hasta completar toda la imputación');
+  for (const [id, val] of [['despachoCuenta', '5120100'], ['despachoCentro', '0253'], ['despachoUbicacion', '1551'], ['despachoUso', '3401']]) {
+    const el = doc.getElementById(id);
+    el.value = val;
+    el.dispatchEvent(new dom.window.Event('input'));
+  }
+  ok(doc.getElementById('despachoImpPreview').textContent === '1-E-5120100-0253-1551-3401-00000000',
+     'vista previa de imputación completa en Despacho');
+  ok(doc.getElementById('despachoGuardarBtn').disabled === false, 'habilita Registrar entrega tras completar imputación');
+  doc.getElementById('despachoGuardarBtn').click();
+  await new Promise(r => setTimeout(r, 150));
+  ok(posts.length === 4 && posts[3].cuenta === '5120100' && posts[3].centro_costo === '0253' && posts[3].ubicacion === '1551' && posts[3].uso === '3401' && posts[3].imputacion_en_entrega === true,
+     'Despacho envía imputación completa en pedido_entregar');
 
   dom.window.close();
 }
