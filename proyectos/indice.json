@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 08:22:12",
+  "actualizado_en": "2026-12-18 08:22:34",
   "proyectos": [
     {
       "id": "SIN-COD__2563914",
@@ -3382,37 +3382,6 @@
           "en_maestro": true,
           "cantidad_total": 2,
           "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        }
-      ]
-    },
-    {
-      "id": "26P03M10__26P03M10_1",
-      "codigo": "26P03M10",
-      "requerimiento": "26P03M10_1",
-      "fecha_requisicion": "8-jul-26",
-      "referencia": "26P03M10-NUÑEZ EUSEBIA - S ELENA",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 08:20:09",
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03001080024",
-          "descripcion": "Poste de eucalipto CCA 8m",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
           "cantidad_pendiente_pdf": 0
         }
       ]
@@ -14626,6 +14595,42 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797592932123"
+    },
+    {
+      "id": "26P03M10__26P03M10_1",
+      "codigo": "26P03M10",
+      "requerimiento": "26P03M10_1",
+      "fecha_requisicion": "8-jul-26",
+      "referencia": "26P03M10-NUÑEZ EUSEBIA - S ELENA",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 08:20:09",
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03001080024",
+          "descripcion": "Poste de eucalipto CCA 8m",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "eliminado_en": "2026-12-18 08:22:34",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797592954186"
     }
   ]
 }
