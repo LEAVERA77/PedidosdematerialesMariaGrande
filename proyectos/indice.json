@@ -1,119 +1,7 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 09:22:16",
+  "actualizado_en": "2026-12-18 09:22:24",
   "proyectos": [
-    {
-      "id": "26P01M01__26P01M01_50",
-      "codigo": "26P01M01",
-      "requerimiento": "26P01M01_50",
-      "fecha_requisicion": "19-nov-26",
-      "referencia": "26P01M01- INSTITUTO MARÍA GRANDE",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 09:09:10",
-      "cargado_por_encargado": true,
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 2,
-          "matricula": "03300103129",
-          "descripcion": "Arandela MN 31",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 4,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 4
-        },
-        {
-          "linea": 3,
-          "matricula": "03303051529",
-          "descripcion": "Tilla con ojal MN 515",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "03010800420",
-          "descripcion": "Poste de Hº pretensado B.T. 8m 400daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 5,
-          "matricula": "03291501029",
-          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 6,
-          "matricula": "03101940429",
-          "descripcion": "Cable preensamblado 4x4 mm² Cu p/acometidas 1,1kV",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 32,
-          "cantidad_entregada_pdf": 32,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 7,
-          "matricula": "03291506029",
-          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 1
-        },
-        {
-          "linea": 8,
-          "matricula": "13330326309",
-          "descripcion": "Fusible Tipo Neozed de 63 A",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 9,
-          "matricula": "13300310000",
-          "descripcion": "Pinza de Retención para Acometida Domiciliaria",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        }
-      ]
-    },
     {
       "id": "26P03M13__26P03M13_1",
       "codigo": "26P03M13",
@@ -11645,6 +11533,123 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797596536006"
+    },
+    {
+      "id": "26P01M01__26P01M01_50",
+      "codigo": "26P01M01",
+      "requerimiento": "26P01M01_50",
+      "fecha_requisicion": "19-nov-26",
+      "referencia": "26P01M01- INSTITUTO MARÍA GRANDE",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 09:09:10",
+      "cargado_por_encargado": true,
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 2,
+          "matricula": "03300103129",
+          "descripcion": "Arandela MN 31",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 4,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 4
+        },
+        {
+          "linea": 3,
+          "matricula": "03303051529",
+          "descripcion": "Tilla con ojal MN 515",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "03010800420",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 400daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 5,
+          "matricula": "03291501029",
+          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 6,
+          "matricula": "03101940429",
+          "descripcion": "Cable preensamblado 4x4 mm² Cu p/acometidas 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 32,
+          "cantidad_entregada_pdf": 32,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 7,
+          "matricula": "03291506029",
+          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": 8,
+          "matricula": "13330326309",
+          "descripcion": "Fusible Tipo Neozed de 63 A",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 9,
+          "matricula": "13300310000",
+          "descripcion": "Pinza de Retención para Acometida Domiciliaria",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "eliminado_en": "2026-12-18 09:22:24",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797596544196"
     }
   ]
 }
