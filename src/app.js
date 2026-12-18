@@ -2945,9 +2945,33 @@ document.addEventListener('DOMContentLoaded', function () {
      * borra la fila: es la trazabilidad del almacén) pero desaparece de la
      * lista de pendientes.
      */
+    function datosAsuntoPedido(pedido) {
+        if (!pedido) {
+            return { obra: '', observaciones_pedido: '', proyecto_id: '', proyecto_codigo: '', proyecto_requerimiento: '', proyecto_referencia: '' };
+        }
+        const proyId = String(pedido.proyectoId || '').trim();
+        const sep = proyId.indexOf('__');
+        const codId = sep > 0 ? proyId.slice(0, sep).trim().toUpperCase() : '';
+        const reqId = sep > 0 ? proyId.slice(sep + 2).trim() : '';
+        const proyCod = (codId && codId !== 'SIN-COD' && codId !== 'NULL') ? codId : '';
+        const obsCruda = String(pedido.observaciones || '').trim();
+        const obsBase = obsCruda.replace(/\s*\|\s*Anulaci[oó]n\s*:.*$/i, '').trim() || obsCruda;
+        return {
+            obra: String(pedido.obra || '').trim(),
+            observaciones_pedido: obsBase,
+            proyecto_id: proyId,
+            proyecto_codigo: proyCod,
+            proyecto_requerimiento: reqId,
+            proyecto_referencia: String(pedido.referenciaProyecto || '').trim()
+        };
+    }
+
     async function borrarMiPedido(nro) {
         if (!sesion) { abrirLogin('Identifícate para borrar tus pedidos.'); return; }
-        const pedido = pedidosAgrupados.filter(function (p) { return p.nro === nro; })[0] || null;
+        const nroNorm = String(nro || '').trim().toUpperCase();
+        const pedido = (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (p) {
+            return String(p.nro || '').trim().toUpperCase() === nroNorm;
+        }) || null;
         if (pedido && pedido.legajo && pedido.legajo !== sesion.legajo) {
             showToast('Solo podés borrar los pedidos que cargaste vos.', true);
             return;
@@ -2962,14 +2986,19 @@ document.addEventListener('DOMContentLoaded', function () {
 
         showToast('Borrando el pedido ' + nro + '...');
         try {
+            const metaAsunto = datosAsuntoPedido(pedido);
             const resp = await enviarAlBackend({
                 accion: 'pedido_anular',
                 nro_pedido: nro,
                 legajo: sesion.legajo,
                 legajo_pedido: (pedido && pedido.legajo) || sesion.legajo,
                 observaciones: motivo || '',
-                observaciones_pedido: String((pedido && pedido.observaciones) || '').trim(),
-                obra: String((pedido && pedido.obra) || '').trim(),
+                observaciones_pedido: metaAsunto.observaciones_pedido,
+                obra: metaAsunto.obra,
+                proyecto_id: metaAsunto.proyecto_id,
+                proyecto_codigo: metaAsunto.proyecto_codigo,
+                proyecto_requerimiento: metaAsunto.proyecto_requerimiento,
+                proyecto_referencia: metaAsunto.proyecto_referencia,
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()
             });
@@ -3105,11 +3134,9 @@ document.addEventListener('DOMContentLoaded', function () {
 
         let observaciones = '';
         let itemsEntrega = null;
-        const pedido = esEntrega
-            ? (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (p) {
-                return String(p.nro || '').trim().toUpperCase() === String(nro || '').trim().toUpperCase();
-            }) || null
-            : null;
+        const pedido = (Array.isArray(pedidosAgrupados) ? pedidosAgrupados : []).find(function (p) {
+            return String(p.nro || '').trim().toUpperCase() === String(nro || '').trim().toUpperCase();
+        }) || null;
         if (esEntrega) {
             observaciones = 'Todos los materiales fueron entregados';
             itemsEntrega = (pedido && Array.isArray(pedido.detalle) ? pedido.detalle : [])
@@ -3134,6 +3161,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         const legajoSolicitante = String((pedido && pedido.legajo) || legajoDelPedido(nro) || '').trim();
+        const metaAsunto = datosAsuntoPedido(pedido);
         const payload = {
             accion: esEntrega ? 'pedido_entregar' : 'pedido_anular',
             nro_pedido: nro,
@@ -3146,9 +3174,14 @@ document.addEventListener('DOMContentLoaded', function () {
             usuario_pedido: pedido
                 ? (pedido.empleado || '') + (legajoSolicitante ? ' · Leg. ' + legajoSolicitante : '')
                 : '',
-            obra: (pedido && pedido.obra) || '',
+            obra: metaAsunto.obra,
+            proyecto_id: metaAsunto.proyecto_id,
+            proyecto_codigo: metaAsunto.proyecto_codigo,
+            proyecto_requerimiento: metaAsunto.proyecto_requerimiento,
+            proyecto_referencia: metaAsunto.proyecto_referencia,
             imputacion: (pedido && pedido.imputacion) || '',
             observaciones: observaciones,
+            observaciones_pedido: metaAsunto.observaciones_pedido,
             fecha: fechaHoraLocal(),
             dispositivo: datosDispositivo()
         };
@@ -3873,10 +3906,12 @@ document.addEventListener('DOMContentLoaded', function () {
                 uso_por_linea: tieneMultiplesUsos,
                 imputacion_en_entrega: faltaImpCompleta,
                 proyecto_id: despachoActual.proyectoId || '',
+                proyecto_codigo: datosAsuntoPedido(despachoActual).proyecto_codigo,
+                proyecto_requerimiento: datosAsuntoPedido(despachoActual).proyecto_requerimiento,
                 proyecto_referencia: despachoActual.referenciaProyecto || '',
                 imputacion: impFinal,
                 observaciones: obs,
-                observaciones_pedido: String(despachoActual.observaciones || '').trim(),
+                observaciones_pedido: datosAsuntoPedido(despachoActual).observaciones_pedido,
                 items: items,
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()

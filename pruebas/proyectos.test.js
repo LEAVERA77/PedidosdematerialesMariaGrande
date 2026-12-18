@@ -257,7 +257,7 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.8) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.9) en sandbox VM');
 const PROPS_MAIL_MOCK = {
   MAILS_POR_LEGAJO_JSON: JSON.stringify({
     '10246': 'LVERA@EJEMPLO.LOCAL',
@@ -330,7 +330,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.8', 'doGet reporta versión 2.8');
+  ok(ping.version === '2.9', 'doGet reporta versión 2.9');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };

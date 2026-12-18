@@ -22,9 +22,10 @@ const PROPS_MAIL_MOCK = {
   CASILLAS_ADMIN: 'LVERA@EJEMPLO.LOCAL,FMAIER@EJEMPLO.LOCAL,LMATEO@EJEMPLO.LOCAL'
 };
 function contexto() {
+  const store = Object.assign({}, PROPS_MAIL_MOCK);
   const ctx = {
     Logger: { log: () => {} },
-    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in PROPS_MAIL_MOCK ? PROPS_MAIL_MOCK[k] : null), setProperty: () => {} }) },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => (k in store ? store[k] : null), setProperty: (k, v) => { store[k] = String(v); } }) },
     Utilities: {
       computeDigest: () => [0, 1, 2],
       DigestAlgorithm: { SHA_256: 'SHA_256' },
@@ -32,7 +33,7 @@ function contexto() {
     },
     MailApp: {
       sendEmail: (to, asunto, cuerpo, opciones) => {
-        enviados.push({ to: String(to), asunto: String(asunto), largo: String(cuerpo).length });
+        enviados.push({ to: String(to), asunto: String(asunto), cuerpo: String(cuerpo), largo: String(cuerpo).length });
       }
     },
     UrlFetchApp: { fetch: () => ({ getResponseCode: () => 204, getContentText: () => '' }) },
@@ -238,6 +239,79 @@ console.log('\n• Asunto incluye número de pedido, código de obra y observaci
   const mLargo = enviados.pop();
   ok(mLargo && mLargo.asunto.includes('…') && !mLargo.asunto.includes('A'.repeat(100)),
      'observaciones muy largas se recortan limpiamente con …');
+  // Pedido manual (sin proyecto_id) también guarda pedido_meta_<nro> para recuperar obra y obs al entregar/anular
+  vm.runInContext(`registrarMetaPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261218-090000-4444', obra: '26P04M09',
+    observaciones: 'MUNICIPALIDAD DE MARIA GRANDE - 9 VIVIENDAS - FOMUVI'
+  })})`, c);
+  vm.runInContext(`(() => {
+    const d = completarDatosEntrega_({ nro_pedido: 'P-20261218-090000-4444', legajo: '10246', observaciones: 'Se reemplaza por el 6793' });
+    enviarMailAnulacion_(d);
+  })()`, c);
+  const mAnuMeta = enviados.pop();
+  ok(mAnuMeta && mAnuMeta.asunto === 'PEDIDO ANULADO P-20261218-090000-4444 · Obra 26P04M09 · MUNICIPALIDAD DE MARIA GRANDE - 9 VIVIENDAS - FOMUVI',
+     'anulación sin obra/obs en payload recupera ambos de pedido_meta_ (incluso sin proyecto_id): ' + (mAnuMeta && mAnuMeta.asunto));
+  ok(mAnuMeta && mAnuMeta.cuerpo.includes('Obra / Proy. : Obra 26P04M09') && mAnuMeta.cuerpo.includes('Obs. pedido  : MUNICIPALIDAD DE MARIA GRANDE - 9 VIVIENDAS - FOMUVI'),
+     'cuerpo de anulación incluye Obra / Proy. y Obs. pedido');
+
+  vm.runInContext(`(() => {
+    const d = completarDatosEntrega_({ nro_pedido: 'P-20261218-090000-4444', legajo: '11123', observaciones: 'Todos los materiales fueron entregados', items: [{ matricula: '01', descripcion: 'X', um: 'Pieza', cantidad: 1, pedido: 1 }] });
+    enviarMailEntrega_(d);
+  })()`, c);
+  const mEntMeta = enviados.pop();
+  ok(mEntMeta && mEntMeta.asunto === 'ENTREGA PEDIDO P-20261218-090000-4444 · Obra 26P04M09 · MUNICIPALIDAD DE MARIA GRANDE - 9 VIVIENDAS - FOMUVI · Remito R-20261218-090000-4444',
+     'entrega rápida recupera obra y observaciones originales del pedido: ' + (mEntMeta && mEntMeta.asunto));
+
+  // Deduplicación de prefijo repetido 'Proyecto 26P42M03 — 26P42M03 - '
+  vm.runInContext(`enviarMailPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261218-055753-9023', legajo: '10246', usuario: 'VERA',
+    obra: '26P42M03', observaciones: 'Proyecto 26P42M03 — 26P42M03 - Dist MG - COBB',
+    items: [{ matricula: '01', descripcion: 'X', um: 'Pieza', cantidad: 1 }]
+  })})`, c);
+  const mDup = enviados.pop();
+  ok(mDup && mDup.asunto === 'NUEVO PEDIDO P-20261218-055753-9023 · Obra 26P42M03 · Dist MG - COBB · VERA',
+     'asunto evita repetir el código de proyecto cuando ya empieza con Proyecto <cod> —: ' + (mDup && mDup.asunto));
+
+  // Proyecto sin código (NULL -> obra 00000000): muestra Req. <nro> en vez de Obra 00000000
+  vm.runInContext(`enviarMailPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261218-091000-5555', legajo: '10246', usuario: 'VERA',
+    obra: '00000000', proyecto_id: 'SIN-COD__2563914', proyecto_requerimiento: '2563914',
+    observaciones: 'Proyecto (sin código) — ANKER',
+    items: [{ matricula: '01', descripcion: 'X', um: 'Pieza', cantidad: 1 }]
+  })})`, c);
+  const mNull = enviados.pop();
+  ok(mNull && mNull.asunto === 'NUEVO PEDIDO P-20261218-091000-5555 · Req. 2563914 · ANKER · VERA',
+     'proyecto sin código usa Req. <requerimiento> en vez de Obra 00000000: ' + (mNull && mNull.asunto));
+
+  // Prioridad: proyecto_referencia vence a nota de despacho si observaciones_pedido falta, y quita '| Anulación:'
+  vm.runInContext(`enviarMailEntrega_(${JSON.stringify({
+    nro_pedido: 'P-20261218-092000-6666', legajo: '11123', obra: '26P04M08',
+    proyecto_referencia: 'NORVIAL ARG SA - PQUE IND CERRITO',
+    observaciones: 'Todos los materiales fueron entregados',
+    items: [{ matricula: '01', descripcion: 'X', um: 'Pieza', cantidad: 1, pedido: 1 }]
+  })})`, c);
+  const mRef = enviados.pop();
+  ok(mRef && mRef.asunto.includes('Obra 26P04M08 · NORVIAL ARG SA - PQUE IND CERRITO · Remito'),
+     'proyecto_referencia se prioriza sobre nota genérica de entrega cuando falta observaciones_pedido: ' + (mRef && mRef.asunto));
+
+  vm.runInContext(`enviarMailAnulacion_(${JSON.stringify({
+    nro_pedido: 'P-20261214-081411-5805', legajo: '10246', obra: '26P14M01',
+    observaciones_pedido: 'DIST MG - MT CALLE TRABAJADOR | Anulación: viejo motivo',
+    observaciones: 'Se reemplaza'
+  })})`, c);
+  const mStrip = enviados.pop();
+  ok(mStrip && mStrip.asunto === 'PEDIDO ANULADO P-20261214-081411-5805 · Obra 26P14M01 · DIST MG - MT CALLE TRABAJADOR',
+     'se quita sufijo | Anulación: de observaciones_pedido en el asunto: ' + (mStrip && mStrip.asunto));
+
+  // Mantenimiento común (00000000 sin proyecto_id) conserva Obra 00000000
+  vm.runInContext(`enviarMailPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261218-093000-7777', legajo: '10246', usuario: 'VERA',
+    obra: '00000000', observaciones: 'Mantenimiento línea rural',
+    items: [{ matricula: '01', descripcion: 'X', um: 'Pieza', cantidad: 1 }]
+  })})`, c);
+  const mMant = enviados.pop();
+  ok(mMant && mMant.asunto === 'NUEVO PEDIDO P-20261218-093000-7777 · Obra 00000000 · Mantenimiento línea rural · VERA',
+     'mantenimiento 00000000 sin proyecto conserva Obra 00000000: ' + (mMant && mMant.asunto));
 }
 
 console.log('Pruebas de mails: ' + pasadas + ' correctas, ' + falladas + ' fallidas');

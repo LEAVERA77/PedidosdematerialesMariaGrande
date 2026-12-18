@@ -404,7 +404,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'Pedido de Materiales - Almacén María Grande',
-    version: '2.8',
+    version: '2.9',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -636,8 +636,10 @@ function completarDatosEntrega_(datos) {
   if (!datos.centro_costo) datos.centro_costo = p.centro_costo || meta.centro_costo || '';
   if (!datos.ubicacion) datos.ubicacion = p.ubicacion || meta.ubicacion || '';
   if (!datos.uso) datos.uso = p.uso || meta.uso || '';
-  if (!datos.proyecto_id && meta.proyecto_id) datos.proyecto_id = meta.proyecto_id;
-  if (!datos.proyecto_referencia && meta.proyecto_referencia) datos.proyecto_referencia = meta.proyecto_referencia;
+  if (!datos.proyecto_id) datos.proyecto_id = meta.proyecto_id || p.proyecto_id || '';
+  if (!datos.proyecto_codigo && meta.proyecto_codigo) datos.proyecto_codigo = meta.proyecto_codigo;
+  if (!datos.proyecto_requerimiento && meta.proyecto_requerimiento) datos.proyecto_requerimiento = meta.proyecto_requerimiento;
+  if (!datos.proyecto_referencia) datos.proyecto_referencia = meta.proyecto_referencia || p.proyecto_referencia || '';
   if (!datos.observaciones_pedido) datos.observaciones_pedido = p.observaciones || meta.observaciones || '';
   var impNueva = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
   if (impNueva) datos.imputacion = impNueva;
@@ -691,7 +693,8 @@ function datosDelPedido_(nroPedido) {
     var cLeg = col('LEGAJO'), cEmp = col('EMPLEADO'), cObra = col('CÓDIGO DE OBRA'),
         cImp = col('IMPUTACIÓN'), cObs = col('OBSERVACIONES'),
         cCta = col('CUENTA'), cCc = col('CENTRO DE COSTO'),
-        cLoc = col('LOCALIZACIÓN'), cUso = col('USO');
+        cLoc = col('LOCALIZACIÓN'), cUso = col('USO'),
+        cPid = col('PROYECTO_ID'), cPref = col('REFERENCIA_PROYECTO');
     var buscado = String(nroPedido).trim().toUpperCase();
     for (var f = datos.length - 1; f >= 1; f--) {
       if (String(datos[f][cNro]).trim().toUpperCase() !== buscado) continue;
@@ -705,7 +708,9 @@ function datosDelPedido_(nroPedido) {
         cuenta: v(cCta),
         centro_costo: v(cCc),
         ubicacion: v(cLoc),
-        uso: v(cUso)
+        uso: v(cUso),
+        proyecto_id: v(cPid),
+        proyecto_referencia: v(cPref)
       };
     }
   } catch (e) {
@@ -845,9 +850,10 @@ function registrarIndicePedido_(nroPedido, legajo, empleado) {
   }
 }
 
-/** Guarda en clave aparte la metadata de proyecto/imputación del pedido. */
+/** Guarda en clave aparte obra, observaciones y metadata de proyecto/imputación del pedido.
+ *  Permite reconstruir siempre el asunto y los datos del pedido al entregar o anular. */
 function registrarMetaPedido_(datos) {
-  if (!datos || !datos.nro_pedido || !datos.proyecto_id) return;
+  if (!datos || !datos.nro_pedido) return;
   var nro = String(datos.nro_pedido).trim().toUpperCase();
   try {
     var meta = {
@@ -857,6 +863,8 @@ function registrarMetaPedido_(datos) {
       ubicacion: String(datos.ubicacion || datos.localizacion || '').replace(/[^0-9A-Za-z]/g, '').toUpperCase(),
       uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
       proyecto_id: String(datos.proyecto_id || '').slice(0, 120),
+      proyecto_codigo: norm_(datos.proyecto_codigo || '').slice(0, 16),
+      proyecto_requerimiento: String(datos.proyecto_requerimiento || '').trim().slice(0, 60),
       proyecto_referencia: String(datos.proyecto_referencia || '').slice(0, 200),
       observaciones: limpiarTextoAsunto_(datos.observaciones, 200),
       uso_en_entrega: !!datos.uso_en_entrega,
@@ -1046,16 +1054,61 @@ function limpiarTextoAsunto_(texto, maxLen) {
   return limpio.length > lim ? limpio.slice(0, lim - 1).trim() + '…' : limpio;
 }
 
-/** Devuelve ' · Obra <codigo> · <observaciones>' para identificar el proyecto en el asunto. */
-function sufijoAsuntoObraObs_(datos, usarObsPedido) {
+/** Quita el sufijo '| Anulación: ...' si viene pegado desde el registro. */
+function obsBasePedido_(texto) {
+  var s = String(texto === undefined || texto === null ? '' : texto).trim();
+  if (!s) return '';
+  var sinAnul = s.replace(/\s*\|\s*Anulaci[oó]n\s*:.*$/i, '').trim();
+  return sinAnul || s;
+}
+
+/** Devuelve { etiqueta, codigo, esReq } para identificar obra o requerimiento del pedido. */
+function etiquetaProyectoAsunto_(datos) {
   var d = datos || {};
   var obra = norm_(d.obra).slice(0, 8);
+  var proyId = String(d.proyecto_id || '').trim();
+  var sep = proyId.indexOf('__');
+  var codId = sep > 0 ? proyId.slice(0, sep).trim().toUpperCase() : '';
+  var reqId = sep > 0 ? proyId.slice(sep + 2).trim() : '';
+  var proyCod = norm_(d.proyecto_codigo || '').slice(0, 16);
+  if (!proyCod && codId && codId !== 'SIN-COD' && codId !== 'NULL') proyCod = norm_(codId).slice(0, 16);
+  if (proyCod === 'SINCOD' || proyCod === 'NULL') proyCod = '';
+  var proyReq = String(d.proyecto_requerimiento || reqId || '').trim();
+  if (obra && obra !== '00000000') return { etiqueta: 'Obra ' + obra, codigo: obra, esReq: false };
+  if (proyCod && proyCod !== '00000000') return { etiqueta: 'Obra ' + proyCod, codigo: proyCod, esReq: false };
+  if (proyReq && (proyId || obra === '00000000')) return { etiqueta: 'Req. ' + proyReq, codigo: proyReq, esReq: true };
+  if (obra) return { etiqueta: 'Obra ' + obra, codigo: obra, esReq: false };
+  return { etiqueta: '', codigo: '', esReq: false };
+}
+
+/** Devuelve ' · Obra <codigo> · <observaciones>' (o 'Req. <nro>' en proyectos sin código). */
+function sufijoAsuntoObraObs_(datos, usarObsPedido) {
+  var d = datos || {};
+  var idProy = etiquetaProyectoAsunto_(d);
+  var obsPed = obsBasePedido_(d.observaciones_pedido);
+  var obsRef = limpiarTextoAsunto_(d.proyecto_referencia, 200);
+  var obsAct = obsBasePedido_(d.observaciones);
   var obsCruda = usarObsPedido
-    ? (d.observaciones_pedido || d.observaciones || d.proyecto_referencia || '')
-    : (d.observaciones || d.proyecto_referencia || '');
+    ? (obsPed || obsRef || obsAct)
+    : (obsAct || obsPed || obsRef);
+  obsCruda = String(obsCruda || '').replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (obsCruda && idProy.codigo && !idProy.esReq) {
+    var esc = idProy.codigo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    var rxCod = new RegExp('^(?:Proyecto\\s+)?' + esc + '\\s*[—–\\-:]\\s*', 'i');
+    var dep = obsCruda;
+    while (rxCod.test(dep)) {
+      var sig = dep.replace(rxCod, '').trim();
+      if (!sig) break;
+      dep = sig;
+    }
+    obsCruda = dep;
+  } else if (obsCruda && idProy.esReq) {
+    var sinSc = obsCruda.replace(/^Proyecto\s*\(sin\s+c[oó]digo\)\s*[—–\-:]\s*/i, '').trim();
+    if (sinSc) obsCruda = sinSc;
+  }
   var obs = limpiarTextoAsunto_(obsCruda, 90);
   var partes = [];
-  if (obra) partes.push('Obra ' + obra);
+  if (idProy.etiqueta) partes.push(idProy.etiqueta);
   if (obs) partes.push(obs);
   return partes.length ? ' · ' + partes.join(' · ') : '';
 }
@@ -1304,9 +1357,13 @@ function enviarMailEntrega_(datos) {
 
 function enviarMailAnulacion_(datos) {
   var items = datos.items || [];
+  var idProy = etiquetaProyectoAsunto_(datos);
+  var obsPed = obsBasePedido_(datos.observaciones_pedido) || limpiarTextoAsunto_(datos.proyecto_referencia, 200);
   var cuerpoTexto =
     'PEDIDO ANULADO ' + (datos.nro_pedido || '') + '\n' + NOMBRE_ALMACEN + '\n' +
     repetir_('-', 62) + '\n' +
+    (idProy.etiqueta ? 'Obra / Proy. : ' + idProy.etiqueta + '\n' : '') +
+    (obsPed ? 'Obs. pedido  : ' + obsPed + '\n' : '') +
     'Anulado por  : Leg. ' + norm_(datos.legajo) + '\n' +
     'Fecha        : ' + (datos.fecha || new Date().toString()) + '\n' +
     'Observaciones: ' + (datos.observaciones || '') + '\n';
@@ -1337,12 +1394,15 @@ function enviarMailAnulacion_(datos) {
       { titulo: 'UM', clave: 'um', ancho: '76px' },
       { titulo: 'Cantidad', clave: 'cantidad', tipo: 'num', ancho: '76px' }
     ];
-    var datosCab = datosHtml_([
-      ['Pedido', datos.nro_pedido || ''],
+    var paresAnul = [['Pedido', datos.nro_pedido || '']];
+    if (idProy.etiqueta) paresAnul.push(['Obra / Proyecto', idProy.etiqueta]);
+    if (obsPed) paresAnul.push(['Obs. del pedido', obsPed]);
+    paresAnul.push(
       ['Anulado por', 'Leg. ' + norm_(datos.legajo)],
       ['Fecha', datos.fecha || new Date().toLocaleString('es-AR')],
       ['Observaciones', datos.observaciones || '—']
-    ]);
+    );
+    var datosCab = datosHtml_(paresAnul);
     html = mailHtml_('Pedido anulado', datos.nro_pedido || '', datosCab,
       tablaHtml_(columnas, filas), 'El pedido quedó sin efecto en el almacén.');
   }
@@ -1847,14 +1907,14 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, app_version: '2.8', actualizado_en: '', proyectos: [], eliminados: [] };
+    return { ok: true, version: 1, app_version: '2.9', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
-      app_version: '2.8',
+      app_version: '2.9',
       actualizado_en: String(data.actualizado_en || ''),
       proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
       eliminados: Array.isArray(data.eliminados) ? data.eliminados : []

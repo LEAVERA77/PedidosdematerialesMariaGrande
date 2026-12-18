@@ -560,6 +560,14 @@ def correr():
             ok(sal_fin["00000000001"]["en_curso_app"] == 0 and sal_fin["00000000001"]["entregada_pdf"] == 10
                and sal_fin["00000000002"]["entregada_app"] == 10 and sal_fin["00000000002"]["disponible"] == 0,
                "saldos tras entrega parcial con corte ERP: MAT A=10 ERP (0 curso), MAT B=10 app (0 disp)")
+            # 18) _asunto_mail espejo de Code.gs (dedupe, Req. para SIN-COD__, strip '| Anulación:')
+            ok(pp._asunto_mail("NUEVO PEDIDO", "P-1", "26P42M03", "Proyecto 26P42M03 — 26P42M03 - Dist MG") == "NUEVO PEDIDO P-1 · Obra 26P42M03 · Dist MG",
+               "_asunto_mail evita repetir el código de proyecto en el asunto")
+            ok(pp._asunto_mail("NUEVO PEDIDO", "P-2", "00000000", "Proyecto (sin código) — ANKER", proyecto_id="SIN-COD__2563914") == "NUEVO PEDIDO P-2 · Req. 2563914 · ANKER",
+               "_asunto_mail usa Req. <nro> en proyecto sin código")
+            ok(pp._asunto_mail("ENTREGA PEDIDO", "P-3", "26P14M01", "DIST MG | Anulación: x") == "ENTREGA PEDIDO P-3 · Obra 26P14M01 · DIST MG",
+               "_asunto_mail limpia sufijo | Anulación:")
+
 
 
         finally:

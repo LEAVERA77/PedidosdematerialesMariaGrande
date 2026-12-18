@@ -963,7 +963,7 @@ def crear_pedido(datos):
     wb.save(REGISTRO)
 
     # Aviso por mail al encargado de suministro y a los responsables (no frena el pedido).
-    enviar_mails_async(_asunto_mail("NUEVO PEDIDO", nro, pedido.get("obra"), pedido.get("observaciones")), armar_mail_pedido(nro, pedido))
+    enviar_mails_async(_asunto_mail("NUEVO PEDIDO", nro, pedido.get("obra"), pedido.get("observaciones"), proyecto_id=pedido.get("proyecto_id"), referencia=pedido.get("proyecto_referencia")), armar_mail_pedido(nro, pedido))
     return f"pedido {nro} registrado con {len(pedido['items'])} ítem(s)"
 
 
@@ -1120,14 +1120,40 @@ def armar_mail_entrega(reg) -> str:
     )
 
 
-def _asunto_mail(prefijo: str, nro: str, obra=None, obs=None) -> str:
+def _asunto_mail(prefijo: str, nro: str, obra=None, obs=None, proyecto_id=None, referencia=None) -> str:
     partes = [f"{prefijo} {nro}".strip()]
     obra_txt = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()[:8]
-    obs_txt = re.sub(r"\s+", " ", str(obs or "")).strip()
+    pid = str(proyecto_id or "").strip()
+    cod_id, req_id = (pid.split("__", 1) + [""])[:2] if "__" in pid else ("", "")
+    proy_cod = re.sub(r"[^0-9A-Za-z]", "", cod_id).upper()[:16] if cod_id.upper() not in ("", "SIN-COD", "NULL") else ""
+    proy_req = req_id.strip()
+    etiqueta, codigo_ref, es_req = "", "", False
+    if obra_txt and obra_txt != "00000000":
+        etiqueta, codigo_ref = f"Obra {obra_txt}", obra_txt
+    elif proy_cod and proy_cod != "00000000":
+        etiqueta, codigo_ref = f"Obra {proy_cod}", proy_cod
+    elif proy_req and (pid or obra_txt == "00000000"):
+        etiqueta, codigo_ref, es_req = f"Req. {proy_req}", proy_req, True
+    elif obra_txt:
+        etiqueta, codigo_ref = f"Obra {obra_txt}", obra_txt
+    raw_obs = str(obs or "").strip() or str(referencia or "").strip()
+    sin_anul = re.sub(r"\s*\|\s*Anulaci[oó]n\s*:.*$", "", raw_obs, flags=re.I).strip()
+    obs_txt = re.sub(r"\s+", " ", sin_anul or raw_obs).strip()
+    if obs_txt and codigo_ref and not es_req:
+        rx = re.compile(rf"^(?:Proyecto\s+)?{re.escape(codigo_ref)}\s*[—–\-:]\s*", re.I)
+        while rx.match(obs_txt):
+            sig = rx.sub("", obs_txt, count=1).strip()
+            if not sig:
+                break
+            obs_txt = sig
+    elif obs_txt and es_req:
+        sin_sc = re.sub(r"^Proyecto\s*\(sin\s+c[oó]digo\)\s*[—–\-:]\s*", "", obs_txt, flags=re.I).strip()
+        if sin_sc:
+            obs_txt = sin_sc
     if len(obs_txt) > 90:
         obs_txt = obs_txt[:89].strip() + "…"
-    if obra_txt:
-        partes.append(f"Obra {obra_txt}")
+    if etiqueta:
+        partes.append(etiqueta)
     if obs_txt:
         partes.append(obs_txt)
     return " · ".join(partes)
@@ -1454,7 +1480,7 @@ def registrar_entrega(datos):
         "remito": numero_remito,
         "items": detalle_final,
     }
-    enviar_mails_async(_asunto_mail("ENTREGA PEDIDO", nro, detalle_registro.get("obra"), detalle_registro.get("observaciones_pedido") or detalle_registro.get("observaciones")), armar_mail_entrega(detalle_registro))
+    enviar_mails_async(_asunto_mail("ENTREGA PEDIDO", nro, detalle_registro.get("obra"), detalle_registro.get("observaciones_pedido") or detalle_registro.get("observaciones"), proyecto_id=reg.get("PROYECTO_ID"), referencia=reg.get("REFERENCIA_PROYECTO")), armar_mail_entrega(detalle_registro))
     return (f"entrega del pedido {nro} registrada · remito {numero_remito} · "
             f"entregado {cantidad_texto(total_entregado)} / pedido {cantidad_texto(total_pedido)}")
 
