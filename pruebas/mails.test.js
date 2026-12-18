@@ -188,5 +188,57 @@ ok(/NOMBRES_POR_LEGAJO/.test(codigo), 'hay tabla de nombres por legajo');
 ok(/solicitante: \{/.test(codigo) && /avisado:/.test(codigo),
    'la respuesta dice si el solicitante fue avisado');
 
+console.log('\n• Asunto incluye número de pedido, código de obra y observaciones');
+{
+  const c = contexto();
+  vm.runInContext(codigo, c);
+  vm.runInContext(`enviarMailPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261217-101010-1234', legajo: '10246', usuario: 'VERA, LEANDRO FEDERICO',
+    obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '3401',
+    observaciones: 'Proyecto VALDEZ\n  primera etapa',
+    items: [{ matricula: '01511306473', cantidad: 2 }]
+  })})`, c);
+  const mPed = enviados.pop();
+  ok(mPed && mPed.asunto.includes('P-20261217-101010-1234') && mPed.asunto.includes('Obra 26P03M12') &&
+     mPed.asunto.includes('Proyecto VALDEZ primera etapa') && !/[\r\n]/.test(mPed.asunto),
+     'asunto de pedido nuevo trae nro, obra y observaciones en una línea: ' + (mPed && mPed.asunto));
+  ok(mPed && mPed.asunto.indexOf('Obra 26P03M12') < mPed.asunto.indexOf('VERA, LEANDRO'),
+     'obra aparece antes del nombre del usuario para no cortarse en el buzón');
+
+  vm.runInContext(`enviarMailEntrega_(${JSON.stringify({
+    nro_pedido: 'P-20261217-101010-1234', legajo: '11123', legajo_pedido: '10246',
+    obra: '26P03M12', observaciones: 'Entrega parcial',
+    observaciones_pedido: 'Proyecto VALDEZ primera etapa',
+    items: [{ matricula: '01511306473', pedido: 2, cantidad: 1 }]
+  })})`, c);
+  const mEnt = enviados.pop();
+  ok(mEnt && mEnt.asunto.includes('ENTREGA PEDIDO P-20261217-101010-1234') &&
+     mEnt.asunto.includes('Obra 26P03M12') &&
+     mEnt.asunto.includes('Proyecto VALDEZ primera etapa') &&
+     mEnt.asunto.includes('Remito R-20261217-101010-1234'),
+     'asunto de entrega trae nro, obra, observaciones del pedido y remito: ' + (mEnt && mEnt.asunto));
+
+  vm.runInContext(`enviarMailAnulacion_(${JSON.stringify({
+    nro_pedido: 'P-20261217-101010-1234', legajo: '10246',
+    obra: '26P03M12', observaciones: 'Duplicado',
+    observaciones_pedido: 'Proyecto VALDEZ primera etapa'
+  })})`, c);
+  const mAnu = enviados.pop();
+  ok(mAnu && mAnu.asunto.includes('PEDIDO ANULADO P-20261217-101010-1234') &&
+     mAnu.asunto.includes('Obra 26P03M12') &&
+     mAnu.asunto.includes('Proyecto VALDEZ primera etapa'),
+     'asunto de anulación trae nro, obra y observaciones del pedido: ' + (mAnu && mAnu.asunto));
+
+  const obsLarga = 'A'.repeat(130);
+  vm.runInContext(`enviarMailPedido_(${JSON.stringify({
+    nro_pedido: 'P-20261217-101010-9999', legajo: '10246', usuario: 'TEST',
+    obra: '00000000', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '3401',
+    observaciones: obsLarga, items: [{ matricula: '01511306473', cantidad: 1 }]
+  })})`, c);
+  const mLargo = enviados.pop();
+  ok(mLargo && mLargo.asunto.includes('…') && !mLargo.asunto.includes('A'.repeat(100)),
+     'observaciones muy largas se recortan limpiamente con …');
+}
+
 console.log('Pruebas de mails: ' + pasadas + ' correctas, ' + falladas + ' fallidas');
 process.exit(falladas ? 1 : 0);

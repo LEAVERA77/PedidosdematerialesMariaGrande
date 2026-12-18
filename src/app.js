@@ -2968,6 +2968,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 legajo: sesion.legajo,
                 legajo_pedido: (pedido && pedido.legajo) || sesion.legajo,
                 observaciones: motivo || '',
+                observaciones_pedido: String((pedido && pedido.observaciones) || '').trim(),
+                obra: String((pedido && pedido.obra) || '').trim(),
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()
             });
@@ -3862,6 +3864,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 proyecto_referencia: despachoActual.referenciaProyecto || '',
                 imputacion: impFinal,
                 observaciones: obs,
+                observaciones_pedido: String(despachoActual.observaciones || '').trim(),
                 items: items,
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()

@@ -404,7 +404,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'Pedido de Materiales - Almacén María Grande',
-    version: '2.6',
+    version: '2.7',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -638,6 +638,7 @@ function completarDatosEntrega_(datos) {
   if (!datos.uso) datos.uso = p.uso || meta.uso || '';
   if (!datos.proyecto_id && meta.proyecto_id) datos.proyecto_id = meta.proyecto_id;
   if (!datos.proyecto_referencia && meta.proyecto_referencia) datos.proyecto_referencia = meta.proyecto_referencia;
+  if (!datos.observaciones_pedido) datos.observaciones_pedido = p.observaciones || meta.observaciones || '';
   var impNueva = imputacion_(datos.cuenta, datos.centro_costo, datos.ubicacion, datos.uso, datos.obra);
   if (impNueva) datos.imputacion = impNueva;
   else if (!datos.imputacion) datos.imputacion = p.imputacion || '';
@@ -857,6 +858,7 @@ function registrarMetaPedido_(datos) {
       uso: String(datos.uso || datos.uso_codigo || '').replace(/[^0-9]/g, ''),
       proyecto_id: String(datos.proyecto_id || '').slice(0, 120),
       proyecto_referencia: String(datos.proyecto_referencia || '').slice(0, 200),
+      observaciones: limpiarTextoAsunto_(datos.observaciones, 200),
       uso_en_entrega: !!datos.uso_en_entrega,
       imputacion_en_entrega: !!datos.imputacion_en_entrega
     };
@@ -1036,6 +1038,28 @@ function datosHtml_(pares) {
  *   { enviado: true|false, para: [...], error: '...' }
  * If falla, el error queda también en el registro de ejecución de Apps Script.
  */
+/** Normaliza un texto para incluirlo en el asunto de un mail (una línea, sin exceder largo). */
+function limpiarTextoAsunto_(texto, maxLen) {
+  var lim = maxLen || 90;
+  var limpio = String(texto === undefined || texto === null ? '' : texto).replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!limpio) return '';
+  return limpio.length > lim ? limpio.slice(0, lim - 1).trim() + '…' : limpio;
+}
+
+/** Devuelve ' · Obra <codigo> · <observaciones>' para identificar el proyecto en el asunto. */
+function sufijoAsuntoObraObs_(datos, usarObsPedido) {
+  var d = datos || {};
+  var obra = norm_(d.obra).slice(0, 8);
+  var obsCruda = usarObsPedido
+    ? (d.observaciones_pedido || d.observaciones || d.proyecto_referencia || '')
+    : (d.observaciones || d.proyecto_referencia || '');
+  var obs = limpiarTextoAsunto_(obsCruda, 90);
+  var partes = [];
+  if (obra) partes.push('Obra ' + obra);
+  if (obs) partes.push(obs);
+  return partes.length ? ' · ' + partes.join(' · ') : '';
+}
+
 function enviarMail_(asunto, cuerpo, destinatarios, respuestaA, htmlBody) {
   var para = destinatarios || obtenerConfigMails_().almacen.slice();
   if (!para.length) return { enviado: false, para: [], error: 'sin_destinatarios' };
@@ -1157,8 +1181,10 @@ function enviarMailPedido_(datos) {
   var html = mailHtml_('Nuevo pedido de materiales',
     (datos.usuario || '') + ' · ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
 
-  return enviarMail_('NUEVO PEDIDO ' + (datos.nro_pedido || '') + ' · ' + (datos.usuario || '') + ' · Obra ' +
-              norm_(datos.obra).slice(0, 8), cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'pedido'), '', html);
+  var asuntoPedido = 'NUEVO PEDIDO ' + (datos.nro_pedido || '') +
+    sufijoAsuntoObraObs_(datos, false) +
+    (datos.usuario ? ' · ' + datos.usuario : '');
+  return enviarMail_(asuntoPedido, cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'pedido'), '', html);
 }
 
 function enviarMailEntrega_(datos) {
@@ -1270,8 +1296,10 @@ function enviarMailEntrega_(datos) {
   var html = mailHtml_('Entrega de materiales', 'Remito ' + numeroRemito_(datos.nro_pedido) +
     ' · Pedido ' + (datos.nro_pedido || ''), datosCab, tabla, pie);
 
-  return enviarMail_('ENTREGA PEDIDO ' + (datos.nro_pedido || '') + ' · Remito ' + numeroRemito_(datos.nro_pedido),
-              cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'entrega'), '', html);
+  var asuntoEntrega = 'ENTREGA PEDIDO ' + (datos.nro_pedido || '') +
+    sufijoAsuntoObraObs_(datos, true) +
+    ' · Remito ' + numeroRemito_(datos.nro_pedido);
+  return enviarMail_(asuntoEntrega, cuerpoTexto, destinatarios_(legajosDelPedido_(datos), 'entrega'), '', html);
 }
 
 function enviarMailAnulacion_(datos) {
@@ -1319,7 +1347,9 @@ function enviarMailAnulacion_(datos) {
       tablaHtml_(columnas, filas), 'El pedido quedó sin efecto en el almacén.');
   }
 
-  return enviarMail_('PEDIDO ANULADO ' + (datos.nro_pedido || ''), cuerpoTexto,
+  var asuntoAnul = 'PEDIDO ANULADO ' + (datos.nro_pedido || '') +
+    sufijoAsuntoObraObs_(datos, true);
+  return enviarMail_(asuntoAnul, cuerpoTexto,
               destinatarios_(legajosDelPedido_(datos), 'anulacion'), '', html);
 }
 
@@ -1817,14 +1847,14 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, app_version: '2.6', actualizado_en: '', proyectos: [], eliminados: [] };
+    return { ok: true, version: 1, app_version: '2.7', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
-      app_version: '2.6',
+      app_version: '2.7',
       actualizado_en: String(data.actualizado_en || ''),
       proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
       eliminados: Array.isArray(data.eliminados) ? data.eliminados : []

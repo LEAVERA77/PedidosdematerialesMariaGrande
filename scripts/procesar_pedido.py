@@ -926,7 +926,7 @@ def crear_pedido(datos):
     wb.save(REGISTRO)
 
     # Aviso por mail al encargado de suministro y a los responsables (no frena el pedido).
-    enviar_mails_async("NUEVO PEDIDO " + nro, armar_mail_pedido(nro, pedido))
+    enviar_mails_async(_asunto_mail("NUEVO PEDIDO", nro, pedido.get("obra"), pedido.get("observaciones")), armar_mail_pedido(nro, pedido))
     return f"pedido {nro} registrado con {len(pedido['items'])} ítem(s)"
 
 
@@ -1081,6 +1081,19 @@ def armar_mail_entrega(reg) -> str:
         f"Pedido {cantidad_texto(sum(float(i['cantidad']) for i in entregados))} · "
         f"Pendiente {cantidad_texto(sum(float(i['pendiente']) for i in entregados))}\n"
     )
+
+
+def _asunto_mail(prefijo: str, nro: str, obra=None, obs=None) -> str:
+    partes = [f"{prefijo} {nro}".strip()]
+    obra_txt = re.sub(r"[^0-9A-Za-z]", "", str(obra or "")).upper()[:8]
+    obs_txt = re.sub(r"\s+", " ", str(obs or "")).strip()
+    if len(obs_txt) > 90:
+        obs_txt = obs_txt[:89].strip() + "…"
+    if obra_txt:
+        partes.append(f"Obra {obra_txt}")
+    if obs_txt:
+        partes.append(obs_txt)
+    return " · ".join(partes)
 
 
 def enviar_mails_async(asunto, cuerpo):
@@ -1399,7 +1412,7 @@ def registrar_entrega(datos):
         "remito": numero_remito,
         "items": detalle_final,
     }
-    enviar_mails_async("ENTREGA PEDIDO " + nro, armar_mail_entrega(detalle_registro))
+    enviar_mails_async(_asunto_mail("ENTREGA PEDIDO", nro, detalle_registro.get("obra"), detalle_registro.get("observaciones_pedido") or detalle_registro.get("observaciones")), armar_mail_entrega(detalle_registro))
     return (f"entrega del pedido {nro} registrada · remito {numero_remito} · "
             f"entregado {cantidad_texto(total_entregado)} / pedido {cantidad_texto(total_pedido)}")
 

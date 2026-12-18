@@ -4,7 +4,7 @@
     <!-- Versión de esta copia: la escribe scripts/build.py con una huella del
          contenido. Va primero, apenas abre el <head>, para que la página pueda
          consultarla pidiendo sólo los primeros bytes del archivo (HTTP Range). -->
-    <meta name="app-version" content="ae3dc57c90a2">
+    <meta name="app-version" content="8b432c434bd2">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén María Grande">
@@ -10664,6 +10664,8 @@ document.addEventListener('DOMContentLoaded', function () {
                 legajo: sesion.legajo,
                 legajo_pedido: (pedido && pedido.legajo) || sesion.legajo,
                 observaciones: motivo || '',
+                observaciones_pedido: String((pedido && pedido.observaciones) || '').trim(),
+                obra: String((pedido && pedido.obra) || '').trim(),
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()
             });
@@ -11558,6 +11560,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 proyecto_referencia: despachoActual.referenciaProyecto || '',
                 imputacion: impFinal,
                 observaciones: obs,
+                observaciones_pedido: String(despachoActual.observaciones || '').trim(),
                 items: items,
                 fecha: fechaHoraLocal(),
                 dispositivo: datosDispositivo()
