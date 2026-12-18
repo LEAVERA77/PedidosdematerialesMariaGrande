@@ -4322,6 +4322,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         tituloCod +
                         (p.requerimiento ? '<span class="chip">Req. ' + escaparHTML(p.requerimiento) + '</span>' : '') +
                         chipEstadoProyecto(r.estado_proyecto) +
+                        (esProyectoDeEncargado(p) ? '<span class="chip" style="background:#dbeafe; color:#1e40af;" title="Listado cargado por el encargado de almacén (siempre prevalece)"><i class="fas fa-shield-halved"></i> Almacén</span>' : '') +
                         (r.sincronizando_count > 0 ? '<span class="proy-mov-badge sync"><i class="fas fa-rotate fa-spin"></i> ' + r.sincronizando_count + ' sincronizando</span>' : '') +
                     '</div>' +
                     '<div style="display:flex; gap:0.4rem; align-items:center;">' +
@@ -4542,15 +4543,30 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function esProyectoDeEncargado(p) {
+        if (!p || typeof p !== 'object') return false;
+        return !!(p.cargado_por_encargado || esEncargado(p.subido_legajo));
+    }
+
     function buscarRequerimientoGuardado(pr) {
         const clave = N.claveRequerimientoProyecto(pr);
         const idU = String((pr && pr.id) || '').trim().toUpperCase();
-        return proyectosIndice.find(function (x) {
+        const exacto = proyectosIndice.find(function (x) {
             if (!x) return false;
             const cx = N.claveRequerimientoProyecto(x);
             if (clave && cx && cx === clave) return true;
             return !!(idU && x.id && String(x.id).trim().toUpperCase() === idU);
-        }) || null;
+        });
+        if (exacto) return exacto;
+        const cod = N.normalizarCodigoProyecto(pr && pr.codigo);
+        if (!cod || (pr && pr.tiene_codigo === false)) return null;
+        const mismos = proyectosIndice.filter(function (x) {
+            return x && x.tiene_codigo !== false && N.normalizarCodigoProyecto(x.codigo) === cod;
+        });
+        if (mismos.length === 1 && (!String((pr && pr.requerimiento) || '').trim() || !String(mismos[0].requerimiento || '').trim())) {
+            return mismos[0];
+        }
+        return null;
     }
 
     function existeRequerimientoGuardado(pr) {
@@ -4569,25 +4585,52 @@ document.addEventListener('DOMContentLoaded', function () {
             contenidoPreview = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Analizando el archivo…</p>';
         } else if (proyectoCargaEstado) {
             const st = proyectoCargaEstado;
+            const yoSoyEncargado = !!(sesion && esEncargado(sesion.legajo));
             const sinCambios = [];
+            const protegidosLista = [];
             const actualizables = [];
             const nuevosLista = [];
+            const idsEmparejados = {};
             st.proyectos.forEach(function (pr, pi) {
                 const prev = buscarRequerimientoGuardado(pr);
                 if (!prev) {
                     nuevosLista.push({ pr: pr, pi: pi });
                 } else {
+                    if (prev.id) idsEmparejados[String(prev.id).trim().toUpperCase()] = true;
+                    const esDeEnc = esProyectoDeEncargado(prev);
+                    if (!yoSoyEncargado && esDeEnc) {
+                        protegidosLista.push({ pr: pr, pi: pi, prev: prev });
+                        return;
+                    }
                     const diff = N.resumirCambioErpProyecto(prev, pr);
-                    if (diff.cambio) actualizables.push({ pr: pr, pi: pi, prev: prev, diff: diff });
+                    const nElim = (diff.eliminados || []).length;
+                    const tomaTit = yoSoyEncargado && !esDeEnc;
+                    const debeAct = yoSoyEncargado ? (diff.cambio || nElim > 0 || !!diff.cambio_meta || tomaTit) : diff.cambio;
+                    if (debeAct) actualizables.push({ pr: pr, pi: pi, prev: prev, diff: diff, tomaTit: tomaTit });
                     else sinCambios.push({ pr: pr, pi: pi });
                 }
             });
-            const totalItemsAct = actualizables.reduce(function (a, e) { return a + e.diff.modificados.length + e.diff.agregados.length; }, 0);
-            const cajaExistente = (actualizables.length
+            const totalItemsAct = actualizables.reduce(function (a, e) {
+                return a + e.diff.modificados.length + e.diff.agregados.length + (yoSoyEncargado ? (e.diff.eliminados || []).length : 0);
+            }, 0);
+            const cajaProtegidos = protegidosLista.length
+                ? '<div class="proy-aviso info"><i class="fas fa-shield-halved"></i><div>' +
+                  '<strong>' + protegidosLista.length + ' obra(s) ya fueron cargadas por el encargado de almacén y no se sobrescribirán:</strong> ' +
+                  protegidosLista.map(function (e) {
+                      const p = e.pr;
+                      return '<code>' + escaparHTML(p.requerimiento || p.codigo || p.id) + '</code>' +
+                          (p.codigo ? ' (' + escaparHTML(p.codigo) + ')' : ' (NULL)');
+                  }).join(', ') +
+                  '. Siempre prevalece el listado cargado por Enzo Eckert.</div></div>'
+                : '';
+            const cajaExistente = cajaProtegidos + (actualizables.length
                 ? '<div class="proy-aviso warn"><i class="fas fa-arrows-rotate"></i><div>' +
-                  '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
-                  'se sobrescribirán como entregados por ERP los ítems cuya cantidad entregada cambió en el PDF (siempre prevalece el ERP). ' +
-                  'Los ítems y cantidades aún no entregados por ERP mantienen vigente lo solicitado en esta app.' +
+                  (yoSoyEncargado
+                      ? '<strong>' + actualizables.length + ' obra(s) ya guardada(s) se sobrescribirán con tu carga de encargado de almacén' + (totalItemsAct ? ' (' + totalItemsAct + ' cambio/s en ítems)' : '') + ':</strong> ' +
+                        'tu listado siempre prevalece. Se sobrescriben cantidades/ítems con tu archivo, <strong>manteniendo lo pedido por otros usuarios mientras no haya sido entregado por ERP</strong>.'
+                      : '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
+                        'se sobrescribirán como entregados por ERP los ítems cuya cantidad entregada cambió en el PDF (siempre prevalece el ERP). ' +
+                        'Los ítems y cantidades aún no entregados por ERP mantienen vigente lo solicitado en esta app.') +
                   '</div></div>'
                 : '') +
                 (sinCambios.length
@@ -4624,23 +4667,37 @@ document.addEventListener('DOMContentLoaded', function () {
                         '<td class="num">— → <strong>' + escaparHTML(N.formatearCantidad(m.pendiente)) + '</strong></td>' +
                     '</tr>';
                 }).join('');
-                const nCamb = d.modificados.length + d.agregados.length;
+                const filasElim = yoSoyEncargado ? (d.eliminados || []).map(function (m) {
+                    return '<tr style="background:#fef2f2;">' +
+                        '<td><code>' + escaparHTML(m.matricula) + '</code></td>' +
+                        '<td>' + escaparHTML(m.descripcion) + ' <span class="chip" style="background:#fee2e2; color:#991b1b; font-size:0.65rem;">Se quita</span></td>' +
+                        '<td class="num">' + escaparHTML(N.formatearCantidad(m.entregada)) + ' → —</td>' +
+                        '<td class="num">' + escaparHTML(N.formatearCantidad(m.pendiente)) + ' → —</td>' +
+                    '</tr>';
+                }).join('') : '';
+                const nCamb = d.modificados.length + d.agregados.length + (yoSoyEncargado ? (d.eliminados || []).length : 0);
+                const etiqAccion = entry.tomaTit
+                    ? '<span class="chip" style="background:#dbeafe; color:#1e40af;"><i class="fas fa-shield-halved"></i> SOBRESCRIBE (ALMACÉN)</span>'
+                    : '<span class="chip" style="background:#fef3c7; color:#92400e;">ACTUALIZA ERP</span>';
+                const resumenDer = nCamb > 0 ? (nCamb + ' cambio(s)') : (entry.tomaTit ? 'Pasa a prevalecer almacén' : 'Metadatos');
                 return '<details class="proy-preview-bloque"' + (actualizables.length <= 2 ? ' open' : '') + '>' +
                     '<summary style="cursor:pointer; display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center; font-weight:700; padding:0.2rem 0;">' +
-                        '<span class="chip" style="background:#fef3c7; color:#92400e;">ACTUALIZA ERP</span>' +
+                        etiqAccion +
                         (pr.tiene_codigo
                             ? '<span class="chip obra">' + escaparHTML(pr.codigo) + '</span>'
                             : '<span class="chip sin-codigo">NO ES OBRA (NULL)</span>') +
                         (pr.requerimiento ? '<span class="chip">Req. ' + escaparHTML(pr.requerimiento) + '</span>' : '') +
                         '<span style="color:var(--text-main);">' + escaparHTML(pr.referencia || entry.prev.referencia || '(Sin referencia)') + '</span>' +
-                        '<span style="margin-left:auto; font-size:0.78rem; color:#92400e; font-weight:600;">' + nCamb + ' cambio(s)</span>' +
+                        '<span style="margin-left:auto; font-size:0.78rem; color:#92400e; font-weight:600;">' + escaparHTML(resumenDer) + '</span>' +
                     '</summary>' +
-                    '<div class="table-responsive" style="margin-top:0.55rem; max-height:240px; overflow:auto;">' +
-                        '<table class="proy-tabla"><thead><tr>' +
-                            '<th>Matrícula</th><th>Descripción</th>' +
-                            '<th class="num">Entreg. ERP (antes → nuevo)</th><th class="num">Pendiente ERP (antes → nuevo)</th>' +
-                        '</tr></thead><tbody>' + filasMod + filasAdd + '</tbody></table>' +
-                    '</div>' +
+                    (nCamb > 0
+                        ? '<div class="table-responsive" style="margin-top:0.55rem; max-height:240px; overflow:auto;">' +
+                              '<table class="proy-tabla"><thead><tr>' +
+                                  '<th>Matrícula</th><th>Descripción</th>' +
+                                  '<th class="num">Entreg. ERP (antes → nuevo)</th><th class="num">Pendiente ERP (antes → nuevo)</th>' +
+                              '</tr></thead><tbody>' + filasMod + filasAdd + filasElim + '</tbody></table>' +
+                          '</div>'
+                        : '<p style="margin:0.45rem 0 0.1rem; font-size:0.82rem; color:var(--text-muted);">Mismas cantidades de materiales; se sobrescribe la titularidad/archivo con la carga del encargado de almacén conservando los pedidos vigentes.</p>') +
                 '</details>';
             }).join('');
 
@@ -4708,12 +4765,15 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (cr) clavesSet[cr] = true;
                 if (idU) clavesSet[idU] = true;
             });
-            const ausentes = proyectosIndice.filter(function (prev) {
+            const ausentesTodos = proyectosIndice.filter(function (prev) {
                 if (!prev) return false;
                 const cr = N.claveRequerimientoProyecto(prev);
                 const idU = String(prev.id || '').trim().toUpperCase();
+                if (idU && idsEmparejados[idU]) return false;
                 return !(cr && clavesSet[cr]) && !(idU && clavesSet[idU]);
             });
+            const ausentesProtegidos = yoSoyEncargado ? [] : ausentesTodos.filter(esProyectoDeEncargado);
+            const ausentes = yoSoyEncargado ? ausentesTodos : ausentesTodos.filter(function (p) { return !esProyectoDeEncargado(p); });
             const syncOn = !!st.sincronizarCompleto && ausentes.length > 0;
             const cajaAusentes = ausentes.length
                 ? '<div class="proy-aviso ' + (syncOn ? 'danger' : 'info') + '" style="flex-direction:column; align-items:stretch; gap:0.45rem;">' +
@@ -4723,6 +4783,9 @@ document.addEventListener('DOMContentLoaded', function () {
                     '</label>' +
                     (st.proyectos.length === 1 && proyectosIndice.length > 1 && !st.sincronizarCompleto
                         ? '<small style="opacity:0.9;">Detectamos 1 sola obra en el archivo; la opción arranca destildada para no borrar las otras ' + ausentes.length + ' por error. Tildala si este PDF es el listado completo.</small>'
+                        : '') +
+                    (ausentesProtegidos.length
+                        ? '<small style="opacity:0.9;"><i class="fas fa-shield-halved"></i> Otras ' + ausentesProtegidos.length + ' obra(s) cargadas por el encargado de almacén quedan protegidas y no se quitarán.</small>'
                         : '') +
                   '</div>' +
                   (syncOn
@@ -4754,7 +4817,8 @@ document.addEventListener('DOMContentLoaded', function () {
             contenidoPreview =
                 '<div class="proy-aviso info"><i class="fas fa-file-circle-check"></i><span>Archivo: <strong>' + escaparHTML(st.nombreArchivo) + '</strong> · ' +
                 st.proyectos.length + ' requerimiento(s) detectado(s) · <strong>' + nuevosLista.length + ' nuevo(s)</strong> (' + totalItemsNuevos + ' material(es))' +
-                (actualizables.length ? ' · <strong>' + actualizables.length + ' a actualizar ERP</strong> (' + totalItemsAct + ' cambio/s)' : '') +
+                (actualizables.length ? ' · <strong>' + actualizables.length + (yoSoyEncargado ? ' a sobrescribir/actualizar' : ' a actualizar ERP') + '</strong>' + (totalItemsAct ? ' (' + totalItemsAct + ' cambio/s)' : '') : '') +
+                (protegidosLista.length ? ' · <strong style="color:#1e40af;">' + protegidosLista.length + ' protegida(s) por almacén</strong>' : '') +
                 (syncOn ? ' · <strong style="color:#991b1b;">' + ausentes.length + ' a quitar</strong>' : '') +
                 (sinCambios.length ? ' · ' + sinCambios.length + ' sin cambios' : '') +
                 '.' + (colapsar ? ' Hacé clic en cada requerimiento para expandir y revisar.' : '') + '</span></div>' +
@@ -4964,27 +5028,44 @@ document.addEventListener('DOMContentLoaded', function () {
             if (cr && !clavesMap[cr]) { clavesMap[cr] = true; clavesPresentes.push(cr); }
             if (idU && !clavesMap[idU]) { clavesMap[idU] = true; clavesPresentes.push(idU); }
         });
+        const yoSoyEncargado = !!(sesion && esEncargado(sesion.legajo));
         const sincronizarCompleto = !!st.sincronizarCompleto && clavesPresentes.length > 0;
-        const ausentesLocal = sincronizarCompleto
-            ? proyectosIndice.filter(function (prev) {
-                if (!prev) return false;
-                const cr = N.claveRequerimientoProyecto(prev);
-                const idU = String(prev.id || '').trim().toUpperCase();
-                return !(cr && clavesMap[cr]) && !(idU && clavesMap[idU]);
-              }).length
-            : 0;
+        const idsEmp = {};
         let actualizablesLocal = 0;
+        let protegidosLocal = 0;
         const aEnviar = limpios.filter(function (pr) {
             const prev = buscarRequerimientoGuardado(pr);
             if (!prev) return true;
-            if (N.resumirCambioErpProyecto(prev, pr).cambio) {
+            if (prev.id) idsEmp[String(prev.id).trim().toUpperCase()] = true;
+            const esDeEnc = esProyectoDeEncargado(prev);
+            if (!yoSoyEncargado && esDeEnc) {
+                protegidosLocal++;
+                return false;
+            }
+            const diff = N.resumirCambioErpProyecto(prev, pr);
+            const debeAct = yoSoyEncargado
+                ? (diff.cambio || (diff.eliminados || []).length > 0 || !!diff.cambio_meta || !esDeEnc)
+                : diff.cambio;
+            if (debeAct) {
                 actualizablesLocal++;
                 return true;
             }
             return false;
         });
+        const ausentesLocal = sincronizarCompleto
+            ? proyectosIndice.filter(function (prev) {
+                if (!prev) return false;
+                if (!yoSoyEncargado && esProyectoDeEncargado(prev)) return false;
+                const cr = N.claveRequerimientoProyecto(prev);
+                const idU = String(prev.id || '').trim().toUpperCase();
+                if (idU && idsEmp[idU]) return false;
+                return !(cr && clavesMap[cr]) && !(idU && clavesMap[idU]);
+              }).length
+            : 0;
         if (!aEnviar.length && ausentesLocal === 0) {
-            showToast('Todos los requerimientos ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios.');
+            showToast(protegidosLocal > 0
+                ? ('No se aplicaron cambios: ' + protegidosLocal + ' obra(s) pertenecen al listado del encargado de almacén y siempre prevalecen.')
+                : 'Todos los requerimientos ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios.');
             return;
         }
         const omitidosLocal = limpios.length - aEnviar.length;
@@ -5036,8 +5117,9 @@ document.addEventListener('DOMContentLoaded', function () {
             const guardados = Array.isArray(r.guardados) ? r.guardados : [];
             const actualizados = Array.isArray(r.actualizados) ? r.actualizados : [];
             const eliminados = Array.isArray(r.eliminados) ? r.eliminados : [];
-            const itemsAct = Number(r.items_actualizados || 0) + Number(r.items_agregados || 0);
-            const omitidosTotal = omitidosLocal + (Array.isArray(r.omitidos) ? r.omitidos.length : 0);
+            const itemsAct = Number(r.items_actualizados || 0) + Number(r.items_agregados || 0) + Number(r.items_eliminados || 0);
+            const protegidosTotal = protegidosLocal + (Array.isArray(r.protegidos_encargado) ? r.protegidos_encargado.length : 0);
+            const omitidosTotal = Math.max(0, omitidosLocal + (Array.isArray(r.omitidos) ? r.omitidos.length : 0) - protegidosTotal);
             proyectoCargaEstado = null;
             if (eliminados.length) {
                 const etiqElim = eliminados.map(function (x) { return x.codigo || x.requerimiento || x.id; }).slice(0, 3).join(', ');
@@ -5055,8 +5137,9 @@ document.addEventListener('DOMContentLoaded', function () {
             } else {
                 const partes = [];
                 if (guardados.length) partes.push(guardados.length + ' nueva(s)');
-                if (actualizados.length) partes.push(actualizados.length + ' act. ERP' + (itemsAct ? ' (' + itemsAct + ' ítem/s)' : ''));
+                if (actualizados.length) partes.push(actualizados.length + (yoSoyEncargado ? ' sobrescrita(s)/act.' : ' act. ERP') + (itemsAct ? ' (' + itemsAct + ' ítem/s)' : ''));
                 if (eliminados.length) partes.push(eliminados.length + ' quitada(s)');
+                if (protegidosTotal) partes.push(protegidosTotal + ' protegida(s) por almacén');
                 if (omitidosTotal) partes.push(omitidosTotal + ' sin cambios');
                 showToast('✅ ' + partes.join(' · ') + '.');
             }
@@ -5243,6 +5326,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     (p.tiene_codigo ? '<span class="chip obra">OBRA ' + escaparHTML(p.codigo) + '</span>' : '<span class="chip sin-codigo" title="No es obra — imputación a cargo del almacén al entregar">NO ES OBRA (NULL)</span>') +
                     (p.requerimiento ? '<span class="chip">Req. ' + escaparHTML(p.requerimiento) + '</span>' : '') +
                     chipEstadoProyecto(r.estado_proyecto) +
+                    (esProyectoDeEncargado(p) ? '<span class="chip" style="background:#dbeafe; color:#1e40af;" title="Listado cargado por el encargado de almacén (siempre prevalece)"><i class="fas fa-shield-halved"></i> Almacén</span>' : '') +
                     ((p.pdf_version || 1) > 1 ? '<span class="chip">v' + Number(p.pdf_version) + '</span>' : '') +
                 '</div>' +
                 '<h3 style="margin:0.4rem 0 0.2rem; font-size:1.05rem; color:var(--text-main);">' + escaparHTML(p.referencia || '(Sin referencia)') + '</h3>' +

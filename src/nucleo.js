@@ -537,10 +537,20 @@
         SIN: true, SINCODIGO: true, NINGUNO: true, NINGUNA: true
     };
 
-    /** Normaliza código de proyecto (solo letras y números en mayúscula; NULL/vacíos → ''). */
+    /** Detecta si un token parece una fecha corta (ej. "20-jul-26", "16ABR25", "18/12/2026"). */
+    function esFechaProyectoToken(v) {
+        const raw = limpiarCeldaProyecto(v);
+        if (!raw) return false;
+        if (/^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(raw)) return true;
+        if (/^\d{1,2}[-/][a-zA-Z]{3}[-/]\d{2,4}$/.test(raw)) return true;
+        const compact = raw.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
+        return /^\d{1,2}(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC|JAN|APR|AUG|DEC)\d{2,4}$/.test(compact);
+    }
+
+    /** Normaliza código de proyecto (solo letras y números en mayúscula; NULL/vacíos/fechas → ''). */
     function normalizarCodigoProyecto(v) {
         const s = String(v === undefined || v === null ? '' : v).replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-        if (CODIGOS_PROYECTO_VACIOS[s] || /^0+$/.test(s)) return '';
+        if (CODIGOS_PROYECTO_VACIOS[s] || /^0+$/.test(s) || esFechaProyectoToken(v)) return '';
         return s;
     }
 
@@ -643,9 +653,9 @@
                 if (mapa.descripcion === undefined) mapa.descripcion = i;
             } else if (t.indexOf('pend') >= 0) {
                 if (mapa.cantidad_pendiente === undefined) mapa.cantidad_pendiente = i;
-            } else if (t.indexOf('entr') >= 0 || t.indexOf('sum') >= 0) {
+            } else if (t.indexOf('entr') >= 0) {
                 if (mapa.cantidad_entregada === undefined) mapa.cantidad_entregada = i;
-            } else if (t.indexOf('total') >= 0 || t.indexOf('tota') >= 0 || t.indexOf('solic') >= 0 || t.indexOf('cant') >= 0) {
+            } else if (t.indexOf('total') >= 0 || t.indexOf('tota') >= 0 || t.indexOf('solic') >= 0 || t.indexOf('sum') >= 0 || t.indexOf('cant') >= 0) {
                 if (mapa.cantidad_total === undefined) mapa.cantidad_total = i;
             } else if (t.indexOf('referenc') >= 0 || t.indexOf('observ') >= 0) {
                 if (mapa.referencia === undefined) mapa.referencia = i;
@@ -694,7 +704,7 @@
             cantidad_total: Math.max(0, redondearCantidad(tot)),
             cantidad_entregada_pdf: Math.max(0, redondearCantidad(ent)),
             cantidad_pendiente_pdf: Math.max(0, redondearCantidad(pend)),
-            referencia: limpiarCeldaProyecto(celdas.referencia)
+            referencia: (function (r) { return /^NULL$/i.test(r) ? '' : r; })(limpiarCeldaProyecto(celdas.referencia))
         };
     }
 
@@ -705,19 +715,20 @@
      */
     function detectarColumnasPdf(filaItems) {
         const patrones = [
-            { clave: 'requerimiento', re: /\bnumero\s+de\s+re(?:querimiento)?\b|\bnro\.?\s*req/i },
-            { clave: 'proyecto', re: /\bproyecto\b|\bproy\.?\b/i },
-            { clave: 'fecha', re: /\bfecha\s+requisi(?:cion)?\b|\bfecha\b/i },
-            { clave: 'linea', re: /\bnumero\s+linea\b|\bnro\.?\s*linea\b|\blinea\b/i },
-            { clave: 'matricula', re: /\bmatricula\b|\bmatric\.?\b/i },
-            { clave: 'descripcion', re: /\bdescripcion\b|\bdescrip\.?\b/i },
-            { clave: 'cantidad_total', re: /\bcantidad\s+tota(?:l)?\b|\bcant\.?\s*total\b|\bsolicitada\b/i },
-            { clave: 'cantidad_entregada', re: /\bcantidad\s+entr(?:egada(?:\s+sum)?)?\b|\bentregada\b/i },
-            { clave: 'cantidad_pendiente', re: /\bcantidad\s+pen(?:diente)?\b|\bpendiente\b/i },
-            { clave: 'referencia', re: /\breferencia\b/i }
+            { clave: 'requerimiento', re: /numero\s+de\s+re(?:querimiento)?|\bnro\.?\s*req/i },
+            { clave: 'proyecto', re: /proyecto|\bproy\.?\b/i },
+            { clave: 'fecha', re: /fecha\s+requisi(?:cion)?|\bfecha\b/i },
+            { clave: 'linea', re: /numero\s+linea|\bnro\.?\s*linea|\blinea\b/i },
+            { clave: 'matricula', re: /matricula|\bmatric\.?\b/i },
+            { clave: 'descripcion', re: /descripcion|\bdescrip\.?\b/i },
+            { clave: 'cantidad_total', re: /cantidad\s+tota(?:l)?|cantidad\s+sum|\bcant\.?\s*total|\bsolicitada/i },
+            { clave: 'cantidad_entregada', re: /cantidad\s+entr(?:egada(?:\s+sum)?)?|entregada/i },
+            { clave: 'cantidad_pendiente', re: /cantidad\s+pen(?:diente)?|pendiente/i },
+            { clave: 'referencia', re: /referencia/i }
         ];
         const encontrados = {};
-        filaItems.forEach(function (it) {
+        const origenItem = {};
+        filaItems.forEach(function (it, idxIt) {
             const norm = normalizarTexto(it.str);
             if (!norm) return;
             patrones.forEach(function (p) {
@@ -726,8 +737,14 @@
                 if (!m) return;
                 const ratio = norm.length > 0 ? (m.index / norm.length) : 0;
                 encontrados[p.clave] = it.x + ratio * (it.w || 0);
+                origenItem[p.clave] = idxIt;
             });
         });
+        if (encontrados.cantidad_total !== undefined && encontrados.cantidad_pendiente !== undefined &&
+            (encontrados.cantidad_entregada === undefined || origenItem.cantidad_total === origenItem.cantidad_entregada) &&
+            encontrados.cantidad_pendiente > encontrados.cantidad_total + 10) {
+            encontrados.cantidad_entregada = (encontrados.cantidad_total + encontrados.cantidad_pendiente) / 2;
+        }
         const presentes = COLS_PROYECTO.filter(function (c) { return encontrados[c] !== undefined; });
         if (presentes.length < 4 || encontrados.matricula === undefined || encontrados.cantidad_total === undefined) {
             return null;
@@ -769,7 +786,17 @@
         const xMat = colsMapa.matricula;
         const xDesc = colsMapa.descripcion;
         const xCantTot = colsMapa.cantidad_total;
+        const xCantEnt = colsMapa.cantidad_entregada;
         const xRef = colsMapa.referencia;
+
+        const tieneSpanProy = xProy !== undefined && filaItems.some(function (o) {
+            const s = String((o && o.str) || '').trim();
+            return !!s && o.x >= xProy - 2.5 && (xFecha === undefined || o.x < xFecha - 2);
+        });
+        const tieneSpanCantTot = xCantTot !== undefined && filaItems.some(function (o) {
+            const s = String((o && o.str) || '').trim();
+            return !!s && o.x >= xCantTot - 2.5 && (xCantEnt === undefined || o.x < xCantEnt - 2) && parsearNumeroLocal(s) !== null;
+        });
 
         filaItems.forEach(function (it) {
             const str = String(it.str || '').trim();
@@ -777,14 +804,48 @@
             const x = it.x;
             const xEnd = x + (it.w || 0);
 
-            // 1) Requerimiento + Proyecto pegados (ej. "26P03M12_1 26P03M12")
-            if (xProy !== undefined && x < xProy - 2 && xEnd > xProy + 2 && str.indexOf(' ') >= 0) {
-                const partes = str.split(/\s+/);
-                if (partes.length === 2 && (xFecha === undefined || xEnd < xFecha + 2)) {
-                    agregar('requerimiento', partes[0]);
-                    agregar('proyecto', partes[1]);
+            // 1) Requerimiento largo o pegado a Proyecto (Microsoft Print To PDF)
+            if (xProy !== undefined && x < xProy - 2.5) {
+                if (tieneSpanProy) {
+                    agregar('requerimiento', str);
                     return;
                 }
+                if (xEnd > xProy + 2 && (xFecha === undefined || xEnd < xFecha + 12)) {
+                    const mNull = !/^NULL$/i.test(str) && str.match(/^(.+?)\s*NULL$/i);
+                    if (mNull && mNull[1].trim()) {
+                        agregar('requerimiento', mNull[1].trim());
+                        agregar('proyecto', 'NULL');
+                        return;
+                    }
+                    const mDup = str.match(/^([0-9A-Za-z]{6,10}[_\-][0-9A-Za-z_\-]*?)\s*([0-9A-Za-z]{6,10})$/);
+                    if (mDup && mDup[1].toUpperCase().indexOf(mDup[2].toUpperCase()) === 0) {
+                        agregar('requerimiento', mDup[1].trim());
+                        agregar('proyecto', mDup[2].trim());
+                        return;
+                    }
+                    const mObra = str.match(/^([0-9A-Za-z_\-.\/]{3,}?)\s*(\d{2}[A-Za-z]\d{2}[A-Za-z]\d{2})$/);
+                    if (mObra && mObra[1].trim() && !esFechaProyectoToken(mObra[2])) {
+                        agregar('requerimiento', mObra[1].trim());
+                        agregar('proyecto', mObra[2].trim());
+                        return;
+                    }
+                    if (str.indexOf(' ') >= 0) {
+                        const partes = str.split(/\s+/);
+                        if (partes.length === 2 && !esFechaProyectoToken(partes[1]) && (xFecha === undefined || xEnd < xFecha + 2)) {
+                            agregar('requerimiento', partes[0]);
+                            agregar('proyecto', partes[1]);
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 1b) Descripción larga desbordada sobre Cantidad Total (ya hay span numérico propio)
+            if (xDesc !== undefined && xCantTot !== undefined && tieneSpanCantTot &&
+                x >= xDesc - 2.5 && x < xCantTot - 2.5 && xEnd > xCantTot - 1 &&
+                parsearNumeroLocal(str) === null) {
+                agregar('descripcion', str);
+                return;
             }
 
             // 2) Línea + Matrícula + Descripción pegados (ej. "1 03001080024 Poste de eucalipto CCA 8m")
@@ -849,6 +910,17 @@
         return buckets;
     }
 
+    function heredarRequerimientoSiCorresponde(filasPrevias, actual) {
+        if (!actual || actual.requerimiento || !filasPrevias || !filasPrevias.length) return;
+        const prev = filasPrevias[filasPrevias.length - 1];
+        if (!prev || !prev.requerimiento) return;
+        if (actual.proyecto !== prev.proyecto) return;
+        if (actual.fecha_requisicion && prev.fecha_requisicion && actual.fecha_requisicion !== prev.fecha_requisicion) return;
+        if (actual.linea === null || actual.linea > 1 || (prev.linea !== null && actual.linea > prev.linea)) {
+            actual.requerimiento = prev.requerimiento;
+        }
+    }
+
     /**
      * Parsea las páginas extraídas por pdf.js (`page.getTextContent().items`)
      * y devuelve los proyectos agrupados con el mismo formato que
@@ -893,16 +965,18 @@
                     return;
                 }
                 if (!colsMapa) {
-                    // Respaldo regex si el PDF no trae encabezado
                     const mf = textoLinea.match(/^(?:(\S+)\s+)?(?:(\S+)\s+)?(?:(\d{1,2}[-/][a-zA-Z0-9]{2,3}[-/]\d{2,4})\s+)?(?:(\d{1,5})\s+)?(\d{7,14})\s+(.+?)\s+(\d[\d.,]*)\s+(\d[\d.,]*)\s+(\d[\d.,]*)(?:\s+(.*))?$/);
                     if (mf) {
+                        let rReq = mf[1] || '', rProy = mf[2] || '', rFec = mf[3] || '';
+                        if (!rFec && esFechaProyectoToken(rProy)) { rFec = rProy; rProy = rReq; rReq = ''; }
+                        else if (!rFec && !rProy && esFechaProyectoToken(rReq)) { rFec = rReq; rReq = ''; }
                         const row = construirFilaCrudaProyecto({
-                            requerimiento: mf[1] || '', proyecto: mf[2] || '', fecha: mf[3] || '',
+                            requerimiento: rReq, proyecto: rProy, fecha: rFec,
                             linea: mf[4] || '', matricula: mf[5], descripcion: mf[6],
                             cantidad_total: mf[7], cantidad_entregada: mf[8],
                             cantidad_pendiente: mf[9], referencia: mf[10] || ''
                         });
-                        if (row) filasCrud.push(row);
+                        if (row) { heredarRequerimientoSiCorresponde(filasCrud, row); filasCrud.push(row); }
                     }
                     return;
                 }
@@ -910,6 +984,7 @@
                 const celdas = extraerCeldasFilaPdf(fila.items, colsMapa);
                 const parsed = construirFilaCrudaProyecto(celdas);
                 if (parsed) {
+                    heredarRequerimientoSiCorresponde(filasCrud, parsed);
                     filasCrud.push(parsed);
                 } else if (filasCrud.length && !celdas.matricula && !celdas.cantidad_total) {
                     // Posible continuación de descripción o referencia en segunda línea
@@ -962,7 +1037,7 @@
                 cantidad_entregada: get('cantidad_entregada'),
                 cantidad_pendiente: get('cantidad_pendiente'), referencia: get('referencia')
             });
-            if (parsed) filasCrud.push(parsed);
+            if (parsed) { heredarRequerimientoSiCorresponde(filasCrud, parsed); filasCrud.push(parsed); }
         });
         return agruparProyectosDesdeFilas(filasCrud, opts);
     }
@@ -1364,7 +1439,7 @@
     }
 
     function resumirCambioErpProyecto(prev, nuevo) {
-        if (!prev || !nuevo) return { cambio: false, modificados: [], agregados: [] };
+        if (!prev || !nuevo) return { cambio: false, modificados: [], agregados: [], eliminados: [], cambio_meta: false };
         const porMat = {};
         (Array.isArray(prev.items) ? prev.items : []).forEach(function (it) {
             const mat = normalizarMatricula(it && it.matricula);
@@ -1412,10 +1487,36 @@
                 });
             }
         });
+        const nuevosMats = {};
+        (Array.isArray(nuevo.items) ? nuevo.items : []).forEach(function (nit) {
+            const mat = normalizarMatricula(nit && nit.matricula);
+            if (mat) nuevosMats[mat] = true;
+        });
+        const eliminados = [];
+        (Array.isArray(prev.items) ? prev.items : []).forEach(function (pit) {
+            const mat = normalizarMatricula(pit && pit.matricula);
+            if (mat && !nuevosMats[mat]) {
+                eliminados.push({
+                    matricula: mat,
+                    descripcion: pit.descripcion || '',
+                    um: pit.um || 'Pieza',
+                    total: redondearCantidad(Number(pit.cantidad_total) || 0),
+                    entregada: redondearCantidad(Number(pit.cantidad_entregada_pdf) || 0),
+                    pendiente: redondearCantidad(Number(pit.cantidad_pendiente_pdf) || 0)
+                });
+            }
+        });
+        const refN = limpiarCeldaProyecto(nuevo.referencia), refP = limpiarCeldaProyecto(prev.referencia);
+        const fecN = limpiarCeldaProyecto(nuevo.fecha_requisicion), fecP = limpiarCeldaProyecto(prev.fecha_requisicion);
+        const codN = normalizarCodigoProyecto(nuevo.codigo), codP = normalizarCodigoProyecto(prev.codigo);
+        const reqN = limpiarCeldaProyecto(nuevo.requerimiento).toUpperCase(), reqP = limpiarCeldaProyecto(prev.requerimiento).toUpperCase();
+        const cambioMeta = !!((refN && refN !== refP) || (fecN && fecN !== fecP) || (codN && codN !== codP) || (reqN && reqN !== reqP));
         return {
             cambio: modificados.length > 0 || agregados.length > 0,
             modificados: modificados,
-            agregados: agregados
+            agregados: agregados,
+            eliminados: eliminados,
+            cambio_meta: cambioMeta
         };
     }
 

@@ -45,7 +45,19 @@ CUENTA_PROYECTO = "1555111"
 CENTRO_PROYECTO = "0642"
 UBICACION_PROYECTO = "1551"
 
+ENCARGADO_LEGAJOS = {"11123"}
+
 TZ_AR = timezone(timedelta(hours=-3))
+
+
+def es_encargado(legajo: Any) -> bool:
+    return re.sub(r"[^0-9A-Za-z]", "", str(legajo or "")).upper() in ENCARGADO_LEGAJOS
+
+
+def es_proyecto_de_encargado(p: dict[str, Any] | None) -> bool:
+    if not isinstance(p, dict):
+        return False
+    return bool(p.get("cargado_por_encargado") or es_encargado(p.get("subido_legajo")))
 
 
 def ahora_iso() -> str:
@@ -88,9 +100,25 @@ def normalizar_matricula(m: Any) -> str:
 CODIGOS_PROYECTO_VACIOS = {"", "NULL", "NONE", "NA", "ND", "SIN", "SINCODIGO", "NINGUNO", "NINGUNA"}
 
 
+_RE_FECHA_COMPACTA = re.compile(
+    r"^\d{1,2}(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC|JAN|APR|AUG|DEC)\d{2,4}$"
+)
+_RE_FECHA_SEP = re.compile(r"^\d{1,2}[-/](?:\d{1,2}|[a-zA-Z]{3})[-/]\d{2,4}$")
+
+
+def es_fecha_token(c: Any) -> bool:
+    raw = limpiar_celda(c)
+    if not raw:
+        return False
+    if _RE_FECHA_SEP.fullmatch(raw):
+        return True
+    compact = re.sub(r"[^0-9A-Za-z]", "", raw).upper()
+    return bool(_RE_FECHA_COMPACTA.fullmatch(compact))
+
+
 def normalizar_codigo(c: Any) -> str:
     s = re.sub(r"[^0-9A-Za-z]", "", str(c or "")).upper()
-    if s in CODIGOS_PROYECTO_VACIOS or re.fullmatch(r"0+", s):
+    if s in CODIGOS_PROYECTO_VACIOS or re.fullmatch(r"0+", s) or es_fecha_token(c):
         return ""
     return s
 
@@ -200,9 +228,9 @@ def _mapear_columnas(cabecera: list[str]) -> dict[str, int]:
             mapa.setdefault("descripcion", i)
         elif "pend" in t:
             mapa.setdefault("cantidad_pendiente", i)
-        elif "entr" in t or "sum" in t:
+        elif "entr" in t:
             mapa.setdefault("cantidad_entregada", i)
-        elif "total" in t or "tota" in t or "solic" in t or "cant" in t:
+        elif "total" in t or "tota" in t or "solic" in t or "sum" in t or "cant" in t:
             mapa.setdefault("cantidad_total", i)
         elif "referenc" in t or "observ" in t:
             mapa.setdefault("referencia", i)
@@ -265,7 +293,7 @@ def _extraer_filas_pymupdf(ruta: Path) -> list[list[str]]:
     try:
         for page in doc:
             by_y: dict[float, list[tuple[float, float, str]]] = defaultdict(list)
-            for b in page.get_text("dict").get("blocks", []):
+            for b in page.get_text("dict", flags=0).get("blocks", []):
                 if b.get("type") != 0:
                     continue
                 for l in b.get("lines", []):
@@ -326,16 +354,36 @@ def _extraer_filas_pymupdf(ruta: Path) -> list[list[str]]:
             doc.close()
         return filas_fb
 
-    # Puntos de corte entre columnas contiguas
-    cortes = [(col_x1[i] + col_x0[i + 1]) / 2.0 for i in range(9)]
+    # Usar x0 inicial de cada columna si un texto largo desborda (Print To PDF sin recorte)
+    cortes = [
+        ((col_x1[i] + col_x0[i + 1]) / 2.0) if col_x1[i] < col_x0[i + 1] - 0.5 else (col_x0[i + 1] - 2.0)
+        for i in range(9)
+    ]
 
     def col_de(x0: float, x1: float) -> int:
-        # Para columnas alineadas a la derecha (línea y cantidades), el centro cae mejor
-        xm = (x0 + x1) / 2.0
         for i, c in enumerate(cortes):
-            if xm < c:
+            if x0 < c:
                 return i
         return 9
+
+    def separar_req_proy(txt: str) -> tuple[str, str]:
+        s = txt.strip()
+        if not s:
+            return "", ""
+        if not re.fullmatch(r"NULL", s, flags=re.I):
+            mn = re.match(r"^(.+?)\s*NULL$", s, flags=re.I)
+            if mn and mn.group(1).strip():
+                return mn.group(1).strip(), "NULL"
+        md = re.match(r"^([0-9A-Za-z]{6,10}[_\-][0-9A-Za-z_\-]*?)\s*([0-9A-Za-z]{6,10})$", s)
+        if md and md.group(1).upper().startswith(md.group(2).upper()):
+            return md.group(1).strip(), md.group(2).strip()
+        mo = re.match(r"^([0-9A-Za-z_\-.\/]{3,}?)\s*(\d{2}[A-Za-z]\d{2}[A-Za-z]\d{2})$", s)
+        if mo and mo.group(1).strip() and not es_fecha_token(mo.group(2)):
+            return mo.group(1).strip(), mo.group(2).strip()
+        partes = s.split()
+        if len(partes) == 2 and not es_fecha_token(partes[1]):
+            return partes[0], partes[1]
+        return s, ""
 
     salida: list[list[str]] = []
     for spans in filas_raw:
@@ -353,6 +401,8 @@ def _extraer_filas_pymupdf(ruta: Path) -> list[list[str]]:
         for x0, x1, txt in spans:
             ci = col_de(x0, x1)
             buckets[ci] = f"{buckets[ci]} {txt}".strip() if buckets[ci] else txt
+        if buckets[0] and not buckets[1]:
+            buckets[0], buckets[1] = separar_req_proy(buckets[0])
         if any(buckets):
             salida.append(buckets)
     return salida
@@ -414,7 +464,7 @@ def _parsear_fila_cruda(row: list[str], mapa: dict[str, int]) -> dict[str, Any] 
         "cantidad_total": max(0.0, tot),
         "cantidad_entregada_pdf": max(0.0, ent),
         "cantidad_pendiente_pdf": max(0.0, pend),
-        "referencia": get("referencia"),
+        "referencia": "" if re.fullmatch(r"NULL", get("referencia"), flags=re.I) else get("referencia"),
     }
 
 
@@ -465,6 +515,7 @@ def agrupar_proyectos(
                 "subido_por": subido_por,
                 "subido_legajo": subido_legajo,
                 "subido_en": ahora,
+                "cargado_por_encargado": es_encargado(subido_legajo),
                 "_items": {},
                 "_orden": [],
             }
@@ -579,6 +630,17 @@ def parsear_archivo_proyecto(
             continue
         parsed = _parsear_fila_cruda(row, mapa)
         if parsed:
+            if not parsed["requerimiento"] and registros:
+                prev_r = registros[-1]
+                if (
+                    prev_r["requerimiento"]
+                    and parsed["proyecto"] == prev_r["proyecto"]
+                    and (not parsed["fecha_requisicion"] or not prev_r["fecha_requisicion"]
+                         or parsed["fecha_requisicion"] == prev_r["fecha_requisicion"])
+                    and (parsed["linea"] is None or parsed["linea"] > 1
+                         or (prev_r["linea"] is not None and parsed["linea"] > prev_r["linea"]))
+                ):
+                    parsed["requerimiento"] = prev_r["requerimiento"]
             registros.append(parsed)
 
     rel = archivo_pdf_rel or f"proyectos/pdfs/{sanitizar_nombre_archivo(ruta.name)}"
@@ -614,6 +676,9 @@ def fusionar_erp_proyecto(
     prev: dict[str, Any],
     nuevo: dict[str, Any],
     ahora: str | None = None,
+    sobrescribir_encargado: bool = False,
+    usuario: str = "",
+    legajo: str = "",
 ) -> tuple[bool, dict[str, Any], int, int]:
     """Sobrescribe solo lo entregado/pendiente/total del ERP en un requerimiento existente.
 
@@ -634,10 +699,15 @@ def fusionar_erp_proyecto(
 
     actualizados = 0
     agregados = 0
+    eliminados_items = 0
+    cambio_meta = False
+    toma_titularidad = sobrescribir_encargado and not es_proyecto_de_encargado(prev)
+    mats_entrantes: set[str] = set()
     for nit in (nuevo.get("items") or []):
         mat = normalizar_matricula(nit.get("matricula"))
         if not mat:
             continue
+        mats_entrantes.add(mat)
         tot_n = numero_limpio(float(nit.get("cantidad_total") or 0))
         ent_n = numero_limpio(float(nit.get("cantidad_entregada_pdf") or 0))
         pend_raw = nit.get("cantidad_pendiente_pdf")
@@ -668,10 +738,26 @@ def fusionar_erp_proyecto(
                     })
                     pit["erp_cortes"] = cortes[-20:]
                 actualizados += 1
+            if sobrescribir_encargado:
+                desc_n = limpiar_celda(nit.get("descripcion"))
+                if desc_n and desc_n != limpiar_celda(pit.get("descripcion")):
+                    pit["descripcion"] = desc_n; cambio_meta = True
+                um_n = limpiar_celda(nit.get("um"))
+                if um_n and um_n != limpiar_celda(pit.get("um")):
+                    pit["um"] = um_n; cambio_meta = True
+                if "en_maestro" in nit and bool(nit["en_maestro"]) != (pit.get("en_maestro") is not False):
+                    pit["en_maestro"] = bool(nit["en_maestro"]); cambio_meta = True
+                ln_n = normalizar_linea(nit.get("linea"))
+                if ln_n is not None and ln_n != pit.get("linea"):
+                    pit["linea"] = ln_n; cambio_meta = True
+                if isinstance(nit.get("lineas_origen"), list) and len(nit["lineas_origen"]) > 1:
+                    pit["lineas_origen"] = list(nit["lineas_origen"])
+                else:
+                    pit.pop("lineas_origen", None)
         else:
             nuevo_it = copy.deepcopy(nit)
             ln = normalizar_linea(nuevo_it.get("linea"))
-            if ln is None or ln in usadas:
+            if ln is None or (not sobrescribir_encargado and ln in usadas):
                 ln = max(usadas, default=0) + 1
             usadas.add(ln)
             nuevo_it["linea"] = ln
@@ -686,14 +772,45 @@ def fusionar_erp_proyecto(
             items_prev.append(nuevo_it)
             agregados += 1
 
-    if actualizados == 0 and agregados == 0:
+    if sobrescribir_encargado:
+        filtrados = [it for it in items_prev if normalizar_matricula(it.get("matricula")) in mats_entrantes]
+        eliminados_items = len(items_prev) - len(filtrados)
+        filtrados.sort(key=lambda it: int(it.get("linea") or 999999))
+        items_prev = filtrados
+        cod_n = normalizar_codigo(nuevo.get("codigo"))
+        if cod_n and nuevo.get("tiene_codigo") is not False and cod_n != normalizar_codigo(copia.get("codigo")):
+            copia["codigo"] = cod_n
+            copia["tiene_codigo"] = True
+            copia["cuenta"] = CUENTA_PROYECTO
+            copia["centro_costo"] = CENTRO_PROYECTO
+            copia["ubicacion"] = UBICACION_PROYECTO
+            copia["imputacion_en_entrega"] = False
+            cambio_meta = True
+        req_n = limpiar_celda(nuevo.get("requerimiento")).upper()
+        if req_n and req_n != limpiar_celda(copia.get("requerimiento")).upper():
+            copia["requerimiento"] = req_n; cambio_meta = True
+        fec_n = limpiar_celda(nuevo.get("fecha_requisicion"))
+        if fec_n and fec_n != limpiar_celda(copia.get("fecha_requisicion")):
+            copia["fecha_requisicion"] = fec_n; cambio_meta = True
+        ref_n = limpiar_celda(nuevo.get("referencia"))
+        if ref_n and ref_n != limpiar_celda(copia.get("referencia")):
+            copia["referencia"] = ref_n; cambio_meta = True
+
+    hay_cambio_items = actualizados > 0 or agregados > 0 or eliminados_items > 0
+    if not hay_cambio_items and not cambio_meta and not toma_titularidad:
         return False, prev, 0, 0
 
     copia["items"] = items_prev
-    copia["pdf_version"] = nueva_ver
+    copia["pdf_version"] = nueva_ver if hay_cambio_items else ver_prev
     copia["erp_actualizado_en"] = ts
+    if sobrescribir_encargado:
+        if usuario or nuevo.get("subido_por"):
+            copia["subido_por"] = usuario or nuevo.get("subido_por", "")
+        if legajo or nuevo.get("subido_legajo"):
+            copia["subido_legajo"] = re.sub(r"[^0-9A-Za-z]", "", str(legajo or nuevo.get("subido_legajo", ""))).upper()
+        copia["cargado_por_encargado"] = True
     pdf_nuevo = nuevo.get("archivo_pdf")
-    if pdf_nuevo and pdf_nuevo != prev.get("archivo_pdf"):
+    if pdf_nuevo and (pdf_nuevo != prev.get("archivo_pdf") or toma_titularidad):
         hist = list(prev.get("historial_pdfs") or [])
         if prev.get("archivo_pdf"):
             hist.append({
@@ -717,16 +834,24 @@ def fusionar_proyectos(
     usuario: str = "",
     legajo: str = "",
     eliminados_out: list[str] | None = None,
+    protegidos_out: list[str] | None = None,
 ) -> tuple[list[str], list[str]]:
+    es_carga_encargado = es_encargado(legajo)
     existentes_id = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
-    existentes_req = {}
+    existentes_req: dict[str, int] = {}
+    codigos_lista: dict[str, list[int]] = {}
     for i, p in enumerate(indice["proyectos"]):
         cr = clave_requerimiento(p)
         if cr:
             existentes_req[cr] = i
+        cod = normalizar_codigo(p.get("codigo"))
+        if cod and p.get("tiene_codigo") is not False:
+            codigos_lista.setdefault(cod, []).append(i)
+    codigos_unicos = {c: idxs[0] for c, idxs in codigos_lista.items() if len(idxs) == 1}
     guardados: list[str] = []
     omitidos: list[str] = []
     presentes: set[str] = set()
+    idx_usados: set[int] = set()
     for p in nuevos:
         pid = p["id"]
         creq = clave_requerimiento(p)
@@ -735,19 +860,39 @@ def fusionar_proyectos(
         if creq:
             presentes.add(creq)
         idx_prev = existentes_req.get(creq) if creq in existentes_req else existentes_id.get(pid)
+        if idx_prev is None:
+            cod_c = normalizar_codigo(p.get("codigo"))
+            if cod_c and p.get("tiene_codigo") is not False and cod_c in codigos_unicos:
+                cand_i = codigos_unicos[cod_c]
+                cand_p = indice["proyectos"][cand_i]
+                if (not limpiar_celda(p.get("requerimiento")) or not limpiar_celda(cand_p.get("requerimiento"))) and cand_i not in idx_usados:
+                    idx_prev = cand_i
         if idx_prev is not None:
-            if not sobrescribir:
-                if actualizar_erp:
-                    cambio, mezclado, _, _ = fusionar_erp_proyecto(indice["proyectos"][idx_prev], p)
+            idx_usados.add(idx_prev)
+            prev = indice["proyectos"][idx_prev]
+            if not es_carga_encargado and es_proyecto_de_encargado(prev):
+                etiq_p = creq or pid
+                omitidos.append(etiq_p)
+                if protegidos_out is not None:
+                    protegidos_out.append(etiq_p)
+                continue
+            if not sobrescribir or es_carga_encargado:
+                if actualizar_erp or es_carga_encargado:
+                    cambio, mezclado, _, _ = fusionar_erp_proyecto(
+                        prev, p,
+                        sobrescribir_encargado=es_carga_encargado,
+                        usuario=usuario or p.get("subido_por", ""),
+                        legajo=legajo or p.get("subido_legajo", ""),
+                    )
                     if cambio:
                         indice["proyectos"][idx_prev] = mezclado
                         guardados.append(creq or pid)
                         continue
                 omitidos.append(creq or pid)
                 continue
-            prev = indice["proyectos"][idx_prev]
             p["pdf_version"] = int(prev.get("pdf_version") or 1) + (1 if reiniciar_corte else 0)
             p["corte_en"] = ahora_iso() if reiniciar_corte else str(prev.get("corte_en") or "")
+            p["cargado_por_encargado"] = es_carga_encargado or es_encargado(p.get("subido_legajo"))
             hist = list(prev.get("historial_pdfs") or [])
             if prev.get("archivo_pdf") and (prev.get("archivo_pdf") != p.get("archivo_pdf") or reiniciar_corte):
                 hist.append({
@@ -764,6 +909,8 @@ def fusionar_proyectos(
                 existentes_req[creq] = idx_prev
             guardados.append(creq or pid)
         else:
+            if es_carga_encargado:
+                p["cargado_por_encargado"] = True
             indice["proyectos"].append(p)
             pos = len(indice["proyectos"]) - 1
             existentes_id[pid] = pos
@@ -786,11 +933,16 @@ def fusionar_proyectos(
         lote_id = f"sync-{int(datetime.now(TZ_AR).timestamp())}"
         papelera = list(indice.get("eliminados") or []) if isinstance(indice.get("eliminados"), list) else []
         restantes = []
-        for p in indice["proyectos"]:
+        for idx_p, p in enumerate(indice["proyectos"]):
             pid_u = str(p.get("id") or "").strip().upper()
             cr = clave_requerimiento(p)
-            if (pid_u and pid_u in presentes) or (cr and cr in presentes):
+            if idx_p in idx_usados or (pid_u and pid_u in presentes) or (cr and cr in presentes):
                 restantes.append(p)
+                continue
+            if not es_carga_encargado and es_proyecto_de_encargado(p):
+                restantes.append(p)
+                if protegidos_out is not None:
+                    protegidos_out.append(cr or p.get("id") or "")
                 continue
             etiq = cr or p.get("id") or ""
             copia = copy.deepcopy(p)
@@ -834,7 +986,8 @@ def main(argv: list[str] | None = None) -> int:
             nuevos = parsear_archivo_proyecto(arch, rel, maestro=maestro,
                                               subido_por=args.usuario, subido_legajo=args.legajo)
             g, _ = fusionar_proyectos(indice, nuevos, sobrescribir=args.sobrescribir,
-                                      reiniciar_corte=args.reiniciar_corte)
+                                      reiniciar_corte=args.reiniciar_corte,
+                                      usuario=args.usuario, legajo=args.legajo)
             total += len(g)
         guardar_indice(indice)
         print(f"Índice actualizado: {len(indice['proyectos'])} proyecto(s) totales ({total} agregado/s o actualizado/s).")
@@ -879,6 +1032,7 @@ def main(argv: list[str] | None = None) -> int:
 
     indice = leer_indice()
     bajas: list[str] = []
+    protegidos: list[str] = []
     guardados, omitidos = fusionar_proyectos(
         indice, nuevos,
         sobrescribir=args.sobrescribir,
@@ -887,10 +1041,13 @@ def main(argv: list[str] | None = None) -> int:
         usuario=args.usuario,
         legajo=args.legajo,
         eliminados_out=bajas,
+        protegidos_out=protegidos,
     )
     if guardados or bajas:
         guardar_indice(indice)
     msg = f"Guardados (nuevos/act. ERP): {guardados} · Omitidos (sin cambios): {omitidos}"
+    if protegidos:
+        msg += f" · Protegidos (encargado almacén): {protegidos}"
     if args.sincronizar:
         msg += f" · Bajas (ausentes en PDF): {bajas}"
     print(msg)

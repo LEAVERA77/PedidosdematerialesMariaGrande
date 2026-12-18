@@ -568,6 +568,39 @@ def correr():
             ok(pp._asunto_mail("ENTREGA PEDIDO", "P-3", "26P14M01", "DIST MG | Anulación: x") == "ENTREGA PEDIDO P-3 · Obra 26P14M01 · DIST MG",
                "_asunto_mail limpia sufijo | Anulación:")
 
+            # 19) Prevalencia del encargado de almacén (11123) y rechazo de fechas como código
+            idx_enc = {"version": 1, "actualizado_en": "", "proyectos": [{
+                "id": "26P91M01__26P91M01_1", "codigo": "26P91M01", "requerimiento": "26P91M01_1",
+                "referencia": "Preliminar", "tiene_codigo": True, "pdf_version": 1,
+                "subido_por": "VERA", "subido_legajo": "10246", "archivo_pdf": "proyectos/pdfs/a.pdf",
+                "items": [
+                    {"linea": 1, "matricula": "00000000001", "descripcion": "A", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 2, "matricula": "00000000009", "descripcion": "Extra", "cantidad_total": 1, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 1},
+                ],
+            }]}
+            g_e, om_e = pproy.fusionar_proyectos(idx_enc, [{
+                "id": "26P91M01__26P91M01_1", "codigo": "26P91M01", "requerimiento": "26P91M01_1",
+                "referencia": "Oficial Eckert", "tiene_codigo": True, "archivo_pdf": "proyectos/pdfs/e.pdf",
+                "items": [{"linea": 1, "matricula": "00000000001", "descripcion": "A", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10}],
+            }], usuario="ECKERT, ENZO EMANUEL", legajo="11123")
+            pe = idx_enc["proyectos"][0]
+            ok(g_e == ["26P91M01_1"] and pe.get("cargado_por_encargado") is True and pe["subido_legajo"] == "11123"
+               and pe["referencia"] == "Oficial Eckert" and len(pe["items"]) == 1 and "corte_version" not in pe["items"][0],
+               "fusionar_proyectos: Eckert (11123) sobrescribe obra de otro usuario sin cortar ítems sin entrega ERP")
+            prot_py, bajas_py = [], []
+            g_a, om_a = pproy.fusionar_proyectos(idx_enc, [{
+                "id": "26P91M01__26P91M01_1", "codigo": "26P91M01", "requerimiento": "26P91M01_1",
+                "referencia": "Pisar", "tiene_codigo": True, "archivo_pdf": "proyectos/pdfs/a2.pdf",
+                "items": [{"linea": 1, "matricula": "00000000001", "descripcion": "A", "cantidad_total": 10, "cantidad_entregada_pdf": 9, "cantidad_pendiente_pdf": 1}],
+            }, {
+                "id": "26P92M01__26P92M01_1", "codigo": "26P92M01", "requerimiento": "26P92M01_1",
+                "tiene_codigo": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 1, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 1}],
+            }], eliminar_ausentes=True, usuario="VERA", legajo="10246", eliminados_out=bajas_py, protegidos_out=prot_py)
+            ok(prot_py == ["26P91M01_1"] and not bajas_py and idx_enc["proyectos"][0]["items"][0]["cantidad_entregada_pdf"] == 0,
+               "fusionar_proyectos: admin no encargado no puede sobrescribir ni eliminar obra de Eckert")
+            ok(pproy.normalizar_codigo("20-jul-26") == "" and pproy.normalizar_codigo("20JUL26") == "" and pproy.normalizar_codigo("26P14M01") == "26P14M01",
+               "normalizar_codigo rechaza fechas compactas/separadas y acepta códigos de obra")
+
 
 
         finally:
