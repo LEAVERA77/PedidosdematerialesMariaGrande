@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 09:22:24",
+  "actualizado_en": "2026-12-18 09:23:33",
   "proyectos": [
     {
       "id": "26P03M13__26P03M13_1",
@@ -2979,108 +2979,6 @@
           "cantidad_total": 1,
           "cantidad_entregada_pdf": 0,
           "cantidad_pendiente_pdf": 1
-        }
-      ]
-    },
-    {
-      "id": "SIN-COD__2747355",
-      "codigo": "",
-      "requerimiento": "2747355",
-      "fecha_requisicion": "5-nov-26",
-      "referencia": "Conexión pilar social - Marcelo Martinez - PB",
-      "tiene_codigo": false,
-      "cuenta": "",
-      "centro_costo": "",
-      "ubicacion": "",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": true,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 09:09:10",
-      "cargado_por_encargado": true,
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03291501029",
-          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 2,
-          "matricula": "03291508024",
-          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 3,
-          "matricula": "13330326309",
-          "descripcion": "Fusible Tipo Neozed de 63 A",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 5,
-          "matricula": "03126604407",
-          "descripcion": "Cable concéntrico 4/4mm² Cu 1kV XLPE",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 8,
-          "cantidad_entregada_pdf": 8,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 6,
-          "matricula": "03021002058",
-          "descripcion": "Pilar Domiciliario para Servicios Normalizados",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 7,
-          "matricula": "07221291062",
-          "descripcion": "Fleje de acero inoxidable de 3/4\" de ancho",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 1.4,
-          "cantidad_entregada_pdf": 1.4,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 8,
-          "matricula": "07221296082",
-          "descripcion": "Hebilla de acero inoxidable",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
         }
       ]
     },
@@ -11650,6 +11548,113 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797596544196"
+    },
+    {
+      "id": "SIN-COD__2747355",
+      "codigo": "",
+      "requerimiento": "2747355",
+      "fecha_requisicion": "5-nov-26",
+      "referencia": "Conexión pilar social - Marcelo Martinez - PB",
+      "tiene_codigo": false,
+      "cuenta": "",
+      "centro_costo": "",
+      "ubicacion": "",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": true,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 09:09:10",
+      "cargado_por_encargado": true,
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03291501029",
+          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 2,
+          "matricula": "03291508024",
+          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 3,
+          "matricula": "13330326309",
+          "descripcion": "Fusible Tipo Neozed de 63 A",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 5,
+          "matricula": "03126604407",
+          "descripcion": "Cable concéntrico 4/4mm² Cu 1kV XLPE",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 8,
+          "cantidad_entregada_pdf": 8,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 6,
+          "matricula": "03021002058",
+          "descripcion": "Pilar Domiciliario para Servicios Normalizados",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 7,
+          "matricula": "07221291062",
+          "descripcion": "Fleje de acero inoxidable de 3/4\" de ancho",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 1.4,
+          "cantidad_entregada_pdf": 1.4,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 8,
+          "matricula": "07221296082",
+          "descripcion": "Hebilla de acero inoxidable",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "eliminado_en": "2026-12-18 09:23:33",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797596613850"
     }
   ]
 }
