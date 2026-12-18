@@ -554,6 +554,48 @@
         return s;
     }
 
+    /** Indica si una entrada del índice tiene un código corrupto con forma de fecha (pre-v2.10). */
+    function esEntradaFechaCorruptaProyecto(p) {
+        if (!p || typeof p !== 'object') return false;
+        const codRaw = limpiarCeldaProyecto(p.codigo);
+        if (codRaw && esFechaProyectoToken(codRaw)) return true;
+        const idRaw = String(p.id || '').trim();
+        const sep = idRaw.indexOf('__');
+        if (sep > 0 && esFechaProyectoToken(idRaw.slice(0, sep))) return true;
+        return false;
+    }
+
+    /** Código de obra efectivo: devuelve normalizarCodigoProyecto(p.codigo) o, si la entrada es corrupta con fecha, intenta extraer el código desde requerimiento. */
+    function codigoEfectivoProyecto(p) {
+        if (!p || typeof p !== 'object') return '';
+        const cod = normalizarCodigoProyecto(p.codigo);
+        if (cod && p.tiene_codigo !== false) return cod;
+        if (esEntradaFechaCorruptaProyecto(p)) {
+            const reqRaw = limpiarCeldaProyecto(p.requerimiento).toUpperCase();
+            const base = reqRaw.replace(/(?:_[0-9]+)+$/, '').trim();
+            const cand = normalizarCodigoProyecto(base);
+            if (cand && cand.length >= 6 && cand.length <= 14 && /[A-Z]/.test(cand) && /[0-9]/.test(cand)) {
+                return cand;
+            }
+        }
+        return '';
+    }
+
+    /** Verifica si un proyecto coincide con un id de pedido (id actual o cualquiera de ids_anteriores absorbidos). */
+    function proyectoContieneId(proyecto, pid) {
+        if (!proyecto || typeof proyecto !== 'object') return false;
+        const objetivo = String(pid || '').trim().toUpperCase();
+        if (!objetivo) return false;
+        if (String(proyecto.id || '').trim().toUpperCase() === objetivo) return true;
+        const prevs = proyecto.ids_anteriores;
+        if (Array.isArray(prevs)) {
+            for (let i = 0; i < prevs.length; i++) {
+                if (String(prevs[i] || '').trim().toUpperCase() === objetivo) return true;
+            }
+        }
+        return false;
+    }
+
     /** Clave canónica de deduplicación: número de requerimiento (col. A), o id si falta. */
     function claveRequerimientoProyecto(p) {
         if (p && typeof p === 'object') {
@@ -1200,7 +1242,7 @@
             if (!p) return;
             const pPid = String(p.proyectoId || p.proyecto_id || '').trim();
             const est = String(p.estado || 'PENDIENTE').toUpperCase();
-            if (pPid && pPid === pid) {
+            if (pPid && proyectoContieneId(proyecto, pPid)) {
                 vinculados.push(p);
                 if (p.nro) nrosVistos[String(p.nro).toUpperCase()] = true;
             } else if (!pPid && tieneCodigo && est !== 'ANULADO') {
@@ -1214,7 +1256,7 @@
             if (!r) return;
             const rPid = String(r.proyectoId || r.proyecto_id || '').trim();
             const rNro = String(r.nro || '').toUpperCase();
-            if (rPid !== pid || (rNro && nrosVistos[rNro])) return;
+            if (!rPid || !proyectoContieneId(proyecto, rPid) || (rNro && nrosVistos[rNro])) return;
             vinculados.push(Object.assign({}, r, { estado: 'PENDIENTE', sincronizando: true }));
             sincronizandoCount++;
         });
@@ -1383,9 +1425,34 @@
         vinculados.sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')); });
         manualesObra.sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')); });
 
+        const enCursoMapa = {};
+        items.forEach(function (it) {
+            (it.movimientos || []).forEach(function (m) {
+                if (!(m.pendienteVigente > 0)) return;
+                const clave = String(m.nro || ('TMP|' + m.fecha + '|' + m.legajo)).toUpperCase();
+                if (!enCursoMapa[clave]) {
+                    enCursoMapa[clave] = {
+                        nro: m.nro || '',
+                        fecha: m.fecha || '',
+                        empleado: m.empleado || '',
+                        legajo: m.legajo || '',
+                        pendiente: 0,
+                        items: 0,
+                        sincronizando: !!m.sincronizando
+                    };
+                }
+                enCursoMapa[clave].pendiente = redondearCantidad(enCursoMapa[clave].pendiente + m.pendienteVigente);
+                enCursoMapa[clave].items += 1;
+                if (m.sincronizando) enCursoMapa[clave].sincronizando = true;
+            });
+        });
+        const pedidosEnCurso = Object.keys(enCursoMapa).map(function (k) { return enCursoMapa[k]; })
+            .sort(function (a, b) { return String(b.fecha || '').localeCompare(String(a.fecha || '')) || String(a.nro || '').localeCompare(String(b.nro || '')); });
+
         return {
             items: items,
             pedidos_vinculados: vinculados,
+            pedidos_en_curso: pedidosEnCurso,
             pedidos_manuales_obra: manualesObra,
             resumen: {
                 total_items: items.length,
@@ -1402,6 +1469,7 @@
                 pct_entregado: pctEnt,
                 pct_en_curso: pctCur,
                 estado_proyecto: estadoProyecto,
+                pedidos_en_curso_count: pedidosEnCurso.length,
                 sincronizando_count: sincronizandoCount
             }
         };
@@ -1558,7 +1626,11 @@
         parsearMaestroEmbebido: parsearMaestroEmbebido,
         limpiarCeldaProyecto: limpiarCeldaProyecto,
         normalizarLineaProyecto: normalizarLineaProyecto,
+        esFechaProyectoToken: esFechaProyectoToken,
         normalizarCodigoProyecto: normalizarCodigoProyecto,
+        esEntradaFechaCorruptaProyecto: esEntradaFechaCorruptaProyecto,
+        codigoEfectivoProyecto: codigoEfectivoProyecto,
+        proyectoContieneId: proyectoContieneId,
         claveRequerimientoProyecto: claveRequerimientoProyecto,
         parsearNumeroLocal: parsearNumeroLocal,
         redondearCantidad: redondearCantidad,

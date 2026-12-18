@@ -190,6 +190,11 @@ document.addEventListener('DOMContentLoaded', function () {
         '11123': { nombre: 'ECKERT, ENZO EMANUEL' }
     };
 
+    /** Solo puede agregar obras nuevas (discriminando por código de obra); nunca sobrescribe ni quita. */
+    const CARGA_PROYECTOS_SOLO_NUEVOS = {
+        '10246': { nombre: 'VERA, LEANDRO FEDERICO' }
+    };
+
     /**
      * CONSULTA DE PEDIDOS
      * ----------------------------------------------------------------------
@@ -572,6 +577,7 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (e) { ultimoError = e; }
         }
         if (!buffer) throw ultimoError || new Error('No se encontró el maestro de matrículas.');
+        await asegurarXlsx();
         const wb = XLSX.read(buffer, { type: 'array' });
         const hoja = wb.Sheets[wb.SheetNames[0]];
         const aoa = XLSX.utils.sheet_to_json(hoja, { header: 1, raw: false, defval: '' });
@@ -626,6 +632,7 @@ document.addEventListener('DOMContentLoaded', function () {
     async function cargarCatalogosDesdeRepo() {
         try {
             const buffer = await descargarArchivoRepo(CONFIG.CATALOGOS_ARCHIVO, 8000);
+            await asegurarXlsx();
             const wb = XLSX.read(buffer, { type: 'array' });
             const leerHoja = function (nombre) {
                 if (!wb.SheetNames.includes(nombre)) return [];
@@ -882,6 +889,16 @@ document.addEventListener('DOMContentLoaded', function () {
 
     function esEncargado(legajo) {
         return Object.prototype.hasOwnProperty.call(ENCARGADO_SUMINISTRO, normalizarLegajo(legajo));
+    }
+
+    function esCargaSoloNuevos(legajo) {
+        const l = normalizarLegajo(legajo);
+        return Object.prototype.hasOwnProperty.call(CARGA_PROYECTOS_SOLO_NUEVOS, l) && !esEncargado(l);
+    }
+
+    /** Quién puede subir PDF/Excel de proyectos: Enzo Eckert (11123) y Leandro Vera (10246, solo nuevos). */
+    function puedeCargarProyectos(legajo) {
+        return esEncargado(legajo) || esCargaSoloNuevos(legajo);
     }
 
     /** Quién puede despachar/entregar pedidos: el encargado de suministro y los administradores. */
@@ -1337,6 +1354,7 @@ document.addEventListener('DOMContentLoaded', function () {
         $('adminPinBtn').style.display = esAdmin(sesion.legajo) ? 'inline-flex' : 'none';
         if ($('verProyectosBtn')) $('verProyectosBtn').style.display = 'inline-flex';
         if ($('proyectosBanner')) $('proyectosBanner').style.display = 'flex';
+        if ($('cargarProyectoBannerBtn')) $('cargarProyectoBannerBtn').style.display = puedeCargarProyectos(sesion.legajo) ? 'inline-flex' : 'none';
         // "Mis pedidos" se llama distinto si además puede ver los de todos.
         $('verMisPedidosBtn').style.display = 'inline-flex';
         $('verMisPedidosBtn').innerHTML = puedeVerTodos(sesion.legajo)
@@ -1371,6 +1389,7 @@ document.addEventListener('DOMContentLoaded', function () {
         if (!tiene) {
             if ($('verProyectosBtn')) $('verProyectosBtn').style.display = 'none';
             if ($('proyectosBanner')) $('proyectosBanner').style.display = 'none';
+            if ($('cargarProyectoBannerBtn')) $('cargarProyectoBannerBtn').style.display = 'none';
             if ($('proyectosModal')) $('proyectosModal').style.display = 'none';
         }
         $('enviarPedidoBtn').disabled = !tiene;
@@ -2489,10 +2508,44 @@ document.addEventListener('DOMContentLoaded', function () {
     // =========================================================================
     let registroCache = null;       // { ts, workbook }
     let pedidosAgrupados = [];
+    let promesaXlsx = null;
+
+    function asegurarXlsx() {
+        if (window.XLSX && typeof window.XLSX.read === 'function') return Promise.resolve(window.XLSX);
+        if (promesaXlsx) return promesaXlsx;
+        const urls = [
+            'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
+            'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+            'https://unpkg.com/xlsx@0.18.5/dist/xlsx.full.min.js'
+        ];
+        promesaXlsx = new Promise(function (resolve, reject) {
+            let idx = 0;
+            function intentar() {
+                if (window.XLSX && typeof window.XLSX.read === 'function') { resolve(window.XLSX); return; }
+                if (idx >= urls.length) {
+                    promesaXlsx = null;
+                    reject(new Error('No se pudo cargar la librería XLSX para leer el registro Excel.'));
+                    return;
+                }
+                const s = document.createElement('script');
+                s.src = urls[idx++];
+                s.async = true;
+                const t = setTimeout(function () { s.onerror = s.onload = null; intentar(); }, 8000);
+                s.onload = function () { clearTimeout(t); if (window.XLSX && typeof window.XLSX.read === 'function') resolve(window.XLSX); else intentar(); };
+                s.onerror = function () { clearTimeout(t); intentar(); };
+                (document.head || document.documentElement).appendChild(s);
+            }
+            intentar();
+        });
+        return promesaXlsx;
+    }
 
     async function leerRegistro(forzar) {
         if (!forzar && registroCache && Date.now() - registroCache.ts < 45000) return registroCache;
-        const buffer = await descargarArchivoRepo(CONFIG.REGISTRO_ARCHIVO);
+        const [buffer] = await Promise.all([
+            descargarArchivoRepo(CONFIG.REGISTRO_ARCHIVO),
+            asegurarXlsx()
+        ]);
         const workbook = XLSX.read(buffer, { type: 'array' });
         registroCache = { ts: Date.now(), workbook: workbook };
         return registroCache;
@@ -3338,7 +3391,7 @@ document.addEventListener('DOMContentLoaded', function () {
             : '';
         const erpCubiertoPorMat = {};
         if (p.proyectoId && Array.isArray(proyectosIndice)) {
-            const proyVinc = proyectosIndice.find(function (pr) { return pr && pr.id === p.proyectoId; });
+            const proyVinc = proyectosIndice.find(function (pr) { return N.proyectoContieneId(pr, p.proyectoId); });
             if (proyVinc) {
                 const estVinc = N.calcularEstadoProyecto(proyVinc, pedidosAgrupados, []);
                 (estVinc.items || []).forEach(function (itV) {
@@ -3981,6 +4034,8 @@ document.addEventListener('DOMContentLoaded', function () {
     let proyectoObsPid = '';
     let proyectoImpBorrador = {};
     let backendSoportaProyectos = null;
+    let proyectosPedidosOk = true;
+    let proyectosPedidosErr = '';
     let promesaPdfJs = null;
 
     function escSel(s) {
@@ -4078,9 +4133,7 @@ document.addEventListener('DOMContentLoaded', function () {
             }
             proyectos = N.parsearFilasPdfProyecto(paginas, { nombreArchivo: nombre, maestro: MATERIALES });
         } else {
-            if (typeof XLSX === 'undefined') {
-                throw new Error('El lector de Excel no está disponible en este momento.');
-            }
+            await asegurarXlsx();
             const wb = XLSX.read(buffer, { type: 'array' });
             const todasFilas = [];
             wb.SheetNames.forEach(function (sn) {
@@ -4220,7 +4273,12 @@ document.addEventListener('DOMContentLoaded', function () {
             obtenerPedidos(forzar)
         ]);
         if (resultados[1].status === 'fulfilled') {
+            proyectosPedidosOk = true;
+            proyectosPedidosErr = '';
             limpiarRecientesConfirmados(pedidosAgrupados);
+        } else {
+            proyectosPedidosOk = false;
+            proyectosPedidosErr = (resultados[1].reason && resultados[1].reason.message) || 'No se pudo leer el Excel de pedidos.';
         }
         if ($('proyectosUpdatedAt')) {
             $('proyectosUpdatedAt').textContent = 'Actualizado ' + new Date().toLocaleTimeString('es-AR');
@@ -4228,7 +4286,7 @@ document.addEventListener('DOMContentLoaded', function () {
         return {
             indiceOk: resultados[0].status === 'fulfilled',
             indiceErr: resultados[0].status === 'rejected' ? resultados[0].reason : null,
-            pedidosOk: resultados[1].status === 'fulfilled'
+            pedidosOk: proyectosPedidosOk
         };
     }
 
@@ -4243,9 +4301,11 @@ document.addEventListener('DOMContentLoaded', function () {
                     : 'Detalle';
             }
         }
+        const puedeCargar = !!(sesion && puedeCargarProyectos(sesion.legajo));
         ['buscar', 'cargar', 'detalle'].forEach(function (t) {
             const btn = document.querySelector('[data-proy-tab="' + t + '"]');
             if (!btn) return;
+            if (t === 'cargar') btn.style.display = puedeCargar ? 'inline-flex' : 'none';
             const on = proyectosTabActual === t;
             btn.classList.toggle('activo', on);
             btn.setAttribute('aria-selected', on ? 'true' : 'false');
@@ -4254,7 +4314,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
     async function abrirProyectos(tab, forzar) {
         if (!sesion) { abrirLogin('Identifícate con tu legajo para ver los proyectos.'); return; }
+        const puedeCargar = puedeCargarProyectos(sesion.legajo);
         proyectosTabActual = tab || 'buscar';
+        if (proyectosTabActual === 'cargar' && !puedeCargar) {
+            showToast('Solo Enzo Eckert y Leandro Vera pueden cargar listados de proyectos.', true);
+            proyectosTabActual = 'buscar';
+        }
         if (proyectosTabActual === 'detalle' && !proyectoActivoId) proyectosTabActual = 'buscar';
         $('proyectosModal').style.display = 'flex';
         actualizarTabsProyectosUI();
@@ -4270,7 +4335,7 @@ document.addEventListener('DOMContentLoaded', function () {
             $('proyectosBody').innerHTML =
                 '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
                 '<strong>No se pudo leer el índice de proyectos.</strong> ' + escaparHTML(res.indiceErr ? res.indiceErr.message : '') +
-                '<div style="margin-top:0.5rem;"><button type="button" class="btn btn-primary btn-sm" id="proyIrCargarErr"><i class="fas fa-file-arrow-up"></i> Cargar primer PDF</button></div>' +
+                (puedeCargar ? '<div style="margin-top:0.5rem;"><button type="button" class="btn btn-primary btn-sm" id="proyIrCargarErr"><i class="fas fa-file-arrow-up"></i> Cargar primer PDF</button></div>' : '') +
                 '</div></div>';
             if ($('proyIrCargarErr')) $('proyIrCargarErr').addEventListener('click', function () { abrirProyectos('cargar'); });
             return;
@@ -4279,6 +4344,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     function renderVistaProyectosActual() {
+        const puedeCargar = !!(sesion && puedeCargarProyectos(sesion.legajo));
+        if (proyectosTabActual === 'cargar' && !puedeCargar) proyectosTabActual = 'buscar';
         actualizarTabsProyectosUI();
         if (proyectosTabActual === 'cargar') renderVistaCargar();
         else if (proyectosTabActual === 'detalle' && proyectoActivoId) renderDetalleProyecto(proyectoActivoId);
@@ -4309,6 +4376,20 @@ document.addEventListener('DOMContentLoaded', function () {
         ];
 
         const esGestor = !!(sesion && puedeDespachar(sesion.legajo));
+        const puedeCargar = !!(sesion && puedeCargarProyectos(sesion.legajo));
+        function resumirPedidosEnCursoHtml(listaPed) {
+            if (!Array.isArray(listaPed) || !listaPed.length) return '';
+            const visibles = listaPed.slice(0, 3).map(function (mp) {
+                const nroCorto = mp.nro ? ('#' + String(mp.nro).slice(-4)) : '#';
+                const apellido = String(mp.empleado || mp.legajo || '').split(',')[0].trim();
+                return '<span style="display:inline-flex; align-items:center; gap:0.2rem; background:#fffbeb; border:1px solid #fde68a; color:#92400e; border-radius:4px; padding:0.05rem 0.35rem; font-weight:600;">' +
+                    escaparHTML(nroCorto + (apellido ? ' ' + apellido : '')) + ' (' + escaparHTML(N.formatearCantidad(mp.pendiente)) + ' un.)' +
+                    (mp.sincronizando ? ' · sync' : '') + '</span>';
+            }).join(' ');
+            const extra = listaPed.length > 3 ? ' <span style="color:#92400e; font-weight:600;">+' + (listaPed.length - 3) + ' más</span>' : '';
+            return '<div style="margin-top:0.38rem; font-size:0.74rem; color:#92400e; display:flex; flex-wrap:wrap; align-items:center; gap:0.3rem;">' +
+                '<span><i class="fas fa-clock"></i> Pedido sin entregar por ERP:</span> ' + visibles + extra + '</div>';
+        }
         const cards = filtrados.map(function (entry) {
             const p = entry.proyecto;
             const r = entry.estado.resumen;
@@ -4348,6 +4429,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         (p.subido_por ? '<span><i class="far fa-user"></i> ' + escaparHTML(p.subido_por.split(',')[0]) + '</span>' : '') +
                     '</span>' +
                 '</div>' +
+                resumirPedidosEnCursoHtml(entry.estado.pedidos_en_curso) +
             '</div>';
         }).join('');
 
@@ -4391,14 +4473,24 @@ document.addEventListener('DOMContentLoaded', function () {
               '</div>'
             : '';
 
+        const avisoPedidos = !proyectosPedidosOk
+            ? '<div class="proy-aviso warn" style="margin-bottom:0.65rem;"><i class="fas fa-triangle-exclamation"></i><div>' +
+              '<strong>No se pudo leer el Excel de pedidos (<code>' + escaparHTML(CONFIG.REGISTRO_ARCHIVO) + '</code>).</strong> ' +
+              'Los pedidos en curso cargados por usuarios aún no entregados por ERP podrían no mostrarse en esta vista. ' +
+              (proyectosPedidosErr ? '<small>(' + escaparHTML(proyectosPedidosErr) + ')</small> ' : '') +
+              'Presioná <strong>Actualizar</strong> para reintentar.' +
+              '</div></div>'
+            : '';
+
         $('proyectosBody').innerHTML =
+            avisoPedidos +
             bannerUndo +
             '<div class="modal-search" style="padding:0 0 0.75rem 0; background:transparent; border:none;">' +
                 '<div class="campo-buscar" style="flex:1 1 280px;">' +
                     '<input type="text" id="proyBuscarInput" value="' + escaparHTML(proyectosBusqueda) + '" placeholder="Buscar por código (ej. 26P03M12), referencia (ej. Valdez), requerimiento o material..." autocomplete="off" spellcheck="false">' +
                     '<button type="button" class="limpiar-buscar" id="proyBuscarLimpiar" aria-label="Borrar búsqueda"' + (proyectosBusqueda ? '' : ' hidden') + '><i class="fas fa-times"></i></button>' +
                 '</div>' +
-                '<button type="button" class="btn btn-primary btn-sm" id="proyNuevoBtn"><i class="fas fa-plus"></i> Cargar PDF / Excel</button>' +
+                (puedeCargar ? '<button type="button" class="btn btn-primary btn-sm" id="proyNuevoBtn"><i class="fas fa-plus"></i> Cargar PDF / Excel</button>' : '') +
             '</div>' +
             '<div class="proy-filtros">' +
                 filtrosDef.map(function (f) {
@@ -4413,7 +4505,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 ? '<div class="proy-lista">' + cards + '</div>'
                 : '<p class="tabla-vacia">' + (conEstado.length
                     ? 'Ningún proyecto coincide con tu búsqueda.<br><small>Probá con otra palabra o limpiá el filtro.</small>'
-                    : 'Todavía no hay proyectos cargados.<br><small>Hacé clic en <strong>«Cargar PDF / Excel»</strong> para subir el primero.</small>') +
+                    : (puedeCargar
+                        ? 'Todavía no hay proyectos cargados.<br><small>Hacé clic en <strong>«Cargar PDF / Excel»</strong> para subir el primero.</small>'
+                        : 'Todavía no hay proyectos cargados.<br><small>Consultá con el encargado de almacén (Enzo Eckert) o Leandro Vera.</small>')) +
                   '</p>');
 
         if ($('proyDeshacerBorradoBtn') && ultimoBorradoProyecto) {
@@ -4548,32 +4642,179 @@ document.addEventListener('DOMContentLoaded', function () {
         return !!(p.cargado_por_encargado || esEncargado(p.subido_legajo));
     }
 
-    function buscarRequerimientoGuardado(pr) {
-        const clave = N.claveRequerimientoProyecto(pr);
-        const idU = String((pr && pr.id) || '').trim().toUpperCase();
-        const exacto = proyectosIndice.find(function (x) {
-            if (!x) return false;
-            const cx = N.claveRequerimientoProyecto(x);
-            if (clave && cx && cx === clave) return true;
-            return !!(idU && x.id && String(x.id).trim().toUpperCase() === idU);
-        });
-        if (exacto) return exacto;
-        const cod = N.normalizarCodigoProyecto(pr && pr.codigo);
-        if (!cod || (pr && pr.tiene_codigo === false)) return null;
-        const mismos = proyectosIndice.filter(function (x) {
-            return x && x.tiene_codigo !== false && N.normalizarCodigoProyecto(x.codigo) === cod;
-        });
-        if (mismos.length === 1 && (!String((pr && pr.requerimiento) || '').trim() || !String(mismos[0].requerimiento || '').trim())) {
-            return mismos[0];
-        }
-        return null;
-    }
+    function clasificarLoteLocalProyectos(lista, legajoOperador) {
+        const yoEnc = esEncargado(legajoOperador);
+        const yoSoloNuevos = esCargaSoloNuevos(legajoOperador);
+        const nuevosLista = [];
+        const actualizables = [];
+        const sinCambios = [];
+        const protegidosLista = [];
+        const existentesOmitidos = [];
+        const duplicadosLista = [];
+        const idsEmparejados = {};
+        const idxUsados = {};
+        const dupsPorPi = {};
 
-    function existeRequerimientoGuardado(pr) {
-        return !!buscarRequerimientoGuardado(pr);
+        const cantPorCodigo = {};
+        const loteUnico = [];
+        const vistosLote = {};
+        (lista || []).forEach(function (pr, pi) {
+            if (!pr) return;
+            const cr = N.claveRequerimientoProyecto(pr);
+            const idU = String(pr.id || '').trim().toUpperCase();
+            const cl = cr || idU;
+            if (cl && vistosLote[cl]) return;
+            if (cl) vistosLote[cl] = true;
+            loteUnico.push({ pr: pr, pi: pi });
+            const cod = pr.tiene_codigo !== false ? N.normalizarCodigoProyecto(pr.codigo) : '';
+            if (cod) cantPorCodigo[cod] = (cantPorCodigo[cod] || 0) + 1;
+        });
+
+        if (yoSoloNuevos) {
+            loteUnico.forEach(function (item) {
+                const pr = item.pr;
+                const pi = item.pi;
+                const cod = pr.tiene_codigo !== false ? N.normalizarCodigoProyecto(pr.codigo) : '';
+                const cr = N.claveRequerimientoProyecto(pr);
+                const idU = String(pr.id || '').trim().toUpperCase();
+                const coinc = proyectosIndice.filter(function (x) {
+                    if (!x) return false;
+                    if (cod && N.codigoEfectivoProyecto(x) === cod) return true;
+                    const cx = N.claveRequerimientoProyecto(x);
+                    if (cr && cx && cx === cr) return true;
+                    return !!(idU && N.proyectoContieneId(x, idU));
+                });
+                if (coinc.length) {
+                    if (coinc.some(esProyectoDeEncargado)) protegidosLista.push({ pr: pr, pi: pi, prev: coinc[0] });
+                    else existentesOmitidos.push({ pr: pr, pi: pi, prev: coinc[0] });
+                } else {
+                    nuevosLista.push({ pr: pr, pi: pi });
+                }
+            });
+            return {
+                yoEnc: false, yoSoloNuevos: true,
+                nuevosLista: nuevosLista, actualizables: actualizables, sinCambios: sinCambios,
+                protegidosLista: protegidosLista, existentesOmitidos: existentesOmitidos,
+                duplicadosLista: duplicadosLista, idsEmparejados: idsEmparejados, dupsPorPi: dupsPorPi
+            };
+        }
+
+        function elegirMejor(cands, pr) {
+            const crN = N.claveRequerimientoProyecto(pr);
+            const idN = String(pr.id || '').trim().toUpperCase();
+            let mejor = -1;
+            let mejorPunt = -1;
+            cands.forEach(function (ix) {
+                if (idxUsados[ix] || !proyectosIndice[ix]) return;
+                const ep = proyectosIndice[ix];
+                let punt = 0;
+                if (!N.esEntradaFechaCorruptaProyecto(ep)) punt += 100;
+                if (crN && N.claveRequerimientoProyecto(ep) === crN) punt += 40;
+                if (idN && String(ep.id || '').trim().toUpperCase() === idN) punt += 20;
+                else if (idN && N.proyectoContieneId(ep, idN)) punt += 10;
+                if (esProyectoDeEncargado(ep)) punt += 5;
+                if (punt > mejorPunt) { mejorPunt = punt; mejor = ix; }
+            });
+            return mejor;
+        }
+
+        const targetsPorCodigo = {};
+        const targetsPorReq = {};
+        loteUnico.forEach(function (item) {
+            const pr = item.pr;
+            const pi = item.pi;
+            const cr = N.claveRequerimientoProyecto(pr);
+            const idU = String(pr.id || '').trim().toUpperCase();
+            const cod = pr.tiene_codigo !== false ? N.normalizarCodigoProyecto(pr.codigo) : '';
+            const cReq = [];
+            const cId = [];
+            const cCod = [];
+            proyectosIndice.forEach(function (x, ix) {
+                if (!x || idxUsados[ix]) return;
+                if (cr && N.claveRequerimientoProyecto(x) === cr) cReq.push(ix);
+                if (idU && N.proyectoContieneId(x, idU)) cId.push(ix);
+                if (cod && cantPorCodigo[cod] === 1 && N.codigoEfectivoProyecto(x) === cod) {
+                    const exr = N.claveRequerimientoProyecto(x);
+                    const esBare = !String(x.requerimiento || '').trim() || exr === cod;
+                    if (!esProyectoDeEncargado(x) || N.esEntradaFechaCorruptaProyecto(x) || esBare || (cr && exr === cr)) {
+                        cCod.push(ix);
+                    }
+                }
+            });
+            let idxPrev = cr ? elegirMejor(cReq, pr) : -1;
+            if (idxPrev < 0) idxPrev = elegirMejor(cId, pr);
+            if (idxPrev < 0) idxPrev = elegirMejor(cCod, pr);
+
+            const target = { pi: pi, pr: pr, prev: idxPrev >= 0 ? proyectosIndice[idxPrev] : null, idx: idxPrev };
+            if (cod) {
+                if (!targetsPorCodigo[cod]) targetsPorCodigo[cod] = [];
+                targetsPorCodigo[cod].push(target);
+            }
+            if (cr && !targetsPorReq[cr]) targetsPorReq[cr] = target;
+
+            if (idxPrev < 0) {
+                nuevosLista.push({ pr: pr, pi: pi });
+            } else {
+                idxUsados[idxPrev] = true;
+                const prev = proyectosIndice[idxPrev];
+                if (prev.id) idsEmparejados[String(prev.id).trim().toUpperCase()] = true;
+                const esDeEnc = esProyectoDeEncargado(prev);
+                const diff = N.resumirCambioErpProyecto(prev, pr);
+                const nElim = (diff.eliminados || []).length;
+                const tomaTit = yoEnc && !esDeEnc;
+                const reparaCorrupto = yoEnc && N.esEntradaFechaCorruptaProyecto(prev);
+                const debeAct = yoEnc ? (diff.cambio || nElim > 0 || !!diff.cambio_meta || tomaTit || reparaCorrupto) : diff.cambio;
+                if (debeAct) actualizables.push({ pr: pr, pi: pi, prev: prev, diff: diff, tomaTit: tomaTit, reparaCorrupto: reparaCorrupto });
+                else sinCambios.push({ pr: pr, pi: pi, prev: prev, diff: diff });
+            }
+        });
+
+        // Pasada 2 (solo Eckert): detectar duplicados que se unificarán/absorberán
+        if (yoEnc) {
+            proyectosIndice.forEach(function (ep, ix) {
+                if (idxUsados[ix] || !ep) return;
+                const uReq = N.claveRequerimientoProyecto(ep);
+                const uCod = N.codigoEfectivoProyecto(ep);
+                const uCorrupta = N.esEntradaFechaCorruptaProyecto(ep);
+                const uBare = !String(ep.requerimiento || '').trim() || (uCod && uReq === uCod);
+                let target = null;
+                if (uCod && targetsPorCodigo[uCod] && targetsPorCodigo[uCod].length) {
+                    if (uCorrupta || uBare || (uReq && !!targetsPorReq[uReq]) || !esProyectoDeEncargado(ep)) {
+                        target = (uReq && targetsPorReq[uReq]) ? targetsPorReq[uReq] : targetsPorCodigo[uCod][0];
+                    }
+                } else if (!uCod && uReq && uReq !== 'NULL' && targetsPorReq[uReq]) {
+                    target = targetsPorReq[uReq];
+                }
+                if (!target) return;
+                if (ep.id) idsEmparejados[String(ep.id).trim().toUpperCase()] = true;
+                dupsPorPi[target.pi] = (dupsPorPi[target.pi] || 0) + 1;
+                const destinoId = (target.prev && !N.esEntradaFechaCorruptaProyecto(target.prev)) ? target.prev.id : target.pr.id;
+                duplicadosLista.push({ ep: ep, destinoId: destinoId, targetPi: target.pi });
+                // Si el destino estaba en sinCambios, pasarlo a actualizables para enviarlo y ejecutar la unificación
+                const scIdx = sinCambios.findIndex(function (s) { return s.pi === target.pi; });
+                if (scIdx >= 0) {
+                    const sc = sinCambios.splice(scIdx, 1)[0];
+                    actualizables.push({ pr: sc.pr, pi: sc.pi, prev: sc.prev, diff: sc.diff, tomaTit: false, unifica: true });
+                }
+            });
+        }
+
+        return {
+            yoEnc: yoEnc, yoSoloNuevos: false,
+            nuevosLista: nuevosLista, actualizables: actualizables, sinCambios: sinCambios,
+            protegidosLista: protegidosLista, existentesOmitidos: existentesOmitidos,
+            duplicadosLista: duplicadosLista, idsEmparejados: idsEmparejados, dupsPorPi: dupsPorPi
+        };
     }
 
     function renderVistaCargar(mensajeError, cargando) {
+        if (!sesion || !puedeCargarProyectos(sesion.legajo)) {
+            $('proyectosBody').innerHTML =
+                '<div class="proy-aviso warn"><i class="fas fa-lock"></i><div>' +
+                '<strong>Sin permiso para cargar listados.</strong> Solo <strong>Enzo Eckert</strong> (leg. 11123, encargado de almacén) y <strong>Leandro Vera</strong> (leg. 10246, solo obras nuevas) pueden subir archivos PDF o Excel de proyectos.' +
+                '</div></div>';
+            return;
+        }
         const avisoBackend = backendSoportaProyectos === false
             ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><div>' +
               '<strong>Falta actualizar el Apps Script a la versión 2.5.</strong> Podés previsualizar el archivo acá, pero para sincronizar bajas, borrar con deshacer y actualizar lo entregado en ERP un administrador debe volver a implementar <code>apps-script/Code.gs</code>.' +
@@ -4585,52 +4826,58 @@ document.addEventListener('DOMContentLoaded', function () {
             contenidoPreview = '<p class="tabla-vacia"><i class="fas fa-circle-notch fa-spin"></i> Analizando el archivo…</p>';
         } else if (proyectoCargaEstado) {
             const st = proyectoCargaEstado;
-            const yoSoyEncargado = !!(sesion && esEncargado(sesion.legajo));
-            const sinCambios = [];
-            const protegidosLista = [];
-            const actualizables = [];
-            const nuevosLista = [];
-            const idsEmparejados = {};
-            st.proyectos.forEach(function (pr, pi) {
-                const prev = buscarRequerimientoGuardado(pr);
-                if (!prev) {
-                    nuevosLista.push({ pr: pr, pi: pi });
-                } else {
-                    if (prev.id) idsEmparejados[String(prev.id).trim().toUpperCase()] = true;
-                    const esDeEnc = esProyectoDeEncargado(prev);
-                    if (!yoSoyEncargado && esDeEnc) {
-                        protegidosLista.push({ pr: pr, pi: pi, prev: prev });
-                        return;
-                    }
-                    const diff = N.resumirCambioErpProyecto(prev, pr);
-                    const nElim = (diff.eliminados || []).length;
-                    const tomaTit = yoSoyEncargado && !esDeEnc;
-                    const debeAct = yoSoyEncargado ? (diff.cambio || nElim > 0 || !!diff.cambio_meta || tomaTit) : diff.cambio;
-                    if (debeAct) actualizables.push({ pr: pr, pi: pi, prev: prev, diff: diff, tomaTit: tomaTit });
-                    else sinCambios.push({ pr: pr, pi: pi });
-                }
-            });
+            const clas = clasificarLoteLocalProyectos(st.proyectos, sesion.legajo);
+            const yoSoyEncargado = clas.yoEnc;
+            const yoSoloNuevos = clas.yoSoloNuevos;
+            const sinCambios = clas.sinCambios;
+            const protegidosLista = clas.protegidosLista;
+            const existentesOmitidos = clas.existentesOmitidos;
+            const actualizables = clas.actualizables;
+            const nuevosLista = clas.nuevosLista;
+            const duplicadosLista = clas.duplicadosLista;
+            const idsEmparejados = clas.idsEmparejados;
             const totalItemsAct = actualizables.reduce(function (a, e) {
                 return a + e.diff.modificados.length + e.diff.agregados.length + (yoSoyEncargado ? (e.diff.eliminados || []).length : 0);
             }, 0);
+            const cajaModo = yoSoloNuevos
+                ? '<div class="proy-aviso info"><i class="fas fa-shield-halved"></i><div>' +
+                  '<strong>Modo carga de obras nuevas (Leandro Vera):</strong> solo se agregarán las obras cuyo <strong>código de obra</strong> aún no exista en el listado (o requerimiento si es NULL). No se sobrescribe ni se quita ninguna obra ya cargada.' +
+                  '</div></div>'
+                : '';
+            const cajaDuplicados = duplicadosLista.length
+                ? '<div class="proy-aviso warn"><i class="fas fa-object-group"></i><div>' +
+                  '<strong>Se unificarán ' + duplicadosLista.length + ' registro(s) duplicado(s) en tu listado:</strong> ' +
+                  duplicadosLista.slice(0, 8).map(function (d) {
+                      return '<code>' + escaparHTML(d.ep.id) + '</code> → <code>' + escaparHTML(d.destinoId) + '</code>';
+                  }).join(', ') +
+                  (duplicadosLista.length > 8 ? ' (+' + (duplicadosLista.length - 8) + ' más)' : '') +
+                  '. Cualquier pedido pendiente vinculado a esos códigos anteriores quedará unido automáticamente a tu obra.' +
+                  '</div></div>'
+                : '';
             const cajaProtegidos = protegidosLista.length
                 ? '<div class="proy-aviso info"><i class="fas fa-shield-halved"></i><div>' +
                   '<strong>' + protegidosLista.length + ' obra(s) ya fueron cargadas por el encargado de almacén y no se sobrescribirán:</strong> ' +
                   protegidosLista.map(function (e) {
                       const p = e.pr;
-                      return '<code>' + escaparHTML(p.requerimiento || p.codigo || p.id) + '</code>' +
-                          (p.codigo ? ' (' + escaparHTML(p.codigo) + ')' : ' (NULL)');
+                      return '<code>' + escaparHTML(p.codigo || p.requerimiento || p.id) + '</code>' +
+                          (p.codigo && p.requerimiento ? ' (Req. ' + escaparHTML(p.requerimiento) + ')' : '');
                   }).join(', ') +
                   '. Siempre prevalece el listado cargado por Enzo Eckert.</div></div>'
                 : '';
-            const cajaExistente = cajaProtegidos + (actualizables.length
+            const cajaExistOmit = existentesOmitidos.length
+                ? '<div class="proy-aviso ok"><i class="fas fa-filter"></i><div>' +
+                  '<strong>' + existentesOmitidos.length + ' obra(s) omitida(s) porque su código de obra ya existe en el listado:</strong> ' +
+                  existentesOmitidos.map(function (e) {
+                      const p = e.pr;
+                      return '<code>' + escaparHTML(p.codigo || p.requerimiento || p.id) + '</code>' +
+                          (p.codigo && p.requerimiento ? ' (Req. ' + escaparHTML(p.requerimiento) + ')' : '');
+                  }).join(', ') +
+                  '.</div></div>'
+                : '';
+            const cajaExistente = cajaModo + cajaDuplicados + cajaProtegidos + cajaExistOmit + (actualizables.length
                 ? '<div class="proy-aviso warn"><i class="fas fa-arrows-rotate"></i><div>' +
-                  (yoSoyEncargado
-                      ? '<strong>' + actualizables.length + ' obra(s) ya guardada(s) se sobrescribirán con tu carga de encargado de almacén' + (totalItemsAct ? ' (' + totalItemsAct + ' cambio/s en ítems)' : '') + ':</strong> ' +
-                        'tu listado siempre prevalece. Se sobrescriben cantidades/ítems con tu archivo, <strong>manteniendo lo pedido por otros usuarios mientras no haya sido entregado por ERP</strong>.'
-                      : '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
-                        'se sobrescribirán como entregados por ERP los ítems cuya cantidad entregada cambió en el PDF (siempre prevalece el ERP). ' +
-                        'Los ítems y cantidades aún no entregados por ERP mantienen vigente lo solicitado en esta app.') +
+                  '<strong>' + actualizables.length + ' obra(s) ya guardada(s) se sobrescribirán/unificarán con tu carga de encargado de almacén' + (totalItemsAct ? ' (' + totalItemsAct + ' cambio/s en ítems)' : '') + ':</strong> ' +
+                  'tu listado siempre prevalece. Se sobrescriben cantidades/ítems con tu archivo, <strong>manteniendo lo pedido por otros usuarios mientras no haya sido entregado por ERP</strong>.' +
                   '</div></div>'
                 : '') +
                 (sinCambios.length
@@ -4676,10 +4923,14 @@ document.addEventListener('DOMContentLoaded', function () {
                     '</tr>';
                 }).join('') : '';
                 const nCamb = d.modificados.length + d.agregados.length + (yoSoyEncargado ? (d.eliminados || []).length : 0);
-                const etiqAccion = entry.tomaTit
-                    ? '<span class="chip" style="background:#dbeafe; color:#1e40af;"><i class="fas fa-shield-halved"></i> SOBRESCRIBE (ALMACÉN)</span>'
-                    : '<span class="chip" style="background:#fef3c7; color:#92400e;">ACTUALIZA ERP</span>';
-                const resumenDer = nCamb > 0 ? (nCamb + ' cambio(s)') : (entry.tomaTit ? 'Pasa a prevalecer almacén' : 'Metadatos');
+                const etiqAccion = entry.reparaCorrupto
+                    ? '<span class="chip" style="background:#dbeafe; color:#1e40af;"><i class="fas fa-wrench"></i> UNIFICA / REPARA</span>'
+                    : (entry.unifica
+                        ? '<span class="chip" style="background:#dbeafe; color:#1e40af;"><i class="fas fa-object-group"></i> UNIFICA (ALMACÉN)</span>'
+                        : (entry.tomaTit
+                            ? '<span class="chip" style="background:#dbeafe; color:#1e40af;"><i class="fas fa-shield-halved"></i> SOBRESCRIBE (ALMACÉN)</span>'
+                            : '<span class="chip" style="background:#fef3c7; color:#92400e;">ACTUALIZA ERP</span>'));
+                const resumenDer = nCamb > 0 ? (nCamb + ' cambio(s)') : (entry.unifica ? 'Absorbe duplicado(s)' : (entry.reparaCorrupto ? 'Corrige código fecha' : (entry.tomaTit ? 'Pasa a prevalecer almacén' : 'Metadatos')));
                 return '<details class="proy-preview-bloque"' + (actualizables.length <= 2 ? ' open' : '') + '>' +
                     '<summary style="cursor:pointer; display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center; font-weight:700; padding:0.2rem 0;">' +
                         etiqAccion +
@@ -4772,9 +5023,9 @@ document.addEventListener('DOMContentLoaded', function () {
                 if (idU && idsEmparejados[idU]) return false;
                 return !(cr && clavesSet[cr]) && !(idU && clavesSet[idU]);
             });
-            const ausentesProtegidos = yoSoyEncargado ? [] : ausentesTodos.filter(esProyectoDeEncargado);
-            const ausentes = yoSoyEncargado ? ausentesTodos : ausentesTodos.filter(function (p) { return !esProyectoDeEncargado(p); });
-            const syncOn = !!st.sincronizarCompleto && ausentes.length > 0;
+            const ausentesProtegidos = [];
+            const ausentes = yoSoyEncargado ? ausentesTodos : [];
+            const syncOn = yoSoyEncargado && !!st.sincronizarCompleto && ausentes.length > 0;
             const cajaAusentes = ausentes.length
                 ? '<div class="proy-aviso ' + (syncOn ? 'danger' : 'info') + '" style="flex-direction:column; align-items:stretch; gap:0.45rem;">' +
                     '<label style="display:flex; align-items:flex-start; gap:0.5rem; margin:0; cursor:pointer; font-weight:600;">' +
@@ -4806,19 +5057,22 @@ document.addEventListener('DOMContentLoaded', function () {
                 : '';
 
             const totalItemsNuevos = nuevosLista.reduce(function (a, e) { return a + (e.pr.items || []).length; }, 0);
-            const hayCambios = nuevosLista.length > 0 || actualizables.length > 0 || syncOn;
+            const hayCambios = nuevosLista.length > 0 || actualizables.length > 0 || duplicadosLista.length > 0 || syncOn;
             const partesBtn = [];
             if (nuevosLista.length) partesBtn.push('agregar ' + nuevosLista.length + ' nueva(s)');
-            if (actualizables.length) partesBtn.push('actualizar ERP en ' + actualizables.length);
+            if (actualizables.length) partesBtn.push('actualizar ' + actualizables.length);
+            if (duplicadosLista.length) partesBtn.push('unificar ' + duplicadosLista.length + ' duplicado(s)');
             if (syncOn) partesBtn.push('quitar ' + ausentes.length + ' ausente(s)');
             const textoBtn = partesBtn.length
                 ? (partesBtn.length === 1 ? partesBtn[0] : (partesBtn.slice(0, -1).join(', ') + ' y ' + partesBtn[partesBtn.length - 1])).replace(/^./, function (c) { return c.toUpperCase(); })
-                : 'Sin cambios para guardar';
+                : (yoSoloNuevos ? 'Sin obras nuevas para agregar' : 'Sin cambios para guardar');
             contenidoPreview =
                 '<div class="proy-aviso info"><i class="fas fa-file-circle-check"></i><span>Archivo: <strong>' + escaparHTML(st.nombreArchivo) + '</strong> · ' +
                 st.proyectos.length + ' requerimiento(s) detectado(s) · <strong>' + nuevosLista.length + ' nuevo(s)</strong> (' + totalItemsNuevos + ' material(es))' +
                 (actualizables.length ? ' · <strong>' + actualizables.length + (yoSoyEncargado ? ' a sobrescribir/actualizar' : ' a actualizar ERP') + '</strong>' + (totalItemsAct ? ' (' + totalItemsAct + ' cambio/s)' : '') : '') +
+                (duplicadosLista.length ? ' · <strong style="color:#b45309;">' + duplicadosLista.length + ' duplicado(s) a unificar</strong>' : '') +
                 (protegidosLista.length ? ' · <strong style="color:#1e40af;">' + protegidosLista.length + ' protegida(s) por almacén</strong>' : '') +
+                (existentesOmitidos.length ? ' · ' + existentesOmitidos.length + ' omitida(s) por código existente' : '') +
                 (syncOn ? ' · <strong style="color:#991b1b;">' + ausentes.length + ' a quitar</strong>' : '') +
                 (sinCambios.length ? ' · ' + sinCambios.length + ' sin cambios' : '') +
                 '.' + (colapsar ? ' Hacé clic en cada requerimiento para expandir y revisar.' : '') + '</span></div>' +
@@ -4848,7 +5102,9 @@ document.addEventListener('DOMContentLoaded', function () {
                       '<input type="file" id="proyFileInput" accept=".pdf,.xlsx,.xls" hidden>' +
                   '</div>' +
                   '<div class="proy-aviso info" style="margin-top:0.85rem;"><i class="fas fa-circle-info"></i><div>' +
-                      'El archivo original queda guardado en el repositorio (<code>proyectos/pdfs/</code>) junto con el índice de materiales para que cualquier compañero pueda buscarlo por <strong>código</strong> o <strong>referencia</strong>.' +
+                      (esCargaSoloNuevos(sesion.legajo)
+                          ? '<strong>Tu usuario (Leandro Vera) solo agrega obras nuevas:</strong> se discrimina por <strong>código de obra</strong> (o requerimiento si es NULL). Las obras ya existentes —en especial las cargadas por el encargado de almacén— no se sobrescriben ni se quitan.'
+                          : '<strong>Como encargado de almacén (Enzo Eckert), tu listado siempre prevalece:</strong> al subir un archivo se sobrescriben/actualizan las obras coincidentes, se unifican duplicados y se conservan los pedidos realizados por otros usuarios que todavía no hayan sido entregados por ERP.') +
                   '</div></div>'
                 : '') +
             contenidoPreview;
@@ -4869,7 +5125,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     nombreArchivo: ext.nombreArchivo,
                     base64: ext.base64,
                     proyectos: ext.proyectos,
-                    sincronizarCompleto: ext.proyectos.length > 1 || proyectosIndice.length <= 1
+                    sincronizarCompleto: !!(sesion && esEncargado(sesion.legajo)) && (ext.proyectos.length > 1 || proyectosIndice.length <= 1)
                 };
                 renderVistaCargar('', false);
             } catch (err) {
@@ -4986,6 +5242,10 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     async function enviarCargaProyecto() {
+        if (!sesion || !puedeCargarProyectos(sesion.legajo)) {
+            showToast('Solo Enzo Eckert y Leandro Vera pueden cargar listados de proyectos.', true);
+            return;
+        }
         const st = proyectoCargaEstado;
         if (!st || !st.proyectos.length) return;
         const limpios = [];
@@ -5028,34 +5288,21 @@ document.addEventListener('DOMContentLoaded', function () {
             if (cr && !clavesMap[cr]) { clavesMap[cr] = true; clavesPresentes.push(cr); }
             if (idU && !clavesMap[idU]) { clavesMap[idU] = true; clavesPresentes.push(idU); }
         });
-        const yoSoyEncargado = !!(sesion && esEncargado(sesion.legajo));
-        const sincronizarCompleto = !!st.sincronizarCompleto && clavesPresentes.length > 0;
-        const idsEmp = {};
-        let actualizablesLocal = 0;
-        let protegidosLocal = 0;
-        const aEnviar = limpios.filter(function (pr) {
-            const prev = buscarRequerimientoGuardado(pr);
-            if (!prev) return true;
-            if (prev.id) idsEmp[String(prev.id).trim().toUpperCase()] = true;
-            const esDeEnc = esProyectoDeEncargado(prev);
-            if (!yoSoyEncargado && esDeEnc) {
-                protegidosLocal++;
-                return false;
-            }
-            const diff = N.resumirCambioErpProyecto(prev, pr);
-            const debeAct = yoSoyEncargado
-                ? (diff.cambio || (diff.eliminados || []).length > 0 || !!diff.cambio_meta || !esDeEnc)
-                : diff.cambio;
-            if (debeAct) {
-                actualizablesLocal++;
-                return true;
-            }
-            return false;
-        });
+        const clas = clasificarLoteLocalProyectos(limpios, sesion.legajo);
+        const yoSoyEncargado = clas.yoEnc;
+        const yoSoloNuevos = clas.yoSoloNuevos;
+        const sincronizarCompleto = yoSoyEncargado && !!st.sincronizarCompleto && clavesPresentes.length > 0;
+        const enviarPis = {};
+        clas.nuevosLista.forEach(function (e) { enviarPis[e.pi] = true; });
+        clas.actualizables.forEach(function (e) { enviarPis[e.pi] = true; });
+        const aEnviar = limpios.filter(function (_, idx) { return !!enviarPis[idx]; });
+        const actualizablesLocal = clas.actualizables.length;
+        const protegidosLocal = clas.protegidosLista.length;
+        const existentesOmitLocal = clas.existentesOmitidos.length;
+        const idsEmp = clas.idsEmparejados;
         const ausentesLocal = sincronizarCompleto
             ? proyectosIndice.filter(function (prev) {
                 if (!prev) return false;
-                if (!yoSoyEncargado && esProyectoDeEncargado(prev)) return false;
                 const cr = N.claveRequerimientoProyecto(prev);
                 const idU = String(prev.id || '').trim().toUpperCase();
                 if (idU && idsEmp[idU]) return false;
@@ -5063,9 +5310,11 @@ document.addEventListener('DOMContentLoaded', function () {
               }).length
             : 0;
         if (!aEnviar.length && ausentesLocal === 0) {
-            showToast(protegidosLocal > 0
-                ? ('No se aplicaron cambios: ' + protegidosLocal + ' obra(s) pertenecen al listado del encargado de almacén y siempre prevalecen.')
-                : 'Todos los requerimientos ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios.');
+            if (protegidosLocal > 0 || (yoSoloNuevos && existentesOmitLocal > 0)) {
+                showToast('No hay obras nuevas para agregar: ' + (protegidosLocal + existentesOmitLocal) + ' código(s) ya existen en el listado y no se sobrescriben.');
+            } else {
+                showToast('Todos los requerimientos ya están cargados con las mismas cantidades entregadas en ERP. No hay cambios.');
+            }
             return;
         }
         const omitidosLocal = limpios.length - aEnviar.length;
@@ -5083,12 +5332,18 @@ document.addEventListener('DOMContentLoaded', function () {
                 archivo_base64: st.base64,
                 proyectos: aEnviar
             };
+            if (yoSoyEncargado && clavesPresentes.length) {
+                payloadCarga.claves_presentes = clavesPresentes;
+            }
             if (sincronizarCompleto) {
                 payloadCarga.sincronizar_completo = true;
-                payloadCarga.claves_presentes = clavesPresentes;
             }
             const resp = await enviarAlBackend(payloadCarga);
             if (resp.ok === false) {
+                if (resp.motivo === 'no_autorizado') {
+                    renderVistaCargar(resp.detalle || 'Solo Enzo Eckert (11123) y Leandro Vera (10246) pueden cargar listados de proyectos.', false);
+                    return;
+                }
                 if (resp.motivo === 'proyecto_existente' || (resp.motivo === 'sin_proyectos' && sincronizarCompleto && ausentesLocal > 0)) {
                     backendSoportaProyectos = false;
                     await cargarIndiceProyectos(true).catch(function () {});
@@ -5117,6 +5372,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const guardados = Array.isArray(r.guardados) ? r.guardados : [];
             const actualizados = Array.isArray(r.actualizados) ? r.actualizados : [];
             const eliminados = Array.isArray(r.eliminados) ? r.eliminados : [];
+            const unificados = Array.isArray(r.unificados) ? r.unificados : [];
             const itemsAct = Number(r.items_actualizados || 0) + Number(r.items_agregados || 0) + Number(r.items_eliminados || 0);
             const protegidosTotal = protegidosLocal + (Array.isArray(r.protegidos_encargado) ? r.protegidos_encargado.length : 0);
             const omitidosTotal = Math.max(0, omitidosLocal + (Array.isArray(r.omitidos) ? r.omitidos.length : 0) - protegidosTotal);
@@ -5132,15 +5388,16 @@ document.addEventListener('DOMContentLoaded', function () {
                     proyectoActivoId = '';
                 }
             }
-            if (r.sin_cambios || (!guardados.length && !actualizados.length && !eliminados.length)) {
-                showToast('Sin cambios: todos los requerimientos ya estaban al día (' + omitidosTotal + ' omitido/s).');
+            if (r.sin_cambios || (!guardados.length && !actualizados.length && !eliminados.length && !unificados.length)) {
+                showToast('Sin cambios: todos los requerimientos ya estaban al día (' + (omitidosTotal + protegidosTotal) + ' omitido/s).');
             } else {
                 const partes = [];
                 if (guardados.length) partes.push(guardados.length + ' nueva(s)');
-                if (actualizados.length) partes.push(actualizados.length + (yoSoyEncargado ? ' sobrescrita(s)/act.' : ' act. ERP') + (itemsAct ? ' (' + itemsAct + ' ítem/s)' : ''));
+                if (actualizados.length) partes.push(actualizados.length + ' sobrescrita(s)/act.' + (itemsAct ? ' (' + itemsAct + ' ítem/s)' : ''));
+                if (unificados.length) partes.push(unificados.length + ' unificada(s)');
                 if (eliminados.length) partes.push(eliminados.length + ' quitada(s)');
                 if (protegidosTotal) partes.push(protegidosTotal + ' protegida(s) por almacén');
-                if (omitidosTotal) partes.push(omitidosTotal + ' sin cambios');
+                if (omitidosTotal) partes.push(omitidosTotal + (yoSoloNuevos ? ' omitida(s) por código' : ' sin cambios'));
                 showToast('✅ ' + partes.join(' · ') + '.');
             }
             if (guardados.length === 1 && !actualizados.length && !eliminados.length) {
@@ -5185,6 +5442,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const r = est.resumen;
         const urlPdf = construirUrlPdfProyecto(p.archivo_pdf);
         const puedeBorrar = sesion && puedeDespachar(sesion.legajo);
+        const puedeCargar = !!(sesion && puedeCargarProyectos(sesion.legajo));
 
         if (proyectoObsPid !== pid) {
             proyectoObsPid = pid;
@@ -5317,7 +5575,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<button type="button" class="btn btn-secondary btn-sm" id="proyVolverBtn"><i class="fas fa-arrow-left"></i> Volver a proyectos</button>' +
                 '<div style="display:flex; gap:0.45rem; flex-wrap:wrap;">' +
                     (urlPdf ? '<a class="btn btn-secondary btn-sm" href="' + escaparHTML(urlPdf) + '" target="_blank" rel="noopener"><i class="fas fa-file-pdf"></i> Ver PDF original</a>' : '') +
-                    '<button type="button" class="btn btn-secondary btn-sm" id="proyActualizarPdfBtn"><i class="fas fa-file-arrow-up"></i> Subir nuevo PDF</button>' +
+                    (puedeCargar ? '<button type="button" class="btn btn-secondary btn-sm" id="proyActualizarPdfBtn"><i class="fas fa-file-arrow-up"></i> Subir nuevo PDF</button>' : '') +
                     (puedeBorrar ? '<button type="button" class="btn btn-danger btn-sm" id="proyEliminarBtn"><i class="fas fa-trash-can"></i> Eliminar</button>' : '') +
                 '</div>' +
             '</div>' +
@@ -5347,7 +5605,17 @@ document.addEventListener('DOMContentLoaded', function () {
                     '<div class="proy-kpi disp"><span>Disponible</span><strong>' + escaparHTML(N.formatearCantidad(r.disponible)) + '</strong></div>' +
                 '</div>' +
             '</div>' +
+            (!proyectosPedidosOk ? '<div class="proy-aviso warn"><i class="fas fa-triangle-exclamation"></i><span><strong>No se pudo leer el Excel de pedidos:</strong> los pedidos en curso aún no entregados por ERP podrían no reflejarse. Presioná <strong>Actualizar</strong> para reintentar.</span></div>' : '') +
             (r.sincronizando_count > 0 ? '<div class="proy-aviso info"><i class="fas fa-rotate fa-spin"></i><span>Tenés <strong>' + r.sincronizando_count + '</strong> pedido(s) recién enviado(s) desde este equipo. Sus cantidades ya están reservadas para evitar duplicados mientras se actualiza el Excel (1–2 min).</span></div>' : '') +
+            ((Array.isArray(est.pedidos_en_curso) && est.pedidos_en_curso.length)
+                ? '<div class="proy-aviso warn"><i class="fas fa-clock"></i><div><strong>Pedidos en curso aún no entregados por ERP:</strong> ' +
+                  est.pedidos_en_curso.map(function (mp) {
+                      const nroCorto = mp.nro ? ('#' + String(mp.nro).slice(-4)) : '#';
+                      const ap = String(mp.empleado || mp.legajo || '').split(',')[0].trim();
+                      return '<code>' + escaparHTML(nroCorto) + '</code> ' + escaparHTML(ap) + ' (' + escaparHTML(N.formatearCantidad(mp.pendiente)) + ' un.)';
+                  }).join(' · ') +
+                  '. Sus cantidades ya figuran descontadas del disponible hasta que ERP registre la entrega.</div></div>'
+                : '') +
             manualesHtml +
             '<div class="proy-toolbar">' +
                 '<input type="text" id="proyDetBuscar" value="' + escaparHTML(proyectoDetalleFiltro) + '" placeholder="Filtrar materiales de este proyecto por matrícula o nombre…">' +
@@ -5413,11 +5681,13 @@ document.addEventListener('DOMContentLoaded', function () {
             proyectosTabActual = 'buscar';
             renderVistaProyectosActual();
         });
-        $('proyActualizarPdfBtn').addEventListener('click', function () {
-            proyectoCargaEstado = null;
-            proyectosTabActual = 'cargar';
-            renderVistaProyectosActual();
-        });
+        if ($('proyActualizarPdfBtn')) {
+            $('proyActualizarPdfBtn').addEventListener('click', function () {
+                proyectoCargaEstado = null;
+                proyectosTabActual = 'cargar';
+                renderVistaProyectosActual();
+            });
+        }
         if ($('proyEliminarBtn')) {
             $('proyEliminarBtn').addEventListener('click', function () { eliminarProyecto(p); });
         }
@@ -6250,6 +6520,7 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.addEventListener('click', function () {
                 const t = btn.dataset.proyTab;
                 if (t === 'detalle' && !proyectoActivoId) return;
+                if (t === 'cargar' && !(sesion && puedeCargarProyectos(sesion.legajo))) return;
                 proyectosTabActual = t;
                 renderVistaProyectosActual();
             });

@@ -46,12 +46,27 @@ CENTRO_PROYECTO = "0642"
 UBICACION_PROYECTO = "1551"
 
 ENCARGADO_LEGAJOS = {"11123"}
+CARGA_SOLO_NUEVOS_LEGAJOS = {"10246"}
+CARGADORES_PROYECTOS = ENCARGADO_LEGAJOS | CARGA_SOLO_NUEVOS_LEGAJOS
 
 TZ_AR = timezone(timedelta(hours=-3))
 
 
+def _norm_legajo(legajo: Any) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", str(legajo or "")).upper()
+
+
 def es_encargado(legajo: Any) -> bool:
-    return re.sub(r"[^0-9A-Za-z]", "", str(legajo or "")).upper() in ENCARGADO_LEGAJOS
+    return _norm_legajo(legajo) in ENCARGADO_LEGAJOS
+
+
+def es_carga_solo_nuevos(legajo: Any) -> bool:
+    l = _norm_legajo(legajo)
+    return l in CARGA_SOLO_NUEVOS_LEGAJOS and l not in ENCARGADO_LEGAJOS
+
+
+def puede_cargar_proyectos(legajo: Any) -> bool:
+    return _norm_legajo(legajo) in CARGADORES_PROYECTOS
 
 
 def es_proyecto_de_encargado(p: dict[str, Any] | None) -> bool:
@@ -121,6 +136,90 @@ def normalizar_codigo(c: Any) -> str:
     if s in CODIGOS_PROYECTO_VACIOS or re.fullmatch(r"0+", s) or es_fecha_token(c):
         return ""
     return s
+
+
+def es_entrada_fecha_corrupta(p: dict[str, Any] | None) -> bool:
+    if not isinstance(p, dict):
+        return False
+    cod_raw = limpiar_celda(p.get("codigo"))
+    if cod_raw and es_fecha_token(cod_raw):
+        return True
+    id_raw = str(p.get("id") or "").strip()
+    if "__" in id_raw and es_fecha_token(id_raw.split("__", 1)[0]):
+        return True
+    return False
+
+
+def codigo_efectivo(p: dict[str, Any] | None) -> str:
+    if not isinstance(p, dict):
+        return ""
+    cod = normalizar_codigo(p.get("codigo"))
+    if cod and p.get("tiene_codigo") is not False:
+        return cod
+    if es_entrada_fecha_corrupta(p):
+        req_raw = limpiar_celda(p.get("requerimiento")).upper()
+        base = re.sub(r"(?:_[0-9]+)+$", "", req_raw).strip()
+        cand = normalizar_codigo(base)
+        if cand and 6 <= len(cand) <= 14 and re.search(r"[A-Z]", cand) and re.search(r"[0-9]", cand):
+            return cand
+    return ""
+
+
+def proyecto_contiene_id(p: dict[str, Any] | None, pid: Any) -> bool:
+    if not isinstance(p, dict):
+        return False
+    obj = str(pid or "").strip().upper()
+    if not obj:
+        return False
+    if str(p.get("id") or "").strip().upper() == obj:
+        return True
+    return any(str(a or "").strip().upper() == obj for a in (p.get("ids_anteriores") or []))
+
+
+def _agregar_ids_anteriores(destino: dict[str, Any], ids: list[Any]) -> None:
+    actual_u = str(destino.get("id") or "").strip().upper()
+    lista = list(destino.get("ids_anteriores") or [])
+    vistos = {actual_u} if actual_u else set()
+    for a in lista:
+        au = str(a or "").strip().upper()
+        if au:
+            vistos.add(au)
+    for raw in ids:
+        s = str(raw or "").strip()
+        u = s.upper()
+        if s and u not in vistos:
+            vistos.add(u)
+            lista.append(s)
+    if lista:
+        destino["ids_anteriores"] = lista[-30:]
+    else:
+        destino.pop("ids_anteriores", None)
+
+
+def _fusionar_historial_pdfs(destino: dict[str, Any], origen: dict[str, Any]) -> None:
+    hist = list(destino.get("historial_pdfs") or [])
+    vistos = {
+        (h.get("archivo_pdf"), h.get("pdf_version"), h.get("subido_en"))
+        for h in hist if isinstance(h, dict) and h.get("archivo_pdf")
+    }
+    def push(h: Any) -> None:
+        if not isinstance(h, dict) or not h.get("archivo_pdf"):
+            return
+        k = (h.get("archivo_pdf"), h.get("pdf_version"), h.get("subido_en"))
+        if k not in vistos:
+            vistos.add(k)
+            hist.append(h)
+    for h in (origen.get("historial_pdfs") or []):
+        push(h)
+    if origen.get("archivo_pdf") and origen.get("archivo_pdf") != destino.get("archivo_pdf"):
+        push({
+            "archivo_pdf": origen.get("archivo_pdf"),
+            "pdf_version": int(origen.get("pdf_version") or 1),
+            "subido_en": origen.get("erp_actualizado_en") or origen.get("subido_en") or "",
+            "subido_por": origen.get("subido_por") or "",
+        })
+    if hist:
+        destino["historial_pdfs"] = hist[-20:]
 
 
 def clave_requerimiento(p: dict[str, Any] | str | None) -> str:
@@ -777,8 +876,13 @@ def fusionar_erp_proyecto(
         eliminados_items = len(items_prev) - len(filtrados)
         filtrados.sort(key=lambda it: int(it.get("linea") or 999999))
         items_prev = filtrados
+        if es_entrada_fecha_corrupta(prev) and nuevo.get("id") and not es_entrada_fecha_corrupta(nuevo):
+            id_ant = prev.get("id")
+            copia["id"] = str(nuevo["id"]).strip()
+            _agregar_ids_anteriores(copia, [id_ant])
+            cambio_meta = True
         cod_n = normalizar_codigo(nuevo.get("codigo"))
-        if cod_n and nuevo.get("tiene_codigo") is not False and cod_n != normalizar_codigo(copia.get("codigo")):
+        if cod_n and nuevo.get("tiene_codigo") is not False and (cod_n != normalizar_codigo(copia.get("codigo")) or es_entrada_fecha_corrupta(copia)):
             copia["codigo"] = cod_n
             copia["tiene_codigo"] = True
             copia["cuenta"] = CUENTA_PROYECTO
@@ -835,111 +939,362 @@ def fusionar_proyectos(
     legajo: str = "",
     eliminados_out: list[str] | None = None,
     protegidos_out: list[str] | None = None,
+    unificados_out: list[dict[str, str]] | None = None,
 ) -> tuple[list[str], list[str]]:
-    es_carga_encargado = es_encargado(legajo)
-    existentes_id = {p["id"]: i for i, p in enumerate(indice["proyectos"]) if p.get("id")}
-    existentes_req: dict[str, int] = {}
-    codigos_lista: dict[str, list[int]] = {}
-    for i, p in enumerate(indice["proyectos"]):
+    import copy
+
+    leg_norm = _norm_legajo(legajo)
+    if leg_norm and not puede_cargar_proyectos(leg_norm):
+        raise PermissionError(
+            f"Legajo {leg_norm} no autorizado para cargar proyectos (solo 11123 Eckert y 10246 Vera)."
+        )
+    es_carga_encargado = es_encargado(leg_norm)
+    es_solo_nuevos = es_carga_solo_nuevos(leg_norm)
+    if es_solo_nuevos:
+        eliminar_ausentes = False
+
+    lista_exist = indice["proyectos"]
+    por_id: dict[str, int] = {}
+    por_req_lista: dict[str, list[int]] = {}
+    por_codigo_lista: dict[str, list[int]] = {}
+    for i, p in enumerate(lista_exist):
+        pid_u = str(p.get("id") or "").strip().upper()
+        if pid_u:
+            por_id[pid_u] = i
         cr = clave_requerimiento(p)
         if cr:
-            existentes_req[cr] = i
-        cod = normalizar_codigo(p.get("codigo"))
-        if cod and p.get("tiene_codigo") is not False:
-            codigos_lista.setdefault(cod, []).append(i)
-    codigos_unicos = {c: idxs[0] for c, idxs in codigos_lista.items() if len(idxs) == 1}
+            por_req_lista.setdefault(cr, []).append(i)
+        cod = codigo_efectivo(p)
+        if cod:
+            por_codigo_lista.setdefault(cod, []).append(i)
+    for i, p in enumerate(lista_exist):
+        for alias in (p.get("ids_anteriores") or []):
+            au = str(alias or "").strip().upper()
+            if au and au not in por_id:
+                por_id[au] = i
+
+    # Deduplicar lote entrante
+    lote_unico: list[dict[str, Any]] = []
+    vistos_lote: set[str] = set()
+    cant_por_codigo: dict[str, int] = {}
+    for p in nuevos:
+        pid_u = str(p.get("id") or "").strip().upper()
+        cr = clave_requerimiento(p)
+        cl = cr or pid_u
+        if cl and cl in vistos_lote:
+            continue
+        if cl:
+            vistos_lote.add(cl)
+        lote_unico.append(p)
+        cod_n = normalizar_codigo(p.get("codigo")) if p.get("tiene_codigo") is not False else ""
+        if cod_n:
+            cant_por_codigo[cod_n] = cant_por_codigo.get(cod_n, 0) + 1
+
     guardados: list[str] = []
     omitidos: list[str] = []
     presentes: set[str] = set()
+
+    # Modo solo nuevos (Vera, 10246): nunca sobrescribe ni elimina; discrimina por código de obra (o req/id si es NULL)
+    if es_solo_nuevos:
+        for p in lote_unico:
+            pid = p["id"]
+            pid_u = str(pid or "").strip().upper()
+            creq = clave_requerimiento(p)
+            cod_v = normalizar_codigo(p.get("codigo")) if p.get("tiene_codigo") is not False else ""
+            if pid_u:
+                presentes.add(pid_u)
+            if creq:
+                presentes.add(creq)
+            coinc: list[int] = []
+            if cod_v and cod_v in por_codigo_lista:
+                coinc.extend(por_codigo_lista[cod_v])
+            if creq and creq in por_req_lista:
+                coinc.extend(por_req_lista[creq])
+            if pid_u and pid_u in por_id:
+                coinc.append(por_id[pid_u])
+            if coinc:
+                etiq = creq or cod_v or pid
+                omitidos.append(etiq)
+                if protegidos_out is not None and any(es_proyecto_de_encargado(lista_exist[ix]) for ix in coinc):
+                    protegidos_out.append(etiq)
+                continue
+            copia_v = copy.deepcopy(p)
+            copia_v["cargado_por_encargado"] = False
+            indice["proyectos"].append(copia_v)
+            guardados.append(creq or pid)
+        if presentes and isinstance(indice.get("eliminados"), list):
+            indice["eliminados"] = [
+                e for e in indice["eliminados"]
+                if str(e.get("id") or "").strip().upper() not in presentes
+                and clave_requerimiento(e) not in presentes
+            ]
+        return guardados, omitidos
+
     idx_usados: set[int] = set()
-    for p in nuevos:
+
+    def elegir_mejor(idxs: list[int] | None, np: dict[str, Any]) -> int | None:
+        if not idxs:
+            return None
+        cr_n = clave_requerimiento(np)
+        id_n = str(np.get("id") or "").strip().upper()
+        mejor = None
+        mejor_punt = -1
+        for ix in idxs:
+            if ix in idx_usados:
+                continue
+            ep = lista_exist[ix]
+            punt = 0
+            if not es_entrada_fecha_corrupta(ep):
+                punt += 100
+            if cr_n and clave_requerimiento(ep) == cr_n:
+                punt += 40
+            if id_n and str(ep.get("id") or "").strip().upper() == id_n:
+                punt += 20
+            elif id_n and proyecto_contiene_id(ep, id_n):
+                punt += 10
+            if es_proyecto_de_encargado(ep):
+                punt += 5
+            if punt > mejor_punt:
+                mejor_punt = punt
+                mejor = ix
+        return mejor
+
+    # Modo encargado (Eckert, 11123): prevalece siempre y unifica duplicados
+    if es_carga_encargado:
+        ts_ahora = ahora_iso()
+        targets_por_codigo: dict[str, list[dict[str, Any]]] = {}
+        targets_por_req: dict[str, dict[str, Any]] = {}
+        actualizar_map: dict[int, dict[str, Any]] = {}
+        agregados: list[dict[str, Any]] = []
+
+        def reg_target(t: dict[str, Any], np: dict[str, Any]) -> None:
+            cod_t = normalizar_codigo(np.get("codigo")) if np.get("tiene_codigo") is not False else ""
+            cr_t = clave_requerimiento(np)
+            if cod_t:
+                targets_por_codigo.setdefault(cod_t, []).append(t)
+            if cr_t and cr_t not in targets_por_req:
+                targets_por_req[cr_t] = t
+
+        for p in lote_unico:
+            pid = p["id"]
+            pid_u = str(pid or "").strip().upper()
+            creq = clave_requerimiento(p)
+            cod_c = normalizar_codigo(p.get("codigo")) if p.get("tiene_codigo") is not False else ""
+            if pid_u:
+                presentes.add(pid_u)
+            if creq:
+                presentes.add(creq)
+            idx_prev = elegir_mejor(por_req_lista.get(creq), p) if creq else None
+            if idx_prev is None and pid_u and pid_u in por_id and por_id[pid_u] not in idx_usados:
+                idx_prev = por_id[pid_u]
+            if idx_prev is None and cod_c and cant_por_codigo.get(cod_c) == 1 and cod_c in por_codigo_lista:
+                pool = []
+                for ix in por_codigo_lista[cod_c]:
+                    if ix in idx_usados:
+                        continue
+                    epc = lista_exist[ix]
+                    ereq = clave_requerimiento(epc)
+                    es_bare = not limpiar_celda(epc.get("requerimiento")) or ereq == cod_c
+                    if not es_proyecto_de_encargado(epc) or es_entrada_fecha_corrupta(epc) or es_bare or (creq and ereq == creq):
+                        pool.append(ix)
+                idx_prev = elegir_mejor(pool, p)
+            etiq = creq or pid
+            if idx_prev is not None:
+                idx_usados.add(idx_prev)
+                prev = lista_exist[idx_prev]
+                cambio, mezclado, _, _ = fusionar_erp_proyecto(
+                    prev, p, ahora=ts_ahora,
+                    sobrescribir_encargado=True,
+                    usuario=usuario or p.get("subido_por", ""),
+                    legajo=leg_norm,
+                )
+                if cambio:
+                    actualizar_map[idx_prev] = mezclado
+                    guardados.append(etiq)
+                    reg_target({"tipo": "upd", "idx": idx_prev, "ref": mezclado, "cambiado": True, "etiq": etiq}, p)
+                else:
+                    omitidos.append(etiq)
+                    reg_target({"tipo": "upd", "idx": idx_prev, "ref": prev, "cambiado": False, "etiq": etiq}, p)
+            else:
+                copia_n = copy.deepcopy(p)
+                copia_n["cargado_por_encargado"] = True
+                agregados.append(copia_n)
+                guardados.append(etiq)
+                reg_target({"tipo": "add", "idx": None, "ref": copia_n, "cambiado": True, "etiq": etiq}, p)
+
+        # Pasada 2: unificar/absorber duplicados remanentes
+        absorber_idx: set[int] = set()
+        for ux, epu in enumerate(lista_exist):
+            if ux in idx_usados:
+                continue
+            u_id = str(epu.get("id") or "").strip().upper()
+            u_req = clave_requerimiento(epu)
+            u_cod = codigo_efectivo(epu)
+            u_corrupta = es_entrada_fecha_corrupta(epu)
+            u_bare = not limpiar_celda(epu.get("requerimiento")) or (bool(u_cod) and u_req == u_cod)
+            target = None
+            if u_cod and u_cod in targets_por_codigo:
+                cands_t = targets_por_codigo[u_cod]
+                debe_abs = u_corrupta or u_bare or (u_req in targets_por_req) or not es_proyecto_de_encargado(epu)
+                if debe_abs and not (u_id and u_id in presentes and not u_corrupta and es_proyecto_de_encargado(epu)):
+                    if u_req in targets_por_req:
+                        target = targets_por_req[u_req]
+                    else:
+                        u_fec = limpiar_celda(epu.get("fecha_requisicion")).upper()
+                        target = cands_t[0]
+                        for ct in cands_t:
+                            t_fec = limpiar_celda(ct["ref"].get("fecha_requisicion")).upper()
+                            if u_fec and t_fec and u_fec == t_fec:
+                                target = ct
+                                break
+            elif not u_cod and u_req and u_req != "NULL" and u_req in targets_por_req:
+                target = targets_por_req[u_req]
+            if target is None:
+                continue
+            if target["tipo"] == "upd" and not target["cambiado"]:
+                target["ref"] = copy.deepcopy(lista_exist[target["idx"]])
+                target["ref"]["cargado_por_encargado"] = True
+                actualizar_map[target["idx"]] = target["ref"]
+                target["cambiado"] = True
+                if target["etiq"] in omitidos:
+                    omitidos.remove(target["etiq"])
+                if target["etiq"] not in guardados:
+                    guardados.append(target["etiq"])
+            ids_abs = [epu["id"]] if epu.get("id") else []
+            ids_abs.extend(epu.get("ids_anteriores") or [])
+            _agregar_ids_anteriores(target["ref"], ids_abs)
+            _fusionar_historial_pdfs(target["ref"], epu)
+            target["ref"]["unificado_en"] = ts_ahora
+            absorber_idx.add(ux)
+            if unificados_out is not None:
+                unificados_out.append({
+                    "id": str(epu.get("id") or ""),
+                    "codigo": str(epu.get("codigo") or ""),
+                    "requerimiento": str(epu.get("requerimiento") or ""),
+                    "en_id": str(target["ref"].get("id") or ""),
+                })
+
+        for ix, obj in actualizar_map.items():
+            lista_exist[ix] = obj
+
+        lote_id = f"sync-{int(datetime.now(TZ_AR).timestamp())}"
+        papelera = list(indice.get("eliminados") or []) if isinstance(indice.get("eliminados"), list) else []
+        restantes: list[dict[str, Any]] = []
+        for ix, ep in enumerate(lista_exist):
+            if ix in absorber_idx:
+                continue
+            if eliminar_ausentes and presentes and ix not in idx_usados:
+                pid_u = str(ep.get("id") or "").strip().upper()
+                cr = clave_requerimiento(ep)
+                aliases_u = {str(a or "").strip().upper() for a in (ep.get("ids_anteriores") or []) if a}
+                if not ((pid_u and pid_u in presentes) or (cr and cr in presentes) or (aliases_u & presentes)):
+                    copia_b = copy.deepcopy(ep)
+                    copia_b["eliminado_en"] = ts_ahora
+                    copia_b["eliminado_por"] = usuario or ""
+                    copia_b["eliminado_legajo"] = leg_norm
+                    copia_b["motivo_eliminacion"] = "ausente_en_pdf_erp"
+                    copia_b["lote_eliminacion"] = lote_id
+                    papelera.append(copia_b)
+                    if eliminados_out is not None:
+                        eliminados_out.append(cr or str(ep.get("id") or ""))
+                    continue
+            restantes.append(ep)
+        restantes.extend(agregados)
+        indice["proyectos"] = restantes
+
+        activos_claves = set(presentes)
+        for p in restantes:
+            pu = str(p.get("id") or "").strip().upper()
+            if pu:
+                activos_claves.add(pu)
+            cr = clave_requerimiento(p)
+            if cr:
+                activos_claves.add(cr)
+            for a in (p.get("ids_anteriores") or []):
+                au = str(a or "").strip().upper()
+                if au:
+                    activos_claves.add(au)
+        papelera = [
+            e for e in papelera
+            if str(e.get("id") or "").strip().upper() not in activos_claves
+            and clave_requerimiento(e) not in activos_claves
+        ]
+        if papelera:
+            indice["eliminados"] = papelera[-40:]
+        else:
+            indice.pop("eliminados", None)
+        return guardados, omitidos
+
+    # Modo CLI interno sin legajo (mantenimiento / compatibilidad): fusiona ERP sin pisar obras de Eckert
+    codigos_unicos = {c: idxs[0] for c, idxs in por_codigo_lista.items() if len(idxs) == 1}
+    for p in lote_unico:
         pid = p["id"]
+        pid_u = str(pid or "").strip().upper()
         creq = clave_requerimiento(p)
-        if pid:
-            presentes.add(str(pid).strip().upper())
+        if pid_u:
+            presentes.add(pid_u)
         if creq:
             presentes.add(creq)
-        idx_prev = existentes_req.get(creq) if creq in existentes_req else existentes_id.get(pid)
+        idx_prev = elegir_mejor(por_req_lista.get(creq), p) if creq else None
+        if idx_prev is None and pid_u in por_id and por_id[pid_u] not in idx_usados:
+            idx_prev = por_id[pid_u]
         if idx_prev is None:
             cod_c = normalizar_codigo(p.get("codigo"))
             if cod_c and p.get("tiene_codigo") is not False and cod_c in codigos_unicos:
                 cand_i = codigos_unicos[cod_c]
-                cand_p = indice["proyectos"][cand_i]
+                cand_p = lista_exist[cand_i]
                 if (not limpiar_celda(p.get("requerimiento")) or not limpiar_celda(cand_p.get("requerimiento"))) and cand_i not in idx_usados:
                     idx_prev = cand_i
         if idx_prev is not None:
             idx_usados.add(idx_prev)
-            prev = indice["proyectos"][idx_prev]
-            if not es_carga_encargado and es_proyecto_de_encargado(prev):
+            prev = lista_exist[idx_prev]
+            if es_proyecto_de_encargado(prev):
                 etiq_p = creq or pid
                 omitidos.append(etiq_p)
                 if protegidos_out is not None:
                     protegidos_out.append(etiq_p)
                 continue
-            if not sobrescribir or es_carga_encargado:
-                if actualizar_erp or es_carga_encargado:
+            if not sobrescribir:
+                if actualizar_erp:
                     cambio, mezclado, _, _ = fusionar_erp_proyecto(
-                        prev, p,
-                        sobrescribir_encargado=es_carga_encargado,
+                        prev, p, sobrescribir_encargado=False,
                         usuario=usuario or p.get("subido_por", ""),
                         legajo=legajo or p.get("subido_legajo", ""),
                     )
                     if cambio:
-                        indice["proyectos"][idx_prev] = mezclado
+                        lista_exist[idx_prev] = mezclado
                         guardados.append(creq or pid)
                         continue
                 omitidos.append(creq or pid)
                 continue
             p["pdf_version"] = int(prev.get("pdf_version") or 1) + (1 if reiniciar_corte else 0)
             p["corte_en"] = ahora_iso() if reiniciar_corte else str(prev.get("corte_en") or "")
-            p["cargado_por_encargado"] = es_carga_encargado or es_encargado(p.get("subido_legajo"))
-            hist = list(prev.get("historial_pdfs") or [])
-            if prev.get("archivo_pdf") and (prev.get("archivo_pdf") != p.get("archivo_pdf") or reiniciar_corte):
-                hist.append({
-                    "archivo_pdf": prev.get("archivo_pdf"),
-                    "pdf_version": prev.get("pdf_version", 1),
-                    "subido_en": prev.get("subido_en", ""),
-                    "subido_por": prev.get("subido_por", ""),
-                })
-            if hist:
-                p["historial_pdfs"] = hist[-20:]
-            indice["proyectos"][idx_prev] = p
-            existentes_id[pid] = idx_prev
-            if creq:
-                existentes_req[creq] = idx_prev
+            p["cargado_por_encargado"] = es_encargado(p.get("subido_legajo"))
+            _fusionar_historial_pdfs(p, prev)
+            lista_exist[idx_prev] = p
             guardados.append(creq or pid)
         else:
-            if es_carga_encargado:
-                p["cargado_por_encargado"] = True
-            indice["proyectos"].append(p)
-            pos = len(indice["proyectos"]) - 1
-            existentes_id[pid] = pos
-            if creq:
-                existentes_req[creq] = pos
+            lista_exist.append(p)
             guardados.append(creq or pid)
 
-    # Quitar de la papelera cualquier obra que volvió a aparecer en el PDF
     if presentes and isinstance(indice.get("eliminados"), list):
         indice["eliminados"] = [
             e for e in indice["eliminados"]
             if str(e.get("id") or "").strip().upper() not in presentes
             and clave_requerimiento(e) not in presentes
         ]
-
-    # Si es un PDF completo de obras aprobadas, mover las ausentes a eliminados (deshacer)
     if eliminar_ausentes and presentes:
-        import copy
         ts = ahora_iso()
         lote_id = f"sync-{int(datetime.now(TZ_AR).timestamp())}"
         papelera = list(indice.get("eliminados") or []) if isinstance(indice.get("eliminados"), list) else []
         restantes = []
-        for idx_p, p in enumerate(indice["proyectos"]):
+        for idx_p, p in enumerate(lista_exist):
             pid_u = str(p.get("id") or "").strip().upper()
             cr = clave_requerimiento(p)
             if idx_p in idx_usados or (pid_u and pid_u in presentes) or (cr and cr in presentes):
                 restantes.append(p)
                 continue
-            if not es_carga_encargado and es_proyecto_de_encargado(p):
+            if es_proyecto_de_encargado(p):
                 restantes.append(p)
                 if protegidos_out is not None:
                     protegidos_out.append(cr or p.get("id") or "")
@@ -958,7 +1313,6 @@ def fusionar_proyectos(
         if papelera:
             indice["eliminados"] = papelera[-40:]
     return guardados, omitidos
-
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Indexa PDFs/Excel de proyectos en proyectos/indice.json")
@@ -997,6 +1351,10 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help()
         return 1
 
+    if args.legajo and not puede_cargar_proyectos(args.legajo):
+        print(f"ERROR: legajo {args.legajo} no autorizado para cargar proyectos (solo 11123 Eckert y 10246 Vera).", file=sys.stderr)
+        return 4
+
     ruta = Path(args.archivo).resolve()
     if not ruta.exists():
         print(f"ERROR: no existe {ruta}", file=sys.stderr)
@@ -1033,6 +1391,7 @@ def main(argv: list[str] | None = None) -> int:
     indice = leer_indice()
     bajas: list[str] = []
     protegidos: list[str] = []
+    unificados: list[dict[str, str]] = []
     guardados, omitidos = fusionar_proyectos(
         indice, nuevos,
         sobrescribir=args.sobrescribir,
@@ -1042,13 +1401,16 @@ def main(argv: list[str] | None = None) -> int:
         legajo=args.legajo,
         eliminados_out=bajas,
         protegidos_out=protegidos,
+        unificados_out=unificados,
     )
-    if guardados or bajas:
+    if guardados or bajas or unificados:
         guardar_indice(indice)
-    msg = f"Guardados (nuevos/act. ERP): {guardados} · Omitidos (sin cambios): {omitidos}"
+    msg = f"Guardados (nuevos/act.): {guardados} · Omitidos: {omitidos}"
+    if unificados:
+        msg += f" · Unificados: {[u['id'] + '->' + u['en_id'] for u in unificados]}"
     if protegidos:
         msg += f" · Protegidos (encargado almacén): {protegidos}"
-    if args.sincronizar:
+    if args.sincronizar and not es_carga_solo_nuevos(args.legajo):
         msg += f" · Bajas (ausentes en PDF): {bajas}"
     print(msg)
     return 0

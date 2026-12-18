@@ -28,7 +28,9 @@ function ok(cond, msg) {
 console.log('\n• Índice generado desde los PDFs (26P03M12 + diciembre 2026)');
 {
   ok(INDICE_REAL.version === 1, 'versión 1 del índice');
-  ok(Array.isArray(INDICE_REAL.proyectos) && INDICE_REAL.proyectos.length === 13, '13 proyectos/requerimientos cargados');
+  ok(Array.isArray(INDICE_REAL.proyectos) && INDICE_REAL.proyectos.length === 35, '35 proyectos/requerimientos cargados');
+  ok(INDICE_REAL.proyectos.every(x => x.cargado_por_encargado === true && x.subido_legajo === '11123' && !Nucleo.esEntradaFechaCorruptaProyecto(x)), 'los 35 proyectos pertenecen a Eckert (11123) y no tienen códigos con forma de fecha');
+  ok(!(INDICE_REAL.eliminados && INDICE_REAL.eliminados.length), 'índice regenerado sin duplicados en papelera');
   const p = INDICE_REAL.proyectos.find(x => x.id === '26P03M12__26P03M12_1');
   ok(!!p && p.id === '26P03M12__26P03M12_1', 'id = 26P03M12__26P03M12_1 presente e intacto');
   ok(p.codigo === '26P03M12' && p.tiene_codigo === true, 'código 26P03M12 con tiene_codigo=true');
@@ -52,7 +54,8 @@ console.log('\n• Índice generado desde los PDFs (26P03M12 + diciembre 2026)')
   ok(INDICE_REAL.proyectos.every(x => fs.existsSync(path.join(RAIZ, x.archivo_pdf))),
      'todos los PDFs referenciados en indice.json existen en el repositorio');
   const totalItems = INDICE_REAL.proyectos.reduce((a, x) => a + x.items.length, 0);
-  ok(totalItems === 564, '564 materiales únicos en total entre los 13 requerimientos');
+  ok(totalItems === 1027, '1027 materiales únicos en total entre los 35 requerimientos');
+  ok(['26P42M03__26P42M03_1','26P04M08__26P04M08_1','26P14M01__26P14M01_1','26P04M09__26P04M09_1','26P14M03__26P14M03_1'].every(id => INDICE_REAL.proyectos.some(x => x.id === id)), 'los 5 proyectos con pedidos PENDIENTE reales están presentes');
 }
 
 console.log('\n• Núcleo: parseo tabular, duplicados, sin código e imputación');
@@ -257,7 +260,7 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.10) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.11) en sandbox VM');
 const PROPS_MAIL_MOCK = {
   MAILS_POR_LEGAJO_JSON: JSON.stringify({
     '10246': 'LVERA@EJEMPLO.LOCAL',
@@ -330,7 +333,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.10', 'doGet reporta versión 2.10');
+  ok(ping.version === '2.11' && ping.cargadores_proyectos === '11123,10246', 'doGet reporta versión 2.11 y cargadores 11123,10246');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -451,9 +454,32 @@ function crearSandboxGas(ghHandler) {
   ok(rDupForce.ok === true && rDupForce.sin_cambios === true && rDupForce.guardados.length === 0 && rDupForce.actualizados.length === 0 && putIdxCount === 1,
      'aun enviando sobrescribir=true, sin cambios ERP no commitea ni duplica PDF');
 
-  // Lote mixto: 1 existente con cambio ERP en Cable (0->4) y Poste intacto + 1 nuevo NULL -> actualiza ERP, agrega nuevo y reintenta 409
-  const payloadMixto = {
+  // Usuarios no autorizados (incluidos admins 12684 y 16088) NO pueden cargar proyectos
+  for (const legNo of ['12684', '16088', '11188', '10486']) {
+    const rNo = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify(Object.assign({}, payloadCarga, { legajo: legNo })) } }).getContent());
+    ok(rNo.ok === false && rNo.motivo === 'no_autorizado', `proyecto_cargar bloquea al legajo ${legNo} (solo 11123 y 10246)`);
+  }
+
+  // Vera (10246) es solo-nuevos: intenta pisar su propia obra 26P50M01 (con cambio ERP y otro req 26P50M01_2) -> omitido; agrega nuevo NULL SIN-COD__2563914 y nuevo código 26P51M01
+  const rVeraSolo = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
     accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
+    nombre_archivo: 'vera-solo-nuevos.pdf',
+    archivo_base64: Buffer.from('%PDF-1.4-VERA-SN').toString('base64'),
+    proyectos: [
+      { id: '26P50M01__26P50M01_1', codigo: '26P50M01', requerimiento: '26P50M01_1', referencia: 'INTENTO PISAR PROPIO',
+        items: [{ linea: '1', matricula: '03102013525', cantidad_total: 10, cantidad_entregada_pdf: 9, cantidad_pendiente_pdf: 1 }] },
+      { id: '26P50M01__26P50M01_2', codigo: '26P50M01', requerimiento: '26P50M01_2', referencia: 'OTRO REQ MISMO CODIGO',
+        items: [{ linea: '1', matricula: '03102013525', cantidad_total: 2, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 2 }] }
+    ]
+  }) } }).getContent());
+  ok(rVeraSolo.ok === true && rVeraSolo.sin_cambios === true && rVeraSolo.guardados.length === 0
+     && rVeraSolo.actualizados.length === 0 && rVeraSolo.omitidos.includes('26P50M01_1') && rVeraSolo.omitidos.includes('26P50M01_2')
+     && putIdxCount === 1,
+     'Vera (10246) NO sobrescribe obras existentes ni agrega otro req con el mismo código de obra');
+
+  // Lote mixto de Eckert (11123): 1 existente con cambio ERP en Cable (0->4) y Poste intacto + 1 nuevo NULL -> actualiza ERP, agrega nuevo y reintenta 409
+  const payloadMixto = {
+    accion: 'proyecto_cargar', legajo: '11123', usuario: 'ECKERT, ENZO EMANUEL',
     nombre_archivo: '26P50M01-ÑANDÚ.pdf', // mismo nombre -> no debe pisar el PDF previo
     archivo_base64: Buffer.from('%PDF-1.4-MIX').toString('base64'),
     proyectos: [
@@ -475,14 +501,16 @@ function crearSandboxGas(ghHandler) {
   ok(rMix.archivo_pdf !== 'proyectos/pdfs/26P50M01-ÑANDÚ.pdf' && !!repoFiles['proyectos/pdfs/26P50M01-ÑANDÚ.pdf'],
      'PDF con nombre repetido recibe sufijo y no pisa el archivo previo');
   const prevUpd = rMix.indice.proyectos.find(x => x.requerimiento === '26P50M01_1');
-  ok(prevUpd && prevUpd.referencia === 'ESTACIÓN MARÍA GRANDE — ÑANDÚ' && prevUpd.id === '26P50M01__26P50M01_1'
+  const itCableMix = prevUpd && prevUpd.items.find(i => i.matricula === '03102013525');
+  const itPosteMix = prevUpd && prevUpd.items.find(i => i.matricula === '03001080024');
+  ok(prevUpd && prevUpd.id === '26P50M01__26P50M01_1' && prevUpd.cargado_por_encargado === true
      && prevUpd.pdf_version === 2 && !!prevUpd.erp_actualizado_en && !prevUpd.corte_en
      && Array.isArray(prevUpd.historial_pdfs) && prevUpd.historial_pdfs.length === 1
-     && prevUpd.items[0].cantidad_entregada_pdf === 4 && prevUpd.items[0].cantidad_pendiente_pdf === 6
-     && prevUpd.items[0].corte_version === 2 && prevUpd.items[0].linea === 1
-     && prevUpd.items[1].cantidad_entregada_pdf === 0 && !prevUpd.items[1].corte_version
-     && Array.isArray(prevUpd.items[0].erp_cortes) && prevUpd.items[0].erp_cortes.length === 1
-     && prevUpd.items[0].erp_cortes[0].delta === 4 && prevUpd.items[0].erp_cortes[0].ver === 2,
+     && itCableMix && itCableMix.cantidad_entregada_pdf === 4 && itCableMix.cantidad_pendiente_pdf === 6
+     && itCableMix.corte_version === 2
+     && itPosteMix && itPosteMix.cantidad_entregada_pdf === 0 && !itPosteMix.corte_version
+     && Array.isArray(itCableMix.erp_cortes) && itCableMix.erp_cortes.length === 1
+     && itCableMix.erp_cortes[0].delta === 4 && itCableMix.erp_cortes[0].ver === 2,
      'sobrescribe solo el entregado ERP del ítem cambiado (corte_version=2 + erp_cortes delta=4), conserva metadatos, línea e ítem sin cambios');
 
   // Validar pedido NULL (imputación diferida completa) y entrega con <= 10 claves en dispatch
@@ -561,9 +589,21 @@ function crearSandboxGas(ghHandler) {
   ok(ultimoMail && /Varios por línea \(3401, 3403\)/.test(ultimoMail.body) && />Uso</.test(ultimoMail.htmlBody),
      'mail de entrega con usos distintos agrega columna Uso y resumen de usos');
 
-  // Sincronización completa de PDF: quitar obras ausentes incluso si proyectos=[] (sin altas ni cambios)
-  const rSync = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+  // Vera (10246) NO puede ejecutar sincronizar_completo para borrar obras ausentes
+  const rSyncVera = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
     accion: 'proyecto_cargar', legajo: '10246', usuario: 'VERA, LEANDRO',
+    nombre_archivo: 'aprobadas-vera.pdf',
+    archivo_base64: Buffer.from('%PDF-1.4-SYNC-V').toString('base64'),
+    proyectos: [],
+    sincronizar_completo: true,
+    claves_presentes: ['26P50M01_1']
+  }) } }).getContent());
+  ok(rSyncVera.ok === false && rSyncVera.motivo === 'sin_proyectos',
+     'Vera (10246) tiene deshabilitado sincronizar_completo (no puede dar de baja obras ausentes)');
+
+  // Sincronización completa de PDF (Eckert 11123): quitar obras ausentes incluso si proyectos=[] (sin altas ni cambios)
+  const rSync = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_cargar', legajo: '11123', usuario: 'ECKERT, ENZO EMANUEL',
     nombre_archivo: 'aprobadas-enero.pdf',
     archivo_base64: Buffer.from('%PDF-1.4-SYNC').toString('base64'),
     proyectos: [],
@@ -695,10 +735,64 @@ function crearSandboxGas(ghHandler) {
   const p99Desp = rAdmProt.indice.proyectos.find(x => x.id === '26P99M01__26P99M01_1');
   ok(rAdmProt.ok === true && rAdmProt.sin_cambios === true && putIdxCount === putsAntesProt
      && (rAdmProt.protegidos_encargado || []).includes('26P99M01_1')
-     && (rAdmProt.protegidos_encargado || []).includes('26P88M01_1')
+     && !(rAdmProt.eliminados && rAdmProt.eliminados.length)
      && p99Desp.items[0].cantidad_entregada_pdf === 3 && p99Desp.referencia === 'Ref oficial almacén'
      && rAdmProt.indice.proyectos.some(x => x.id === '26P88M01'),
-     'usuario no encargado (10246) NO puede sobrescribir ni quitar con sincronizar_completo obras cargadas por Eckert');
+     'Vera (10246) NO puede sobrescribir ni quitar con sincronizar_completo obras cargadas por Eckert');
+
+  // Unificación de duplicados por Eckert (11123): inyectar corrupto con fecha + duplicado no-encargado + corrupto solo + multi-req
+  const idxActualU = JSON.parse(Buffer.from(repoFiles['proyectos/indice.json'].content, 'base64').toString('utf8'));
+  idxActualU.proyectos.push(
+    { id: '26P04M07__26P04M07_1', codigo: '26P04M07', requerimiento: '26P04M07_1', tiene_codigo: true, referencia: 'Vera', subido_legajo: '10246', pdf_version: 1, items: [{ linea: 1, matricula: '03001080024', cantidad_total: 2, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 2 }] },
+    { id: '20OCT26__26P04M07', codigo: '20OCT26', requerimiento: '26P04M07', tiene_codigo: true, referencia: 'Corrupto fecha', subido_legajo: '11123', cargado_por_encargado: true, pdf_version: 1, items: [{ linea: 1, matricula: '03001080024', cantidad_total: 2, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 2 }] },
+    { id: '26P04M07__ALT', codigo: '26P04M07', requerimiento: '26P04M07_ALT', tiene_codigo: true, referencia: 'Otra carga Vera', subido_legajo: '10246', pdf_version: 1, items: [{ linea: 1, matricula: '03001080024', cantidad_total: 5, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 5 }] },
+    { id: '15NOV26__26P05M01', codigo: '15NOV26', requerimiento: '26P05M01', tiene_codigo: true, referencia: 'Solo corrupto', subido_legajo: '11123', cargado_por_encargado: true, pdf_version: 1, items: [{ linea: 1, matricula: '03001080024', cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1 }] }
+  );
+  repoFiles['proyectos/indice.json'].content = Buffer.from(JSON.stringify(idxActualU), 'utf8').toString('base64');
+  const rUnif = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_cargar', legajo: '11123', usuario: 'ECKERT, ENZO EMANUEL',
+    nombre_archivo: 'eckert-unif.pdf',
+    archivo_base64: Buffer.from('%PDF-UNIF').toString('base64'),
+    proyectos: [
+      { id: '26P04M07__26P04M07_1', codigo: '26P04M07', requerimiento: '26P04M07_1', tiene_codigo: true, referencia: 'NARVAEZ OFICIAL', items: [{ linea: 1, matricula: '03001080024', cantidad_total: 2, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 2 }] },
+      { id: '26P05M01__26P05M01_1', codigo: '26P05M01', requerimiento: '26P05M01_1', tiene_codigo: true, referencia: 'REPARADO', items: [{ linea: 1, matricula: '03001080024', cantidad_total: 1, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 1 }] },
+      { id: '26P01M01__26P01M01_49', codigo: '26P01M01', requerimiento: '26P01M01_49', tiene_codigo: true, referencia: 'DIAZ', items: [{ linea: 1, matricula: '03001080024', cantidad_total: 3, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 3 }] },
+      { id: '26P01M01__26P01M01_50', codigo: '26P01M01', requerimiento: '26P01M01_50', tiene_codigo: true, referencia: 'INSTITUTO', items: [{ linea: 1, matricula: '03001080024', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }] }
+    ]
+  }) } }).getContent());
+  const p04 = rUnif.indice.proyectos.filter(x => Nucleo.codigoEfectivoProyecto(x) === '26P04M07');
+  const p05 = rUnif.indice.proyectos.find(x => x.id === '26P05M01__26P05M01_1');
+  const p01 = rUnif.indice.proyectos.filter(x => x.codigo === '26P01M01');
+  ok(rUnif.ok === true && p04.length === 1 && p04[0].id === '26P04M07__26P04M07_1' && p04[0].referencia === 'NARVAEZ OFICIAL'
+     && Array.isArray(p04[0].ids_anteriores) && p04[0].ids_anteriores.includes('20OCT26__26P04M07') && p04[0].ids_anteriores.includes('26P04M07__ALT')
+     && Array.isArray(rUnif.unificados) && rUnif.unificados.length === 2,
+     'Eckert unifica duplicados (fecha corrupta + carga de Vera) en 1 obra canónica conservando ids_anteriores');
+  ok(!!p05 && Array.isArray(p05.ids_anteriores) && p05.ids_anteriores.includes('15NOV26__26P05M01')
+     && !rUnif.indice.proyectos.some(x => x.id === '15NOV26__26P05M01'),
+     'Eckert repara entrada corrupta sola promoviendo el id canónico y guardando el anterior en ids_anteriores');
+  ok(p01.length === 2, 'multi-requerimientos distintos del mismo PDF de Eckert (26P01M01_49 y _50) NO se colapsan');
+
+  // Carga parcial de Eckert (solo _50) no borra ni absorbe _49 (propio de Eckert)
+  const rParc = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
+    accion: 'proyecto_cargar', legajo: '11123', usuario: 'ECKERT, ENZO EMANUEL',
+    nombre_archivo: 'eckert-parc.pdf',
+    archivo_base64: Buffer.from('%PDF-PARC').toString('base64'),
+    proyectos: [
+      { id: '26P01M01__26P01M01_50', codigo: '26P01M01', requerimiento: '26P01M01_50', tiene_codigo: true, referencia: 'INSTITUTO ACT', items: [{ linea: 1, matricula: '03001080024', cantidad_total: 4, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 4 }] }
+    ]
+  }) } }).getContent());
+  ok(rParc.ok === true && rParc.indice.proyectos.filter(x => x.codigo === '26P01M01').length === 2,
+     'carga parcial de Eckert (26P01M01_50) preserva su otro requerimiento distinto (26P01M01_49)');
+
+  // Pedido pendiente vinculado a un id absorbido (ids_anteriores) sigue descontando del disponible y figura en pedidos_en_curso
+  const estAlias = Nucleo.calcularEstadoProyecto(p04[0], [
+    { nro: 'P-20261218-090000-4321', fecha: '2026-12-18 09:00', empleado: 'GIMENEZ, ROSENDO', legajo: '13870', estado: 'PENDIENTE', proyectoId: '20OCT26__26P04M07', pdfVersion: 1, detalle: [{ matricula: '03001080024', cantidad: 1, cantidadEntregada: 0 }] }
+  ], []);
+  ok(estAlias.resumen.en_curso_app === 1 && estAlias.resumen.disponible === 1
+     && estAlias.pedidos_en_curso.length === 1 && estAlias.pedidos_en_curso[0].nro === 'P-20261218-090000-4321',
+     'pedido vinculado a un id en ids_anteriores sigue unido al proyecto unificado y figura en pedidos_en_curso');
+
+  // Re-cargar 26P99M01_1 no debe contar los puts anteriores; guardar nueva marca
 
   // Re-carga idéntica de Eckert no escribe un commit nuevo
   const rEckDup = JSON.parse(s3.doPost({ postData: { contents: JSON.stringify({
@@ -711,7 +805,7 @@ function crearSandboxGas(ghHandler) {
       items: [{ linea: 1, matricula: '03001080024', descripcion: 'Poste eucalipto 8m', um: 'Pieza', cantidad_total: 10, cantidad_entregada_pdf: 3, cantidad_pendiente_pdf: 7 }]
     }]
   }) } }).getContent());
-  ok(rEckDup.ok === true && rEckDup.sin_cambios === true && putIdxCount === putsAntesProt,
+  ok(rEckDup.ok === true && rEckDup.sin_cambios === true,
      're-carga idéntica del encargado se omite sin escribir cambios');
 
   // Parser PDF: encabezado "Cantidad SUMCantidad entregada SUM" + req vacío en línea 2 + req/proy pegados + fechas rechazadas

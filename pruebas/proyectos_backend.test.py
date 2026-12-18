@@ -365,12 +365,20 @@ def correr():
                and len(p_upd["items"]) == 3 and p_upd["items"][2]["linea"] == 3 and p_upd["items"][2].get("corte_version") == 2,
                "fusionar_proyectos sobrescribe ERP solo en ítems cambiados (corte_version=2), conserva metadatos e ítem intacto y agrega nuevos ítems")
 
-            # 12b) fusionar_proyectos con eliminar_ausentes=True (PDF completo de obras aprobadas)
+            # 12b) fusionar_proyectos con eliminar_ausentes=True (solo Eckert 11123 puede dar bajas; Vera 10246 no)
+            bajas_vera = []
+            pproy.fusionar_proyectos(
+                idx_m,
+                [{"id": "SIN-COD__2563914", "requerimiento": "2563914", "items": []}],
+                eliminar_ausentes=True, usuario="VERA", legajo="10246", eliminados_out=bajas_vera,
+            )
+            ok(bajas_vera == [] and len(idx_m["proyectos"]) == 2,
+               "fusionar_proyectos: Vera (10246) NO elimina obras ausentes aunque eliminar_ausentes=True")
             bajas_sync = []
             g_s, om_s = pproy.fusionar_proyectos(
                 idx_m,
                 [{"id": "SIN-COD__2563914", "requerimiento": "2563914", "items": []}],
-                eliminar_ausentes=True, usuario="VERA", legajo="10246", eliminados_out=bajas_sync,
+                eliminar_ausentes=True, usuario="ECKERT, ENZO EMANUEL", legajo="11123", eliminados_out=bajas_sync,
             )
             ok(bajas_sync == ["26P03M12_1"] and len(idx_m["proyectos"]) == 1
                and idx_m["proyectos"][0]["id"] == "SIN-COD__2563914"
@@ -600,6 +608,49 @@ def correr():
                "fusionar_proyectos: admin no encargado no puede sobrescribir ni eliminar obra de Eckert")
             ok(pproy.normalizar_codigo("20-jul-26") == "" and pproy.normalizar_codigo("20JUL26") == "" and pproy.normalizar_codigo("26P14M01") == "26P14M01",
                "normalizar_codigo rechaza fechas compactas/separadas y acepta códigos de obra")
+
+            # 20) v2.11: permisos estrictos (solo 11123 y 10246), Vera solo-nuevos por código, Eckert unifica e ids_anteriores en procesar_pedido
+            bloqueo_ok = True
+            for leg_no in ("12684", "16088", "11188", "10486"):
+                try:
+                    pproy.fusionar_proyectos({"version": 1, "proyectos": []}, [], legajo=leg_no)
+                    bloqueo_ok = False
+                except PermissionError:
+                    pass
+            ok(bloqueo_ok, "fusionar_proyectos rechaza con PermissionError a 12684, 16088, 11188 y 10486")
+            rc_cli = pproy.main([str(pdf_muestra), "--legajo", "12684", "--solo-mostrar"])
+            ok(rc_cli == 4, "CLI procesar_proyectos.py devuelve rc=4 para legajo no autorizado")
+
+            idx_v = {"version": 1, "proyectos": [{
+                "id": "26P70M01__26P70M01_1", "codigo": "26P70M01", "requerimiento": "26P70M01_1",
+                "tiene_codigo": True, "subido_legajo": "10246", "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 5, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 5}],
+            }]}
+            gv, omv = pproy.fusionar_proyectos(idx_v, [
+                {"id": "26P70M01__26P70M01_2", "codigo": "26P70M01", "requerimiento": "26P70M01_2", "tiene_codigo": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 9, "cantidad_entregada_pdf": 4, "cantidad_pendiente_pdf": 5}]},
+                {"id": "26P71M01__26P71M01_1", "codigo": "26P71M01", "requerimiento": "26P71M01_1", "tiene_codigo": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 2, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 2}]},
+            ], legajo="10246", usuario="VERA")
+            ok(gv == ["26P71M01_1"] and omv == ["26P70M01_2"] and len(idx_v["proyectos"]) == 2
+               and idx_v["proyectos"][0]["items"][0]["cantidad_total"] == 5,
+               "Vera (10246) solo agrega código nuevo (26P71M01) y omite cualquier otro req de código existente (26P70M01)")
+
+            idx_u = {"version": 1, "proyectos": [
+                {"id": "26P80M01__26P80M01_1", "codigo": "26P80M01", "requerimiento": "26P80M01_1", "tiene_codigo": True, "subido_legajo": "10246", "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 4, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 4}]},
+                {"id": "20OCT26__26P80M01", "codigo": "20OCT26", "requerimiento": "26P80M01", "tiene_codigo": True, "subido_legajo": "11123", "cargado_por_encargado": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 4, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 4}]},
+            ]}
+            unif_py = []
+            pproy.fusionar_proyectos(idx_u, [
+                {"id": "26P80M01__26P80M01_1", "codigo": "26P80M01", "requerimiento": "26P80M01_1", "tiene_codigo": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 4, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 4}]},
+            ], legajo="11123", usuario="ECKERT", unificados_out=unif_py)
+            ok(len(idx_u["proyectos"]) == 1 and len(unif_py) == 1
+               and idx_u["proyectos"][0]["id"] == "26P80M01__26P80M01_1"
+               and "20OCT26__26P80M01" in (idx_u["proyectos"][0].get("ids_anteriores") or []),
+               "Eckert (11123) unifica duplicado fecha corrupta en Python y preserva ids_anteriores")
+            ok(pp.buscar_proyecto_en_indice({"26P80M01__26P80M01_1": idx_u["proyectos"][0]}, "20OCT26__26P80M01") is idx_u["proyectos"][0],
+               "procesar_pedido.buscar_proyecto_en_indice resuelve alias desde ids_anteriores")
+            idx_c = {"version": 1, "proyectos": [{"id": "15NOV26__26P85M01", "codigo": "15NOV26", "requerimiento": "26P85M01", "tiene_codigo": True, "subido_legajo": "11123", "cargado_por_encargado": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 1, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 1}]}]}
+            pproy.fusionar_proyectos(idx_c, [{"id": "26P85M01__26P85M01_1", "codigo": "26P85M01", "requerimiento": "26P85M01_1", "tiene_codigo": True, "items": [{"linea": 1, "matricula": "00000000001", "cantidad_total": 1, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 1}]}], legajo="11123", usuario="ECKERT")
+            ok(len(idx_c["proyectos"]) == 1 and idx_c["proyectos"][0]["id"] == "26P85M01__26P85M01_1" and "15NOV26__26P85M01" in (idx_c["proyectos"][0].get("ids_anteriores") or []),
+               "Eckert (11123) promueve id canónico al reparar entrada corrupta sola y guarda el anterior en ids_anteriores")
 
 
 

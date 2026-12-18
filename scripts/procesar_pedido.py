@@ -258,8 +258,23 @@ def asegurar_columnas(ws, nombres):
     return cab
 
 
+def ids_proyecto_set(proyecto: dict | None) -> set[str]:
+    """Devuelve en mayúsculas el id canónico y los ids_anteriores absorbidos al unificar."""
+    if not isinstance(proyecto, dict):
+        return set()
+    res: set[str] = set()
+    pid = str(proyecto.get("id") or "").strip().upper()
+    if pid:
+        res.add(pid)
+    for alias in (proyecto.get("ids_anteriores") or []):
+        a = str(alias or "").strip().upper()
+        if a:
+            res.add(a)
+    return res
+
+
 def cargar_indice_proyectos() -> dict[str, dict]:
-    """Lee proyectos/indice.json y devuelve {id: proyecto}."""
+    """Lee proyectos/indice.json y devuelve {id: proyecto} (un único registro por obra)."""
     if not INDICE_PROYECTOS.exists():
         return {}
     try:
@@ -270,6 +285,20 @@ def cargar_indice_proyectos() -> dict[str, dict]:
         return {str(p.get("id") or "").strip(): p for p in lista if isinstance(p, dict) and p.get("id")}
     except Exception:
         return {}
+
+
+def buscar_proyecto_en_indice(indice: dict[str, dict], proyecto_id: str) -> dict | None:
+    """Busca un proyecto por id exacto o por alias en ids_anteriores."""
+    pid = str(proyecto_id or "").strip()
+    if not pid or not indice:
+        return None
+    if pid in indice:
+        return indice[pid]
+    pid_u = pid.upper()
+    for p in indice.values():
+        if pid_u in ids_proyecto_set(p):
+            return p
+    return None
 
 
 def armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra, imp_completa: bool = False) -> str:
@@ -286,7 +315,7 @@ def armar_imputacion_pendiente(cuenta, centro_costo, ubicacion, obra, imp_comple
 
 def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
     """Misma regla de saldos que Nucleo.calcularEstadoProyecto (evita duplicados)."""
-    pid = str(proyecto.get("id") or "").strip()
+    ids_validos = ids_proyecto_set(proyecto)
     pdf_version = a_entero(proyecto.get("pdf_version"), 1) or 1
     corte_en = str(proyecto.get("corte_en") or "").strip()
 
@@ -295,7 +324,8 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
 
     meta_pedidos = {}
     for p in pedidos:
-        if str(p.get("PROYECTO_ID") or "").strip() != pid:
+        p_pid = str(p.get("PROYECTO_ID") or "").strip().upper()
+        if not p_pid or p_pid not in ids_validos:
             continue
         est = str(p.get("ESTADO") or "PENDIENTE").strip().upper()
         if est == "ANULADO":
@@ -733,7 +763,7 @@ def validar_pedido(datos, wb, maestro):
     proyecto_id = re.sub(r"\s+", " ", str(datos.get("proyecto_id") or "")).strip()[:120]
     proyecto_referencia = re.sub(r"\s+", " ", str(datos.get("proyecto_referencia") or "")).strip()[:200]
     pdf_version = a_entero(datos.get("pdf_version"), 1) or 1
-    proyecto_info = cargar_indice_proyectos().get(proyecto_id) if proyecto_id else None
+    proyecto_info = buscar_proyecto_en_indice(cargar_indice_proyectos(), proyecto_id) if proyecto_id else None
     proyecto_items_map = {}
     if proyecto_info:
         for pit in (proyecto_info.get("items") or []):
@@ -1393,7 +1423,7 @@ def registrar_entrega(datos):
     if estado_actual == "PENDIENTE" and "PDF_VERSION" in cabecera and "PROYECTO_ID" in cabecera:
         pid_reg = str(reg.get("PROYECTO_ID") or "").strip()
         if pid_reg:
-            p_info = cargar_indice_proyectos().get(pid_reg)
+            p_info = buscar_proyecto_en_indice(cargar_indice_proyectos(), pid_reg)
             if p_info:
                 ver_act = int(p_info.get("pdf_version") or 1)
                 ver_ped = a_entero(reg.get("PDF_VERSION"), 1) or 1

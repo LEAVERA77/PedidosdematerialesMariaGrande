@@ -32,7 +32,8 @@ const GH_TOKEN = 'github_pat_11AWQIPGA0FOqgYwLpQi6i_uHn8rOBwShZDlTCgasdo49n1DY2O
 const SPREADSHEET_ID = '';   // opcional (respaldo + planes + login del lado del servidor)
 
 const ADMIN_LEGAJOS = ['12684', '16088', '10246']; // mismos administradores que la app
-const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro
+const ENCARGADO_LEGAJOS = ['11123'];               // ECKERT, ENZO EMANUEL · encargado de suministro (prevalece y unifica)
+const CARGA_PROYECTOS_SOLO_NUEVOS_LEGAJOS = ['10246']; // VERA, LEANDRO FEDERICO · solo agrega obras nuevas (por código)
 
 /**
  * SUPERVISORES (solo consulta)
@@ -404,9 +405,10 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'Pedido de Materiales - Almacén María Grande',
-    version: '2.10',
+    version: '2.11',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
+    cargadores_proyectos: ENCARGADO_LEGAJOS.concat(CARGA_PROYECTOS_SOLO_NUEVOS_LEGAJOS).join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
     mails_configurados: Object.keys(cfgMails.mapa).length,
     destinatarios_pedido_cantidad: cfgMails.almacen.length,
@@ -438,6 +440,16 @@ function puedeVerTodos_(legajo) {
 
 function esEncargado_(legajo) {
   return ENCARGADO_LEGAJOS.indexOf(norm_(legajo)) >= 0;
+}
+
+function esCargaSoloNuevos_(legajo) {
+  var l = norm_(legajo);
+  return CARGA_PROYECTOS_SOLO_NUEVOS_LEGAJOS.indexOf(l) >= 0 && !esEncargado_(l);
+}
+
+/** Solo Enzo Eckert (11123, prevalece y unifica) y Leandro Vera (10246, solo agrega nuevos) pueden cargar PDFs/Excel. */
+function puedeCargarProyectos_(legajo) {
+  return esEncargado_(legajo) || esCargaSoloNuevos_(legajo);
 }
 
 function esProyectoDeEncargado_(p) {
@@ -1814,15 +1826,113 @@ function normalizarLineaProyecto_(valor) {
   return m ? parseInt(m[1], 10) : null;
 }
 
+function esFechaTokenProyecto_(valor) {
+  var raw = String(valor || '').replace(/\s+/g, ' ').trim();
+  if (!raw) return false;
+  var s = norm_(raw).slice(0, 16);
+  return /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(raw) ||
+    /^\d{1,2}[-/][a-zA-Z]{3}[-/]\d{2,4}$/.test(raw) ||
+    /^\d{1,2}(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC|JAN|APR|AUG|DEC)\d{2,4}$/.test(s);
+}
+
 function normalizarCodigoProyecto_(valor) {
   var raw = String(valor || '').replace(/\s+/g, ' ').trim();
   var s = norm_(raw).slice(0, 16);
   var vacios = { '': 1, NULL: 1, NONE: 1, NA: 1, ND: 1, SIN: 1, SINCODIGO: 1, NINGUNO: 1, NINGUNA: 1 };
-  var esFecha = /^\d{1,2}[-/]\d{1,2}[-/]\d{2,4}$/.test(raw) ||
-    /^\d{1,2}[-/][a-zA-Z]{3}[-/]\d{2,4}$/.test(raw) ||
-    /^\d{1,2}(?:ENE|FEB|MAR|ABR|MAY|JUN|JUL|AGO|SEP|SET|OCT|NOV|DIC|JAN|APR|AUG|DEC)\d{2,4}$/.test(s);
-  if (vacios[s] || /^0+$/.test(s) || esFecha) return '';
+  if (vacios[s] || /^0+$/.test(s) || esFechaTokenProyecto_(raw)) return '';
   return s;
+}
+
+function esEntradaFechaCorrupta_(p) {
+  if (!p || typeof p !== 'object') return false;
+  var codRaw = String(p.codigo || '').replace(/\s+/g, ' ').trim();
+  if (codRaw && esFechaTokenProyecto_(codRaw)) return true;
+  var idRaw = String(p.id || '').trim();
+  var sep = idRaw.indexOf('__');
+  if (sep > 0 && esFechaTokenProyecto_(idRaw.slice(0, sep))) return true;
+  return false;
+}
+
+function codigoEfectivoProyecto_(p) {
+  if (!p || typeof p !== 'object') return '';
+  var cod = normalizarCodigoProyecto_(p.codigo);
+  if (cod && p.tiene_codigo !== false) return cod;
+  if (esEntradaFechaCorrupta_(p)) {
+    var reqRaw = String(p.requerimiento || '').replace(/\s+/g, ' ').trim().toUpperCase();
+    var base = reqRaw.replace(/(?:_[0-9]+)+$/, '').trim();
+    var cand = normalizarCodigoProyecto_(base);
+    if (cand && cand.length >= 6 && cand.length <= 14 && /[A-Z]/.test(cand) && /[0-9]/.test(cand)) {
+      return cand;
+    }
+  }
+  return '';
+}
+
+function proyectoContieneId_(p, pid) {
+  if (!p || typeof p !== 'object') return false;
+  var obj = String(pid || '').trim().toUpperCase();
+  if (!obj) return false;
+  if (String(p.id || '').trim().toUpperCase() === obj) return true;
+  if (Array.isArray(p.ids_anteriores)) {
+    for (var i = 0; i < p.ids_anteriores.length; i++) {
+      if (String(p.ids_anteriores[i] || '').trim().toUpperCase() === obj) return true;
+    }
+  }
+  return false;
+}
+
+function agregarIdsAnteriores_(destino, ids) {
+  if (!destino || !Array.isArray(ids) || !ids.length) return false;
+  var actualU = String(destino.id || '').trim().toUpperCase();
+  var lista = Array.isArray(destino.ids_anteriores) ? destino.ids_anteriores.slice() : [];
+  var vistos = {};
+  if (actualU) vistos[actualU] = true;
+  for (var i = 0; i < lista.length; i++) {
+    var u0 = String(lista[i] || '').trim().toUpperCase();
+    if (u0) vistos[u0] = true;
+  }
+  var agrego = false;
+  for (var j = 0; j < ids.length; j++) {
+    var s = String(ids[j] || '').trim();
+    var u = s.toUpperCase();
+    if (s && !vistos[u]) {
+      vistos[u] = true;
+      lista.push(s);
+      agrego = true;
+    }
+  }
+  if (lista.length) destino.ids_anteriores = lista.slice(-30);
+  else delete destino.ids_anteriores;
+  return agrego;
+}
+
+function fusionarHistorialPdfs_(destino, origen) {
+  if (!destino || !origen) return;
+  var hist = Array.isArray(destino.historial_pdfs) ? destino.historial_pdfs.slice() : [];
+  var vistos = {};
+  for (var i = 0; i < hist.length; i++) {
+    var h0 = hist[i];
+    if (h0 && h0.archivo_pdf) vistos[h0.archivo_pdf + '|' + (h0.pdf_version || '') + '|' + (h0.subido_en || '')] = true;
+  }
+  function pushH(h) {
+    if (!h || !h.archivo_pdf) return;
+    var k = h.archivo_pdf + '|' + (h.pdf_version || '') + '|' + (h.subido_en || '');
+    if (vistos[k]) return;
+    vistos[k] = true;
+    hist.push(h);
+  }
+  if (Array.isArray(origen.historial_pdfs)) {
+    for (var j = 0; j < origen.historial_pdfs.length; j++) pushH(origen.historial_pdfs[j]);
+  }
+  if (origen.archivo_pdf && origen.archivo_pdf !== destino.archivo_pdf) {
+    pushH({
+      archivo_pdf: origen.archivo_pdf,
+      pdf_version: Number(origen.pdf_version) || 1,
+      subido_en: origen.erp_actualizado_en || origen.subido_en || '',
+      subido_por: origen.subido_por || ''
+    });
+  }
+  if (hist.length) destino.historial_pdfs = hist.slice(-20);
 }
 
 function claveRequerimientoProyecto_(p) {
@@ -1921,14 +2031,14 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, app_version: '2.10', actualizado_en: '', proyectos: [], eliminados: [] };
+    return { ok: true, version: 1, app_version: '2.11', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
-      app_version: '2.10',
+      app_version: '2.11',
       actualizado_en: String(data.actualizado_en || ''),
       proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
       eliminados: Array.isArray(data.eliminados) ? data.eliminados : []
@@ -1947,6 +2057,12 @@ function clavesProyectoSet_(lista) {
     var cr = claveRequerimientoProyecto_(p);
     if (idU) set[idU] = true;
     if (cr) set[cr] = true;
+    if (Array.isArray(p.ids_anteriores)) {
+      for (var ai = 0; ai < p.ids_anteriores.length; ai++) {
+        var au = String(p.ids_anteriores[ai] || '').trim().toUpperCase();
+        if (au) set[au] = true;
+      }
+    }
   }
   return set;
 }
@@ -1955,6 +2071,13 @@ function cargarProyectoGitHub_(datos) {
   if (!GH_TOKEN) return { ok: false, motivo: 'sin_token_github' };
   var legajo = norm_(datos.legajo);
   if (!legajo) return { ok: false, motivo: 'falta_legajo' };
+  if (!puedeCargarProyectos_(legajo)) {
+    return {
+      ok: false,
+      motivo: 'no_autorizado',
+      detalle: 'Solo Enzo Eckert (leg. 11123) y Leandro Vera (leg. 10246) pueden cargar listados de proyectos.'
+    };
+  }
   var usuario = String(datos.usuario || NOMBRES_POR_LEGAJO[legajo] || '').trim();
   var nombreArchivo = sanitizarNombreArchivo_(datos.nombre_archivo);
   if (!nombreArchivo) return { ok: false, motivo: 'nombre_archivo_invalido' };
@@ -1962,7 +2085,10 @@ function cargarProyectoGitHub_(datos) {
   if (!b64) return { ok: false, motivo: 'falta_archivo' };
   if (b64.length > MAX_PDF_BASE64_LEN) return { ok: false, motivo: 'archivo_muy_grande' };
 
-  var sincronizarCompleto = !!datos.sincronizar_completo;
+  var esCargaEncargado = esEncargado_(legajo);
+  var esSoloNuevos = esCargaSoloNuevos_(legajo);
+  // Solo el encargado de almacén (Eckert) puede dar de baja obras ausentes del PDF.
+  var sincronizarCompleto = esCargaEncargado && !!datos.sincronizar_completo;
   var clavesRaw = Array.isArray(datos.claves_presentes) ? datos.claves_presentes : [];
   var clavesPresentes = [];
   var presentesSet = {};
@@ -1979,7 +2105,6 @@ function cargarProyectoGitHub_(datos) {
     return { ok: false, motivo: 'sin_proyectos' };
   }
 
-  var esCargaEncargado = esEncargado_(legajo);
   var nombreOperador = String(usuario || NOMBRES_POR_LEGAJO[legajo] || legajo).slice(0, 80);
   var rutaPdf = PROYECTOS_PDF_DIR + '/' + nombreArchivo;
   var ahora = ahoraTextoAr_();
@@ -2011,27 +2136,33 @@ function cargarProyectoGitHub_(datos) {
 
   function construirMapasExistentes_(lista) {
     var porId = {};
-    var porReq = {};
+    var porReqLista = {};
     var porCodigoLista = {};
     for (var j = 0; j < lista.length; j++) {
       var item = lista[j];
       if (!item) continue;
       if (item.id) porId[String(item.id).trim().toUpperCase()] = j;
       var cr = claveRequerimientoProyecto_(item);
-      if (cr) porReq[cr] = j;
-      var cod = normalizarCodigoProyecto_(item.codigo);
-      if (cod && item.tiene_codigo !== false) {
+      if (cr) {
+        if (!porReqLista[cr]) porReqLista[cr] = [];
+        porReqLista[cr].push(j);
+      }
+      var cod = codigoEfectivoProyecto_(item);
+      if (cod) {
         if (!porCodigoLista[cod]) porCodigoLista[cod] = [];
         porCodigoLista[cod].push(j);
       }
     }
-    var porCodigoUnico = {};
-    for (var ck2 in porCodigoLista) {
-      if (porCodigoLista.hasOwnProperty(ck2) && porCodigoLista[ck2].length === 1) {
-        porCodigoUnico[ck2] = porCodigoLista[ck2][0];
+    // Registrar ids_anteriores sin pisar ids canónicos actuales
+    for (var j2 = 0; j2 < lista.length; j2++) {
+      var it2 = lista[j2];
+      if (!it2 || !Array.isArray(it2.ids_anteriores)) continue;
+      for (var ai = 0; ai < it2.ids_anteriores.length; ai++) {
+        var au = String(it2.ids_anteriores[ai] || '').trim().toUpperCase();
+        if (au && porId[au] === undefined) porId[au] = j2;
       }
     }
-    return { porId: porId, porReq: porReq, porCodigoUnico: porCodigoUnico };
+    return { porId: porId, porReqLista: porReqLista, porCodigoLista: porCodigoLista };
   }
 
   function fusionarErpProyecto_(prev, nuevo, rutaPdfNuevo, ahoraTs, opts) {
@@ -2146,8 +2277,14 @@ function cargarProyectoGitHub_(datos) {
       }
       filtrados.sort(function (a, b) { return (Number(a.linea) || 999999) - (Number(b.linea) || 999999); });
       itemsPrev = filtrados;
+      if (esEntradaFechaCorrupta_(prev) && nuevo && nuevo.id && !esEntradaFechaCorrupta_(nuevo)) {
+        var idAnteriorCorrupto = prev.id;
+        copia.id = String(nuevo.id).trim();
+        agregarIdsAnteriores_(copia, [idAnteriorCorrupto]);
+        cambioMeta = true;
+      }
       var codNuevo = normalizarCodigoProyecto_(nuevo.codigo);
-      if (codNuevo && nuevo.tiene_codigo !== false && codNuevo !== normalizarCodigoProyecto_(copia.codigo)) {
+      if (codNuevo && nuevo.tiene_codigo !== false && (codNuevo !== normalizarCodigoProyecto_(copia.codigo) || esEntradaFechaCorrupta_(copia))) {
         copia.codigo = codNuevo;
         copia.tiene_codigo = true;
         copia.cuenta = '1555111';
@@ -2200,83 +2337,228 @@ function cargarProyectoGitHub_(datos) {
     var actualizar = [];
     var omitidos = [];
     var protegidos = [];
+    var unificados = [];
+    var absorberIdx = {};
     var vistos = {};
     var idxUsados = {};
     var itemsActualizados = 0;
     var itemsAgregados = 0;
     var itemsEliminados = 0;
     var sobrescritosEncargado = 0;
-    for (var n = 0; n < listaCand.length; n++) {
-      var np = listaCand[n];
+
+    // Deduplicar lote entrante y contar cuántas entradas tiene cada código de obra
+    var loteUnico = [];
+    var cantNuevosPorCodigo = {};
+    for (var nc = 0; nc < listaCand.length; nc++) {
+      var cand0 = listaCand[nc];
+      if (!cand0) continue;
+      var id0 = String(cand0.id || '').trim().toUpperCase();
+      var cr0 = claveRequerimientoProyecto_(cand0);
+      var cl0 = cr0 || id0;
+      if (cl0 && vistos[cl0]) continue;
+      if (cl0) vistos[cl0] = true;
+      loteUnico.push(cand0);
+      var cod0 = (cand0.tiene_codigo !== false) ? normalizarCodigoProyecto_(cand0.codigo) : '';
+      if (cod0) cantNuevosPorCodigo[cod0] = (cantNuevosPorCodigo[cod0] || 0) + 1;
+    }
+
+    // MODO SOLO NUEVOS (Vera, 10246): nunca sobrescribe ni elimina; discrimina por código de obra (o req/id si es NULL).
+    if (esSoloNuevos) {
+      for (var sv = 0; sv < loteUnico.length; sv++) {
+        var npv = loteUnico[sv];
+        var idV = String(npv.id || '').trim().toUpperCase();
+        var crV = claveRequerimientoProyecto_(npv);
+        var codV = (npv.tiene_codigo !== false) ? normalizarCodigoProyecto_(npv.codigo) : '';
+        var coincidencias = [];
+        if (codV && mapas.porCodigoLista[codV]) coincidencias = coincidencias.concat(mapas.porCodigoLista[codV]);
+        if (crV && mapas.porReqLista[crV]) coincidencias = coincidencias.concat(mapas.porReqLista[crV]);
+        if (idV && mapas.porId[idV] !== undefined) coincidencias.push(mapas.porId[idV]);
+        if (coincidencias.length) {
+          var etiqV = npv.requerimiento || codV || npv.id;
+          var tieneEnc = false;
+          for (var ci = 0; ci < coincidencias.length; ci++) {
+            if (esProyectoDeEncargado_(listaExist[coincidencias[ci]])) { tieneEnc = true; break; }
+          }
+          if (tieneEnc) protegidos.push(etiqV);
+          omitidos.push(etiqV);
+          continue;
+        }
+        var copiaV = JSON.parse(JSON.stringify(npv));
+        copiaV.archivo_pdf = rutaPdfNuevo;
+        copiaV.cargado_por_encargado = false;
+        agregar.push(copiaV);
+      }
+      return {
+        agregar: agregar, actualizar: [], eliminar: [], unificados: [], absorberIdx: {},
+        omitidos: omitidos, protegidos_encargado: protegidos,
+        items_actualizados: 0, items_agregados: 0, items_eliminados: 0, sobrescritos_encargado: 0
+      };
+    }
+
+    // MODO ENCARGADO DE ALMACÉN (Eckert, 11123): prevalece siempre y unifica obras duplicadas.
+    function elegirMejorIndice_(idxs, np) {
+      if (!idxs || !idxs.length) return -1;
+      var crN = claveRequerimientoProyecto_(np);
+      var idN = String(np.id || '').trim().toUpperCase();
+      var mejor = -1;
+      var mejorPunt = -1;
+      for (var k = 0; k < idxs.length; k++) {
+        var ix = idxs[k];
+        if (idxUsados[ix] || !listaExist[ix]) continue;
+        var ep = listaExist[ix];
+        var punt = 0;
+        if (!esEntradaFechaCorrupta_(ep)) punt += 100;
+        if (crN && claveRequerimientoProyecto_(ep) === crN) punt += 40;
+        if (idN && String(ep.id || '').trim().toUpperCase() === idN) punt += 20;
+        else if (idN && proyectoContieneId_(ep, idN)) punt += 10;
+        if (esProyectoDeEncargado_(ep)) punt += 5;
+        if (punt > mejorPunt) { mejorPunt = punt; mejor = ix; }
+      }
+      return mejor;
+    }
+
+    var targetsPorCodigo = {};
+    var targetsPorReq = {};
+    function registrarTarget_(t, np) {
+      var codT = (np.tiene_codigo !== false) ? normalizarCodigoProyecto_(np.codigo) : '';
+      var crT = claveRequerimientoProyecto_(np);
+      if (codT) {
+        if (!targetsPorCodigo[codT]) targetsPorCodigo[codT] = [];
+        targetsPorCodigo[codT].push(t);
+      }
+      if (crT && !targetsPorReq[crT]) targetsPorReq[crT] = t;
+    }
+
+    // Pasada 1: emparejamiento primario de cada requerimiento cargado por Eckert
+    for (var n = 0; n < loteUnico.length; n++) {
+      var np = loteUnico[n];
       var idU = String(np.id || '').trim().toUpperCase();
       var cr = claveRequerimientoProyecto_(np);
-      var clave = cr || idU;
-      if (clave && vistos[clave]) continue;
-      if (clave) vistos[clave] = true;
-      var idxPrev = (cr && mapas.porReq[cr] !== undefined)
-        ? mapas.porReq[cr]
-        : ((idU && mapas.porId[idU] !== undefined) ? mapas.porId[idU] : -1);
-      if (idxPrev < 0) {
-        var codCand = normalizarCodigoProyecto_(np.codigo);
-        if (codCand && np.tiene_codigo !== false && mapas.porCodigoUnico[codCand] !== undefined) {
-          var candIdx = mapas.porCodigoUnico[codCand];
-          var candP = listaExist[candIdx];
-          if ((!String(np.requerimiento || '').trim() || !String((candP && candP.requerimiento) || '').trim()) && !idxUsados[candIdx]) {
-            idxPrev = candIdx;
+      var codCand = (np.tiene_codigo !== false) ? normalizarCodigoProyecto_(np.codigo) : '';
+      var idxPrev = cr ? elegirMejorIndice_(mapas.porReqLista[cr], np) : -1;
+      if (idxPrev < 0 && idU && mapas.porId[idU] !== undefined && !idxUsados[mapas.porId[idU]]) {
+        idxPrev = mapas.porId[idU];
+      }
+      if (idxPrev < 0 && codCand && cantNuevosPorCodigo[codCand] === 1 && mapas.porCodigoLista[codCand]) {
+        // Solo emparejar por código único con entradas no-encargado, corruptas o sin req distinto
+        var poolCod = [];
+        var listaC = mapas.porCodigoLista[codCand];
+        for (var pc = 0; pc < listaC.length; pc++) {
+          var epc = listaExist[listaC[pc]];
+          if (!epc || idxUsados[listaC[pc]]) continue;
+          var eReqC = claveRequerimientoProyecto_(epc);
+          var esBare = !String(epc.requerimiento || '').trim() || eReqC === codCand;
+          if (!esProyectoDeEncargado_(epc) || esEntradaFechaCorrupta_(epc) || esBare || (cr && eReqC === cr)) {
+            poolCod.push(listaC[pc]);
           }
         }
+        idxPrev = elegirMejorIndice_(poolCod, np);
       }
       if (idxPrev >= 0) {
         idxUsados[idxPrev] = true;
         var prevP = listaExist[idxPrev];
-        if (!esCargaEncargado && esProyectoDeEncargado_(prevP)) {
-          var etiqProt = np.requerimiento || np.codigo || np.id;
-          protegidos.push(etiqProt);
-          omitidos.push(etiqProt);
-          continue;
-        }
         var res = fusionarErpProyecto_(prevP, np, rutaPdfNuevo, ahora, {
-          sobrescribirEncargado: esCargaEncargado,
+          sobrescribirEncargado: true,
           usuario: nombreOperador,
           legajo: legajo
         });
         if (res.cambio) {
-          actualizar.push({
+          var updObj = {
             idx: idxPrev, proyecto: res.proyecto,
             items_actualizados: res.items_actualizados, items_agregados: res.items_agregados,
             items_eliminados: res.items_eliminados || 0
-          });
+          };
+          actualizar.push(updObj);
           itemsActualizados += res.items_actualizados;
           itemsAgregados += res.items_agregados;
           itemsEliminados += (res.items_eliminados || 0);
           if (res.sobrescrito_encargado) sobrescritosEncargado++;
+          registrarTarget_({ tipo: 'upd', idx: idxPrev, updObj: updObj, ref: res.proyecto, cambiado: true, etiq: np.requerimiento || np.codigo || np.id }, np);
         } else {
-          omitidos.push(np.requerimiento || np.codigo || np.id);
+          var etiqOm = np.requerimiento || np.codigo || np.id;
+          omitidos.push(etiqOm);
+          registrarTarget_({ tipo: 'upd', idx: idxPrev, updObj: null, ref: prevP, cambiado: false, etiq: etiqOm }, np);
         }
         continue;
       }
       var copiaNuevo = JSON.parse(JSON.stringify(np));
       copiaNuevo.archivo_pdf = rutaPdfNuevo;
-      copiaNuevo.cargado_por_encargado = esCargaEncargado;
+      copiaNuevo.cargado_por_encargado = true;
       agregar.push(copiaNuevo);
+      registrarTarget_({ tipo: 'add', idx: -1, updObj: null, ref: copiaNuevo, cambiado: true, etiq: np.requerimiento || np.codigo || np.id }, np);
     }
+
+    // Pasada 2: unificar/absorber duplicados remanentes (fechas corruptas, req vacío/bare, mismo req, o entradas de otros usuarios para el mismo código)
+    for (var ux = 0; ux < listaExist.length; ux++) {
+      if (idxUsados[ux]) continue;
+      var epu = listaExist[ux];
+      if (!epu) continue;
+      var uId = String(epu.id || '').trim().toUpperCase();
+      var uReq = claveRequerimientoProyecto_(epu);
+      var uCod = codigoEfectivoProyecto_(epu);
+      var uCorrupta = esEntradaFechaCorrupta_(epu);
+      var uBare = !String(epu.requerimiento || '').trim() || (uCod && uReq === uCod);
+      var target = null;
+      if (uCod && targetsPorCodigo[uCod] && targetsPorCodigo[uCod].length) {
+        var candsT = targetsPorCodigo[uCod];
+        var debeAbsorber = uCorrupta || uBare || (uReq && !!targetsPorReq[uReq]) || !esProyectoDeEncargado_(epu);
+        if (debeAbsorber && !(uId && presentesSet[uId] && !uCorrupta && esProyectoDeEncargado_(epu))) {
+          if (uReq && targetsPorReq[uReq]) {
+            target = targetsPorReq[uReq];
+          } else {
+            var uFec = String(epu.fecha_requisicion || '').trim().toUpperCase();
+            target = candsT[0];
+            for (var ti = 0; ti < candsT.length; ti++) {
+              var tFec = String((candsT[ti].ref && candsT[ti].ref.fecha_requisicion) || '').trim().toUpperCase();
+              if (uFec && tFec && uFec === tFec) { target = candsT[ti]; break; }
+            }
+          }
+        }
+      } else if (!uCod && uReq && uReq !== 'NULL' && targetsPorReq[uReq]) {
+        target = targetsPorReq[uReq];
+      }
+      if (!target) continue;
+      if (target.tipo === 'upd' && !target.cambiado) {
+        target.ref = JSON.parse(JSON.stringify(listaExist[target.idx]));
+        target.ref.cargado_por_encargado = true;
+        target.updObj = { idx: target.idx, proyecto: target.ref, items_actualizados: 0, items_agregados: 0, items_eliminados: 0 };
+        actualizar.push(target.updObj);
+        target.cambiado = true;
+        var posOm = omitidos.indexOf(target.etiq);
+        if (posOm >= 0) omitidos.splice(posOm, 1);
+      }
+      var idsAbs = [];
+      if (epu.id) idsAbs.push(epu.id);
+      if (Array.isArray(epu.ids_anteriores)) idsAbs = idsAbs.concat(epu.ids_anteriores);
+      agregarIdsAnteriores_(target.ref, idsAbs);
+      fusionarHistorialPdfs_(target.ref, epu);
+      target.ref.unificado_en = ahora;
+      absorberIdx[ux] = true;
+      unificados.push({ id: epu.id || '', codigo: epu.codigo || '', requerimiento: epu.requerimiento || '', en_id: target.ref.id || '' });
+    }
+
+    // Pasada 3: sincronizar_completo (solo Eckert) mueve obras ausentes a papelera
     var eliminar = [];
     if (sincronizarCompleto && clavesPresentes.length) {
       for (var ex = 0; ex < listaExist.length; ex++) {
         var ep = listaExist[ex];
-        if (!ep || idxUsados[ex]) continue;
+        if (!ep || idxUsados[ex] || absorberIdx[ex]) continue;
         var eidU = String(ep.id || '').trim().toUpperCase();
         var ecr = claveRequerimientoProyecto_(ep);
-        if ((eidU && presentesSet[eidU]) || (ecr && presentesSet[ecr])) continue;
-        if (!esCargaEncargado && esProyectoDeEncargado_(ep)) {
-          protegidos.push(ep.requerimiento || ep.codigo || ep.id);
-          continue;
+        var estaEnPresentes = (eidU && presentesSet[eidU]) || (ecr && presentesSet[ecr]);
+        if (!estaEnPresentes && Array.isArray(ep.ids_anteriores)) {
+          for (var eai = 0; eai < ep.ids_anteriores.length; eai++) {
+            var eau = String(ep.ids_anteriores[eai] || '').trim().toUpperCase();
+            if (eau && presentesSet[eau]) { estaEnPresentes = true; break; }
+          }
         }
+        if (estaEnPresentes) continue;
         eliminar.push({ idx: ex, proyecto: ep });
       }
     }
     return {
       agregar: agregar, actualizar: actualizar, eliminar: eliminar,
+      unificados: unificados, absorberIdx: absorberIdx,
       omitidos: omitidos, protegidos_encargado: protegidos,
       items_actualizados: itemsActualizados, items_agregados: itemsAgregados,
       items_eliminados: itemsEliminados, sobrescritos_encargado: sobrescritosEncargado
@@ -2297,7 +2579,7 @@ function cargarProyectoGitHub_(datos) {
     }
 
     var inicial = clasificarLote_(nuevos, indice.proyectos, rutaPdf);
-    if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length) {
+    if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length && !(inicial.unificados && inicial.unificados.length)) {
       return {
         ok: true,
         accion: 'proyecto_cargar',
@@ -2305,6 +2587,7 @@ function cargarProyectoGitHub_(datos) {
         guardados: [],
         actualizados: [],
         eliminados: [],
+        unificados: [],
         omitidos: inicial.omitidos,
         protegidos_encargado: inicial.protegidos_encargado || [],
         items_actualizados: 0,
@@ -2349,7 +2632,7 @@ function cargarProyectoGitHub_(datos) {
         if (!Array.isArray(indice.proyectos)) indice.proyectos = [];
         if (!Array.isArray(indice.eliminados)) indice.eliminados = [];
         inicial = clasificarLote_(nuevos, indice.proyectos, rutaPdf);
-        if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length) {
+        if (!inicial.agregar.length && !inicial.actualizar.length && !inicial.eliminar.length && !(inicial.unificados && inicial.unificados.length)) {
           return {
             ok: true,
             accion: 'proyecto_cargar',
@@ -2357,6 +2640,7 @@ function cargarProyectoGitHub_(datos) {
             guardados: [],
             actualizados: [],
             eliminados: [],
+            unificados: [],
             omitidos: inicial.omitidos,
             protegidos_encargado: inicial.protegidos_encargado || [],
             items_actualizados: 0,
@@ -2376,11 +2660,14 @@ function cargarProyectoGitHub_(datos) {
         indice.proyectos[upd.idx] = upd.proyecto;
         actualizados.push(upd.proyecto);
       }
-      if (inicial.eliminar.length) {
+      var absMap = inicial.absorberIdx || {};
+      var tieneAbs = Object.keys(absMap).length > 0;
+      if (inicial.eliminar.length || tieneAbs) {
         var quitarIdx = {};
         for (var d = 0; d < inicial.eliminar.length; d++) quitarIdx[inicial.eliminar[d].idx] = true;
         var restantes = [];
         for (var r = 0; r < indice.proyectos.length; r++) {
+          if (absMap[r]) continue; // absorbido al unificar: su id queda en ids_anteriores
           if (quitarIdx[r]) {
             var baja = JSON.parse(JSON.stringify(indice.proyectos[r]));
             baja.eliminado_en = ahora;
@@ -2419,9 +2706,11 @@ function cargarProyectoGitHub_(datos) {
       indice.proyectos.sort(function (a, b) {
         return String((b && (b.erp_actualizado_en || b.subido_en)) || '').localeCompare(String((a && (a.erp_actualizado_en || a.subido_en)) || ''));
       });
+      var unifLista = Array.isArray(inicial.unificados) ? inicial.unificados : [];
       var partesMsg = [];
       if (guardados.length) partesMsg.push('+' + guardados.length + ' nuevos');
       if (actualizados.length) partesMsg.push('~' + actualizados.length + (esCargaEncargado ? ' act. almacén' : ' act. ERP'));
+      if (unifLista.length) partesMsg.push(unifLista.length + ' unif.');
       if (bajas.length) partesMsg.push('-' + bajas.length + ' bajas ERP');
       var jsonTexto = JSON.stringify(indice, null, 2) + '\n';
       var resIdx = ghEscribirArchivo_(
@@ -2437,6 +2726,7 @@ function cargarProyectoGitHub_(datos) {
           guardados: guardados,
           actualizados: actualizados,
           eliminados: bajas,
+          unificados: unifLista,
           lote_eliminacion: bajas.length ? loteId : '',
           omitidos: inicial.omitidos,
           protegidos_encargado: inicial.protegidos_encargado || [],
