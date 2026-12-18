@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 09:23:48",
+  "actualizado_en": "2026-12-18 09:24:02",
   "proyectos": [
     {
       "id": "26P03M13__26P03M13_1",
@@ -7677,495 +7677,6 @@
       ]
     },
     {
-      "id": "26P42M02__26P42M02_1",
-      "codigo": "26P42M02",
-      "requerimiento": "26P42M02_1",
-      "fecha_requisicion": "20-jul-26",
-      "referencia": "26P42M02 - DIST MG - C-MARSICANO BT + COL MT - SAUCE DE LUNA",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-17 07:18:06",
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03001080024",
-          "descripcion": "Poste de eucalipto CCA 8m",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 10,
-          "cantidad_entregada_pdf": 10,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 2,
-          "matricula": "03297500022",
-          "descripcion": "Tensor con ojal y grillete",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 3,
-          "matricula": "03298000023",
-          "descripcion": "Tilla con ojal abierto 400 mm (MN 503)",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 12,
-          "cantidad_entregada_pdf": 12,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 113,
-          "cantidad_entregada_pdf": 113,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 5,
-          "matricula": "03300103129",
-          "descripcion": "Arandela MN 31",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 38,
-          "cantidad_entregada_pdf": 38,
-          "cantidad_pendiente_pdf": 0,
-          "lineas_origen": [
-            5,
-            24
-          ]
-        },
-        {
-          "linea": 6,
-          "matricula": "03303051421",
-          "descripcion": "Tilla con ojal MN 514",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 4,
-          "cantidad_entregada_pdf": 4,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 7,
-          "matricula": "03292502027",
-          "descripcion": "Grampa de Retención p/cable 50-70mm² Autoajustable",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 8,
-          "matricula": "03010800420",
-          "descripcion": "Poste de Hº pretensado B.T. 8m 400daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 9,
-          "matricula": "03010801027",
-          "descripcion": "Poste de Hº pretensado B.T. 8m 1050daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 10,
-          "matricula": "03291500527",
-          "descripcion": "Conector Dentado Línea-Línea 25-95/25-95mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 10,
-          "cantidad_entregada_pdf": 10,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 11,
-          "matricula": "03291501029",
-          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 31,
-          "cantidad_entregada_pdf": 31,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 12,
-          "matricula": "03303300326",
-          "descripcion": "Conjunto Cable-Jabalina PAT 35mm2 10m - 5/8\" 3m",
-          "um": "Juego",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 13,
-          "matricula": "03102895222",
-          "descripcion": "Cable preensamblado 3x95+50+25 mm² Al 1,1kV (Alumbrado Público)",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 360,
-          "cantidad_entregada_pdf": 360,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 14,
-          "matricula": "03291506029",
-          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 5,
-          "cantidad_entregada_pdf": 5,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 15,
-          "matricula": "03292500520",
-          "descripcion": "Pinza de Suspensión Preensamblado con Fusible Mecánico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 12,
-          "cantidad_entregada_pdf": 12,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 16,
-          "matricula": "13330326309",
-          "descripcion": "Fusible Tipo Neozed de 63 A",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 31,
-          "cantidad_entregada_pdf": 31,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 17,
-          "matricula": "03010801422",
-          "descripcion": "Poste de Hº pretensado B.T. 8m 1450daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 18,
-          "matricula": "03291508024",
-          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 19,
-          "cantidad_entregada_pdf": 19,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 19,
-          "matricula": "03302738024",
-          "descripcion": "Ojal MN 380",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 7,
-          "cantidad_entregada_pdf": 7,
-          "cantidad_pendiente_pdf": 0,
-          "lineas_origen": [
-            19,
-            43
-          ]
-        },
-        {
-          "linea": 20,
-          "matricula": "03034011021",
-          "descripcion": "Soporte para cruceta MN 110",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 18,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 18
-        },
-        {
-          "linea": 21,
-          "matricula": "03303051349",
-          "descripcion": "Tilla sin ojal 650mm (MN 513d)",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 1
-        },
-        {
-          "linea": 22,
-          "matricula": "03302118710",
-          "descripcion": "Grampa MN 187a",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 18,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 18
-        },
-        {
-          "linea": 23,
-          "matricula": "03300103021",
-          "descripcion": "Arandela MN 30",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 32,
-          "cantidad_entregada_pdf": 32,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 25,
-          "matricula": "03307526025",
-          "descripcion": "Conector Bifilar Monometálico 16-120/16-95mm² Al/Al",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 26,
-          "matricula": "03302118727",
-          "descripcion": "Grampa MN 187b",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 33,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 33
-        },
-        {
-          "linea": 27,
-          "matricula": "03302317320",
-          "descripcion": "Gancho MN 173",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 28,
-          "matricula": "03303051626",
-          "descripcion": "Tilla con ojal 560 mm",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 29,
-          "matricula": "03300741621",
-          "descripcion": "Perno MN 416 b",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 17,
-          "cantidad_entregada_pdf": 8,
-          "cantidad_pendiente_pdf": 9
-        },
-        {
-          "linea": 30,
-          "matricula": "03309400029",
-          "descripcion": "Esparrago de conexión para PAT",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 17,
-          "cantidad_entregada_pdf": 17,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 31,
-          "matricula": "03011300927",
-          "descripcion": "Poste de Hº pretensado M.T. 13m 900daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 32,
-          "matricula": "03301615425",
-          "descripcion": "Órbita con ojal MN 154",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 33,
-          "matricula": "03300505626",
-          "descripcion": "Bulón MN 56",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 16,
-          "cantidad_entregada_pdf": 16,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 34,
-          "matricula": "03300505723",
-          "descripcion": "Bulón MN 57",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 35,
-          "matricula": "03304207026",
-          "descripcion": "Morsa de Retención Al Al 35-120 mm2 tipo MR13",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 36,
-          "matricula": "03329921521",
-          "descripcion": "Aislador Polimérico a Rótula para 13,2kV",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 37,
-          "matricula": "13101105087",
-          "descripcion": "Cable de Ac G° desnudo p/h. guardia 50 mm2",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 17,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 17
-        },
-        {
-          "linea": 38,
-          "matricula": "03303900224",
-          "descripcion": "Alambre para ligaduras Ø 4mm de Al",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 97.5,
-          "cantidad_entregada_pdf": 97.5,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 39,
-          "matricula": "03320300222",
-          "descripcion": "Aislador MN3 Porcelana T.Montaje Rígido p/13,2kV",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 49,
-          "cantidad_entregada_pdf": 49,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 40,
-          "matricula": "03303051965",
-          "descripcion": "Tilla con ojal 650 mm",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 2
-        },
-        {
-          "linea": 41,
-          "matricula": "03030511020",
-          "descripcion": "Cruceta de Acero MN 110",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 18,
-          "cantidad_entregada_pdf": 18,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 42,
-          "matricula": "03011301828",
-          "descripcion": "Poste de Hº pretensado M.T. 13m 1800daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 44,
-          "matricula": "03300741150",
-          "descripcion": "Perno MN 411r (360mm)",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 32,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 32
-        },
-        {
-          "linea": 45,
-          "matricula": "03300505227",
-          "descripcion": "Bulón MN 52",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 32,
-          "cantidad_entregada_pdf": 32,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 46,
-          "matricula": "03011100928",
-          "descripcion": "Poste de Hº pretensado M.T. 11m 900daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 2
-        },
-        {
-          "linea": 47,
-          "matricula": "04203725061",
-          "descripcion": "Transformador LLenado Integral Cobre 250kVA 13,2/0,4kV",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        }
-      ],
-      "erp_actualizado_en": "2026-12-18 09:09:10",
-      "cargado_por_encargado": true,
-      "historial_pdfs": [
-        {
-          "archivo_pdf": "proyectos/pdfs/Proyectos pendientes diciembre 2026.pdf",
-          "pdf_version": 1,
-          "subido_en": "2026-12-17 07:18:06",
-          "subido_por": "VERA, LEANDRO FEDERICO"
-        }
-      ]
-    },
-    {
       "id": "26P42M03__26P42M03_1",
       "codigo": "26P42M03",
       "requerimiento": "26P42M03_1",
@@ -11660,6 +11171,500 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797596628860"
+    },
+    {
+      "id": "26P42M02__26P42M02_1",
+      "codigo": "26P42M02",
+      "requerimiento": "26P42M02_1",
+      "fecha_requisicion": "20-jul-26",
+      "referencia": "26P42M02 - DIST MG - C-MARSICANO BT + COL MT - SAUCE DE LUNA",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-17 07:18:06",
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03001080024",
+          "descripcion": "Poste de eucalipto CCA 8m",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 10,
+          "cantidad_entregada_pdf": 10,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 2,
+          "matricula": "03297500022",
+          "descripcion": "Tensor con ojal y grillete",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 3,
+          "matricula": "03298000023",
+          "descripcion": "Tilla con ojal abierto 400 mm (MN 503)",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 12,
+          "cantidad_entregada_pdf": 12,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 113,
+          "cantidad_entregada_pdf": 113,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 5,
+          "matricula": "03300103129",
+          "descripcion": "Arandela MN 31",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 38,
+          "cantidad_entregada_pdf": 38,
+          "cantidad_pendiente_pdf": 0,
+          "lineas_origen": [
+            5,
+            24
+          ]
+        },
+        {
+          "linea": 6,
+          "matricula": "03303051421",
+          "descripcion": "Tilla con ojal MN 514",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 4,
+          "cantidad_entregada_pdf": 4,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 7,
+          "matricula": "03292502027",
+          "descripcion": "Grampa de Retención p/cable 50-70mm² Autoajustable",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 8,
+          "matricula": "03010800420",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 400daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 9,
+          "matricula": "03010801027",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 1050daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 10,
+          "matricula": "03291500527",
+          "descripcion": "Conector Dentado Línea-Línea 25-95/25-95mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 10,
+          "cantidad_entregada_pdf": 10,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 11,
+          "matricula": "03291501029",
+          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 31,
+          "cantidad_entregada_pdf": 31,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 12,
+          "matricula": "03303300326",
+          "descripcion": "Conjunto Cable-Jabalina PAT 35mm2 10m - 5/8\" 3m",
+          "um": "Juego",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 13,
+          "matricula": "03102895222",
+          "descripcion": "Cable preensamblado 3x95+50+25 mm² Al 1,1kV (Alumbrado Público)",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 360,
+          "cantidad_entregada_pdf": 360,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 14,
+          "matricula": "03291506029",
+          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 5,
+          "cantidad_entregada_pdf": 5,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 15,
+          "matricula": "03292500520",
+          "descripcion": "Pinza de Suspensión Preensamblado con Fusible Mecánico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 12,
+          "cantidad_entregada_pdf": 12,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 16,
+          "matricula": "13330326309",
+          "descripcion": "Fusible Tipo Neozed de 63 A",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 31,
+          "cantidad_entregada_pdf": 31,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 17,
+          "matricula": "03010801422",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 1450daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 18,
+          "matricula": "03291508024",
+          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 19,
+          "cantidad_entregada_pdf": 19,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 19,
+          "matricula": "03302738024",
+          "descripcion": "Ojal MN 380",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 7,
+          "cantidad_entregada_pdf": 7,
+          "cantidad_pendiente_pdf": 0,
+          "lineas_origen": [
+            19,
+            43
+          ]
+        },
+        {
+          "linea": 20,
+          "matricula": "03034011021",
+          "descripcion": "Soporte para cruceta MN 110",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 18,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 18
+        },
+        {
+          "linea": 21,
+          "matricula": "03303051349",
+          "descripcion": "Tilla sin ojal 650mm (MN 513d)",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 1
+        },
+        {
+          "linea": 22,
+          "matricula": "03302118710",
+          "descripcion": "Grampa MN 187a",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 18,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 18
+        },
+        {
+          "linea": 23,
+          "matricula": "03300103021",
+          "descripcion": "Arandela MN 30",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 32,
+          "cantidad_entregada_pdf": 32,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 25,
+          "matricula": "03307526025",
+          "descripcion": "Conector Bifilar Monometálico 16-120/16-95mm² Al/Al",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 26,
+          "matricula": "03302118727",
+          "descripcion": "Grampa MN 187b",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 33,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 33
+        },
+        {
+          "linea": 27,
+          "matricula": "03302317320",
+          "descripcion": "Gancho MN 173",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 28,
+          "matricula": "03303051626",
+          "descripcion": "Tilla con ojal 560 mm",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 29,
+          "matricula": "03300741621",
+          "descripcion": "Perno MN 416 b",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 17,
+          "cantidad_entregada_pdf": 8,
+          "cantidad_pendiente_pdf": 9
+        },
+        {
+          "linea": 30,
+          "matricula": "03309400029",
+          "descripcion": "Esparrago de conexión para PAT",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 17,
+          "cantidad_entregada_pdf": 17,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 31,
+          "matricula": "03011300927",
+          "descripcion": "Poste de Hº pretensado M.T. 13m 900daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 32,
+          "matricula": "03301615425",
+          "descripcion": "Órbita con ojal MN 154",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 33,
+          "matricula": "03300505626",
+          "descripcion": "Bulón MN 56",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 16,
+          "cantidad_entregada_pdf": 16,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 34,
+          "matricula": "03300505723",
+          "descripcion": "Bulón MN 57",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 35,
+          "matricula": "03304207026",
+          "descripcion": "Morsa de Retención Al Al 35-120 mm2 tipo MR13",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 36,
+          "matricula": "03329921521",
+          "descripcion": "Aislador Polimérico a Rótula para 13,2kV",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 37,
+          "matricula": "13101105087",
+          "descripcion": "Cable de Ac G° desnudo p/h. guardia 50 mm2",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 17,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 17
+        },
+        {
+          "linea": 38,
+          "matricula": "03303900224",
+          "descripcion": "Alambre para ligaduras Ø 4mm de Al",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 97.5,
+          "cantidad_entregada_pdf": 97.5,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 39,
+          "matricula": "03320300222",
+          "descripcion": "Aislador MN3 Porcelana T.Montaje Rígido p/13,2kV",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 49,
+          "cantidad_entregada_pdf": 49,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 40,
+          "matricula": "03303051965",
+          "descripcion": "Tilla con ojal 650 mm",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": 41,
+          "matricula": "03030511020",
+          "descripcion": "Cruceta de Acero MN 110",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 18,
+          "cantidad_entregada_pdf": 18,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 42,
+          "matricula": "03011301828",
+          "descripcion": "Poste de Hº pretensado M.T. 13m 1800daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 44,
+          "matricula": "03300741150",
+          "descripcion": "Perno MN 411r (360mm)",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 32,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 32
+        },
+        {
+          "linea": 45,
+          "matricula": "03300505227",
+          "descripcion": "Bulón MN 52",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 32,
+          "cantidad_entregada_pdf": 32,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 46,
+          "matricula": "03011100928",
+          "descripcion": "Poste de Hº pretensado M.T. 11m 900daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": 47,
+          "matricula": "04203725061",
+          "descripcion": "Transformador LLenado Integral Cobre 250kVA 13,2/0,4kV",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "erp_actualizado_en": "2026-12-18 09:09:10",
+      "cargado_por_encargado": true,
+      "historial_pdfs": [
+        {
+          "archivo_pdf": "proyectos/pdfs/Proyectos pendientes diciembre 2026.pdf",
+          "pdf_version": 1,
+          "subido_en": "2026-12-17 07:18:06",
+          "subido_por": "VERA, LEANDRO FEDERICO"
+        }
+      ],
+      "eliminado_en": "2026-12-18 09:24:02",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797596642953"
     }
   ]
 }
