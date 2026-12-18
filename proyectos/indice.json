@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 08:22:07",
+  "actualizado_en": "2026-12-18 08:22:12",
   "proyectos": [
     {
       "id": "SIN-COD__2563914",
@@ -3351,37 +3351,6 @@
           "en_maestro": true,
           "cantidad_total": 57,
           "cantidad_entregada_pdf": 57,
-          "cantidad_pendiente_pdf": 0
-        }
-      ]
-    },
-    {
-      "id": "26P01M01__26P01M01_50",
-      "codigo": "26P01M01",
-      "requerimiento": "26P01M01_50",
-      "fecha_requisicion": "19-nov-26",
-      "referencia": "26P01M01- INSTITUTO MARÍA GRANDE",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 08:20:09",
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
           "cantidad_pendiente_pdf": 0
         }
       ]
@@ -14621,6 +14590,42 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797592927743"
+    },
+    {
+      "id": "26P01M01__26P01M01_50",
+      "codigo": "26P01M01",
+      "requerimiento": "26P01M01_50",
+      "fecha_requisicion": "19-nov-26",
+      "referencia": "26P01M01- INSTITUTO MARÍA GRANDE",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 08:20:09",
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "eliminado_en": "2026-12-18 08:22:12",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797592932123"
     }
   ]
 }
