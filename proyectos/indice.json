@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 09:23:33",
+  "actualizado_en": "2026-12-18 09:23:48",
   "proyectos": [
     {
       "id": "26P03M13__26P03M13_1",
@@ -3098,167 +3098,6 @@
             1,
             2
           ]
-        }
-      ],
-      "erp_actualizado_en": "2026-12-18 09:09:10",
-      "cargado_por_encargado": true,
-      "historial_pdfs": [
-        {
-          "archivo_pdf": "proyectos/pdfs/Proyectos pendientes diciembre 2026.pdf",
-          "pdf_version": 1,
-          "subido_en": "2026-12-17 07:18:06",
-          "subido_por": "VERA, LEANDRO FEDERICO"
-        }
-      ]
-    },
-    {
-      "id": "26P04M07__26P04M07_1",
-      "codigo": "26P04M07",
-      "requerimiento": "26P04M07_1",
-      "fecha_requisicion": "20-oct-26",
-      "referencia": "NARVAY JOSE - HERNANDARIAS",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-17 07:18:06",
-      "items": [
-        {
-          "linea": 1,
-          "matricula": "03001080024",
-          "descripcion": "Poste de eucalipto CCA 8m",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 2,
-          "matricula": "03297500022",
-          "descripcion": "Tensor con ojal y grillete",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 2
-        },
-        {
-          "linea": 3,
-          "matricula": "03298000023",
-          "descripcion": "Tilla con ojal abierto 400 mm (MN 503)",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 22,
-          "cantidad_entregada_pdf": 22,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 5,
-          "matricula": "03300103129",
-          "descripcion": "Arandela MN 31",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 6,
-          "matricula": "03292502027",
-          "descripcion": "Grampa de Retención p/cable 50-70mm² Autoajustable",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 4,
-          "cantidad_entregada_pdf": 4,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 7,
-          "matricula": "03010801027",
-          "descripcion": "Poste de Hº pretensado B.T. 8m 1050daN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 8,
-          "matricula": "03291500527",
-          "descripcion": "Conector Dentado Línea-Línea 25-95/25-95mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 20,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 20
-        },
-        {
-          "linea": 9,
-          "matricula": "03303300326",
-          "descripcion": "Conjunto Cable-Jabalina PAT 35mm2 10m - 5/8\" 3m",
-          "um": "Juego",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 10,
-          "matricula": "03291506029",
-          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1,
-          "cantidad_entregada_pdf": 1,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 11,
-          "matricula": "03292500520",
-          "descripcion": "Pinza de Suspensión Preensamblado con Fusible Mecánico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 6,
-          "cantidad_entregada_pdf": 6,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 12,
-          "matricula": "03302738024",
-          "descripcion": "Ojal MN 380",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 13,
-          "matricula": "03102850525",
-          "descripcion": "Cable preensamblado 3x50+50+25 mm² Al 1,1kV (Alumbrado Público)",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 226,
-          "cantidad_entregada_pdf": 226,
-          "cantidad_pendiente_pdf": 0
         }
       ],
       "erp_actualizado_en": "2026-12-18 09:09:10",
@@ -11655,6 +11494,172 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797596613850"
+    },
+    {
+      "id": "26P04M07__26P04M07_1",
+      "codigo": "26P04M07",
+      "requerimiento": "26P04M07_1",
+      "fecha_requisicion": "20-oct-26",
+      "referencia": "NARVAY JOSE - HERNANDARIAS",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-17 07:18:06",
+      "items": [
+        {
+          "linea": 1,
+          "matricula": "03001080024",
+          "descripcion": "Poste de eucalipto CCA 8m",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 2,
+          "matricula": "03297500022",
+          "descripcion": "Tensor con ojal y grillete",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 2
+        },
+        {
+          "linea": 3,
+          "matricula": "03298000023",
+          "descripcion": "Tilla con ojal abierto 400 mm (MN 503)",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 22,
+          "cantidad_entregada_pdf": 22,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 5,
+          "matricula": "03300103129",
+          "descripcion": "Arandela MN 31",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 6,
+          "matricula": "03292502027",
+          "descripcion": "Grampa de Retención p/cable 50-70mm² Autoajustable",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 4,
+          "cantidad_entregada_pdf": 4,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 7,
+          "matricula": "03010801027",
+          "descripcion": "Poste de Hº pretensado B.T. 8m 1050daN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 8,
+          "matricula": "03291500527",
+          "descripcion": "Conector Dentado Línea-Línea 25-95/25-95mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 20,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 20
+        },
+        {
+          "linea": 9,
+          "matricula": "03303300326",
+          "descripcion": "Conjunto Cable-Jabalina PAT 35mm2 10m - 5/8\" 3m",
+          "um": "Juego",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 10,
+          "matricula": "03291506029",
+          "descripcion": "Conector Dentado Acometida 16-95/4-35mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1,
+          "cantidad_entregada_pdf": 1,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 11,
+          "matricula": "03292500520",
+          "descripcion": "Pinza de Suspensión Preensamblado con Fusible Mecánico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 6,
+          "cantidad_entregada_pdf": 6,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 12,
+          "matricula": "03302738024",
+          "descripcion": "Ojal MN 380",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 13,
+          "matricula": "03102850525",
+          "descripcion": "Cable preensamblado 3x50+50+25 mm² Al 1,1kV (Alumbrado Público)",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 226,
+          "cantidad_entregada_pdf": 226,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "erp_actualizado_en": "2026-12-18 09:09:10",
+      "cargado_por_encargado": true,
+      "historial_pdfs": [
+        {
+          "archivo_pdf": "proyectos/pdfs/Proyectos pendientes diciembre 2026.pdf",
+          "pdf_version": 1,
+          "subido_en": "2026-12-17 07:18:06",
+          "subido_por": "VERA, LEANDRO FEDERICO"
+        }
+      ],
+      "eliminado_en": "2026-12-18 09:23:48",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797596628860"
     }
   ]
 }
