@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 08:20:09",
+  "actualizado_en": "2026-12-18 08:21:09",
   "proyectos": [
     {
       "id": "SIN-COD__2563914",
@@ -3220,157 +3220,6 @@
           "pdf_version": 1,
           "subido_en": "2026-12-17 07:18:06",
           "subido_por": "VERA, LEANDRO FEDERICO"
-        }
-      ]
-    },
-    {
-      "id": "16ABR25__NULL",
-      "codigo": "16ABR25",
-      "requerimiento": "NULL",
-      "fecha_requisicion": "",
-      "referencia": "DTTO MG - MAT. NORMALIZACION DE SUM. ABR MAY JUN 2025",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 08:20:09",
-      "items": [
-        {
-          "linea": 2,
-          "matricula": "07179653051",
-          "descripcion": "Pipeta partida de 1 1/2 pulgadas",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 30,
-          "cantidad_entregada_pdf": 15,
-          "cantidad_pendiente_pdf": 15
-        },
-        {
-          "linea": 3,
-          "matricula": "01705013889",
-          "descripcion": "Marco y Tapa Metálico 340x240mm Pilar Monofásico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 30,
-          "cantidad_entregada_pdf": 30,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "01705033087",
-          "descripcion": "Marco y Tapa Metálico 520x320mm Pilar Trifásico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 30,
-          "cantidad_entregada_pdf": 17,
-          "cantidad_pendiente_pdf": 13
-        },
-        {
-          "linea": 5,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 1000,
-          "cantidad_entregada_pdf": 1000,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 6,
-          "matricula": "01705100281",
-          "descripcion": "Rectángulo de 140x400 mm. espesor 3 mm. de policarbonato",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 100,
-          "cantidad_entregada_pdf": 55,
-          "cantidad_pendiente_pdf": 45
-        },
-        {
-          "linea": 7,
-          "matricula": "07254300009",
-          "descripcion": "Sellador Sintético de Silicona",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 5,
-          "cantidad_entregada_pdf": 5,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 8,
-          "matricula": "03126604407",
-          "descripcion": "Cable concéntrico 4/4mm² Cu 1kV XLPE",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 100,
-          "cantidad_entregada_pdf": 100,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 9,
-          "matricula": "03126610100",
-          "descripcion": "Cable concéntrico 10/10mm² Cu 1kV XLPE",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 50,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 50
-        },
-        {
-          "linea": 10,
-          "matricula": "03126611606",
-          "descripcion": "Cable concéntrico 16/16mm² Cu 1kV XLPE",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 50,
-          "cantidad_entregada_pdf": 0,
-          "cantidad_pendiente_pdf": 50
-        },
-        {
-          "linea": 11,
-          "matricula": "03101940429",
-          "descripcion": "Cable preensamblado 4x4 mm² Cu p/acometidas 1,1kV",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 100,
-          "cantidad_entregada_pdf": 100,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 12,
-          "matricula": "03101940623",
-          "descripcion": "Cable preensamblado 4x6 mm² Cu p/acometidas 1,1kV",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 50,
-          "cantidad_entregada_pdf": 50,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 13,
-          "matricula": "03101941026",
-          "descripcion": "Cable preensamblado 4x10 mm² Cu p/acometidas 1,1kV",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 50,
-          "cantidad_entregada_pdf": 44,
-          "cantidad_pendiente_pdf": 6
-        },
-        {
-          "linea": 14,
-          "matricula": "03101941620",
-          "descripcion": "Cable preensamblado 4x16 mm² Cu p/acometidas 1,1kV",
-          "um": "Metro",
-          "en_maestro": true,
-          "cantidad_total": 50,
-          "cantidad_entregada_pdf": 28,
-          "cantidad_pendiente_pdf": 22
         }
       ]
     },
@@ -14599,6 +14448,164 @@
           "cantidad_pendiente_pdf": 1
         }
       ]
+    }
+  ],
+  "eliminados": [
+    {
+      "id": "16ABR25__NULL",
+      "codigo": "16ABR25",
+      "requerimiento": "NULL",
+      "fecha_requisicion": "",
+      "referencia": "DTTO MG - MAT. NORMALIZACION DE SUM. ABR MAY JUN 2025",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 08:20:09",
+      "items": [
+        {
+          "linea": 2,
+          "matricula": "07179653051",
+          "descripcion": "Pipeta partida de 1 1/2 pulgadas",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 30,
+          "cantidad_entregada_pdf": 15,
+          "cantidad_pendiente_pdf": 15
+        },
+        {
+          "linea": 3,
+          "matricula": "01705013889",
+          "descripcion": "Marco y Tapa Metálico 340x240mm Pilar Monofásico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 30,
+          "cantidad_entregada_pdf": 30,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "01705033087",
+          "descripcion": "Marco y Tapa Metálico 520x320mm Pilar Trifásico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 30,
+          "cantidad_entregada_pdf": 17,
+          "cantidad_pendiente_pdf": 13
+        },
+        {
+          "linea": 5,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 1000,
+          "cantidad_entregada_pdf": 1000,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 6,
+          "matricula": "01705100281",
+          "descripcion": "Rectángulo de 140x400 mm. espesor 3 mm. de policarbonato",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 100,
+          "cantidad_entregada_pdf": 55,
+          "cantidad_pendiente_pdf": 45
+        },
+        {
+          "linea": 7,
+          "matricula": "07254300009",
+          "descripcion": "Sellador Sintético de Silicona",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 5,
+          "cantidad_entregada_pdf": 5,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 8,
+          "matricula": "03126604407",
+          "descripcion": "Cable concéntrico 4/4mm² Cu 1kV XLPE",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 100,
+          "cantidad_entregada_pdf": 100,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 9,
+          "matricula": "03126610100",
+          "descripcion": "Cable concéntrico 10/10mm² Cu 1kV XLPE",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 50,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 50
+        },
+        {
+          "linea": 10,
+          "matricula": "03126611606",
+          "descripcion": "Cable concéntrico 16/16mm² Cu 1kV XLPE",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 50,
+          "cantidad_entregada_pdf": 0,
+          "cantidad_pendiente_pdf": 50
+        },
+        {
+          "linea": 11,
+          "matricula": "03101940429",
+          "descripcion": "Cable preensamblado 4x4 mm² Cu p/acometidas 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 100,
+          "cantidad_entregada_pdf": 100,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 12,
+          "matricula": "03101940623",
+          "descripcion": "Cable preensamblado 4x6 mm² Cu p/acometidas 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 50,
+          "cantidad_entregada_pdf": 50,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 13,
+          "matricula": "03101941026",
+          "descripcion": "Cable preensamblado 4x10 mm² Cu p/acometidas 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 50,
+          "cantidad_entregada_pdf": 44,
+          "cantidad_pendiente_pdf": 6
+        },
+        {
+          "linea": 14,
+          "matricula": "03101941620",
+          "descripcion": "Cable preensamblado 4x16 mm² Cu p/acometidas 1,1kV",
+          "um": "Metro",
+          "en_maestro": true,
+          "cantidad_total": 50,
+          "cantidad_entregada_pdf": 28,
+          "cantidad_pendiente_pdf": 22
+        }
+      ],
+      "eliminado_en": "2026-12-18 08:21:09",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797592870000"
     }
   ]
 }
