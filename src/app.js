@@ -3303,6 +3303,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 return '<option value="' + escaparHTML(u.codigo) + '">' + escaparHTML(u.codigo + ' — ' + u.nombre) + '</option>';
               }).join('') + '</datalist>'
             : '';
+        const erpCubiertoPorMat = {};
+        if (p.proyectoId && Array.isArray(proyectosIndice)) {
+            const proyVinc = proyectosIndice.find(function (pr) { return pr && pr.id === p.proyectoId; });
+            if (proyVinc) {
+                const estVinc = N.calcularEstadoProyecto(proyVinc, pedidosAgrupados, []);
+                (estVinc.items || []).forEach(function (itV) {
+                    const mv = (itV.movimientos || []).find(function (m) { return String(m.nro || '').toUpperCase() === String(p.nro || '').toUpperCase(); });
+                    if (mv && mv.cubiertoErp > 0) erpCubiertoPorMat[itV.matricula] = mv.cubiertoErp;
+                });
+            }
+        }
         const filas = (p.detalle || []).map(function (d, i) {
             const entregada = Number(d.cantidadEntregada || 0);
             const resto = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - entregada));
@@ -3321,6 +3332,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<td>' + escaparHTML(d.descripcion) + '<div class="restaante">UM: ' + escaparHTML(d.um) +
                     ' · pedido ' + escaparHTML(N.formatearCantidad(d.cantidad)) +
                     (entregada > 0 ? ' · <strong>ya entregado ' + escaparHTML(N.formatearCantidad(entregada)) + '</strong>' : '') +
+                    (erpCubiertoPorMat[N.normalizarMatricula(d.matricula)] > 0 ? ' · <span style="color:var(--success-color); font-weight:700;">ya entregado por ERP: ' + escaparHTML(N.formatearCantidad(erpCubiertoPorMat[N.normalizarMatricula(d.matricula)])) + '</span>' : '') +
                 '</div></td>' +
                 '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(resto)) + '</td>' +
                 '<td class="cant-input">' + (completo
@@ -4539,8 +4551,8 @@ document.addEventListener('DOMContentLoaded', function () {
             const cajaExistente = (actualizables.length
                 ? '<div class="proy-aviso warn"><i class="fas fa-arrows-rotate"></i><div>' +
                   '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
-                  'se sobrescribirá lo entregado/pendiente del ERP en los ítems modificados (sin duplicar entregas previas de esta app). ' +
-                  'Los ítems sin cambios en el ERP mantienen sus entregas locales intactas.' +
+                  'se sobrescribirán como entregados por ERP los ítems cuya cantidad entregada cambió en el PDF (siempre prevalece el ERP). ' +
+                  'Los ítems y cantidades aún no entregados por ERP mantienen vigente lo solicitado en esta app.' +
                   '</div></div>'
                 : '') +
                 (sinCambios.length
@@ -4560,7 +4572,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 const filasMod = d.modificados.map(function (m) {
                     return '<tr>' +
                         '<td><code>' + escaparHTML(m.matricula) + '</code></td>' +
-                        '<td>' + escaparHTML(m.descripcion) + '</td>' +
+                        '<td>' + escaparHTML(m.descripcion) + ' ' +
+                            (m.entregada_cambio
+                                ? '<span class="chip" style="background:#dcfce7; color:#166534; font-size:0.65rem;">Prevalece ERP</span>'
+                                : '<span class="chip" style="font-size:0.65rem;">Conserva solicitado</span>') +
+                        '</td>' +
                         '<td class="num">' + escaparHTML(N.formatearCantidad(m.entregada_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.entregada_despues)) + '</strong></td>' +
                         '<td class="num">' + escaparHTML(N.formatearCantidad(m.pendiente_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.pendiente_despues)) + '</strong></td>' +
                     '</tr>';
@@ -5078,17 +5094,28 @@ document.addEventListener('DOMContentLoaded', function () {
             const movsHtml = (it.movimientos || []).map(function (m) {
                 const ape = String(m.empleado || m.legajo || '').split(',')[0].trim();
                 const corto = String(m.nro || '').slice(-4);
-                const cls = m.sincronizando ? 'sync' : (m.estado === 'ENTREGADO' ? 'ent' : 'cur');
-                const txt = m.sincronizando
-                    ? ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.cantidad) + ' (enviando…)')
-                    : ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.estado === 'ENTREGADO' ? m.entregada : m.cantidad) + ' ' + m.estado.slice(0, 4));
-                return '<span class="proy-mov-badge ' + cls + '" title="' + escaparHTML(m.nro + ' · ' + m.empleado + ' · ' + m.fecha) + '">' + escaparHTML(txt) + '</span>';
+                let cls = m.sincronizando ? 'sync' : (m.estado === 'ENTREGADO' ? 'ent' : 'cur');
+                let txt = '';
+                if (m.sincronizando) {
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.cantidad) + ' (enviando…)';
+                } else if (m.anteriorCorte) {
+                    cls = 'corte';
+                    const cantRef = m.estado === 'ENTREGADO' ? m.entregada : m.cantidad;
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(cantRef) + (m.cubiertoErp > 0 ? ' (ya en ERP)' : ' (previo ERP)');
+                } else if (m.cubiertoErp > 0 && m.pendienteVigente > 0) {
+                    cls = 'cur';
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.pendienteVigente) + ' PEND (' + N.formatearCantidad(m.cubiertoErp) + ' en ERP)';
+                } else {
+                    const cantVis = m.estado === 'ENTREGADO' ? m.entregada : (m.pendienteVigente !== undefined ? m.pendienteVigente : m.cantidad);
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(cantVis) + ' ' + m.estado.slice(0, 4);
+                }
+                return '<span class="proy-mov-badge ' + cls + '" title="' + escaparHTML(m.nro + ' · ' + m.empleado + ' · ' + m.fecha + (m.cubiertoErp > 0 ? ' · cubierto por ERP: ' + N.formatearCantidad(m.cubiertoErp) : '')) + '">' + escaparHTML(txt) + '</span>';
             }).join('');
 
             let celdaPedir = '';
             if (agotado) {
                 const lbl = it.estado_item === 'solicitado' ? 'Solicitado'
-                    : (it.estado_item === 'completo_erp' ? 'Completo ERP' : 'Completo');
+                    : (it.estado_item === 'completo_erp' ? 'Entregado por ERP' : 'Completo');
                 const cls = it.estado_item === 'solicitado' ? 'parcial' : 'completo';
                 celdaPedir = '<span class="estado-linea ' + cls + '">' + lbl + '</span>';
             } else {
@@ -5105,7 +5132,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas">Fuera de Maestro</span> ' : '') +
                     '<strong>' + escaparHTML(it.descripcion) + '</strong>' +
                     '<div style="font-size:0.73rem; color:var(--text-muted);">UM: ' + escaparHTML(it.um || 'Pieza') +
-                        (it.cantidad_entregada_pdf > 0 ? ' · Entreg. ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) : '') +
+                        (it.cantidad_entregada_pdf > 0 ? ' · <span style="color:var(--success-color); font-weight:600;">Entregado por ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) + '</span>' : '') +
                     '</div>' +
                     (movsHtml ? '<div class="proy-mov-lista">' + movsHtml + '</div>' : '') +
                 '</td>' +

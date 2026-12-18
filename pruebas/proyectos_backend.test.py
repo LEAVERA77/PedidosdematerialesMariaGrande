@@ -449,6 +449,119 @@ def correr():
             })
             ok("03102013525" in cuerpo_ent_f and "99887766554" not in cuerpo_ent_f,
                "armar_mail_entrega solo incluye materiales entregados (> 0)")
+            # 16) Prevalencia ERP en calcular_saldos_proyecto y fusionar_proyectos (solo cambio de total no crea corte_version)
+            idx_t = {"version": 1, "proyectos": [{
+                "id": "26P88M01__26P88M01_1", "codigo": "26P88M01", "requerimiento": "26P88M01_1",
+                "pdf_version": 1, "corte_en": "",
+                "items": [
+                    {"linea": 1, "matricula": "00000000001", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 2, "matricula": "00000000002", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 3, "matricula": "00000000003", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 4, "matricula": "00000000004", "cantidad_total": 24, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 24},
+                ],
+            }], "eliminados": []}
+            pproy.fusionar_proyectos(idx_t, [{
+                "id": "26P88M01__26P88M01_1", "requerimiento": "26P88M01_1", "archivo_pdf": "proyectos/pdfs/t2.pdf",
+                "items": [
+                    {"linea": 1, "matricula": "00000000001", "cantidad_total": 10, "cantidad_entregada_pdf": 10, "cantidad_pendiente_pdf": 0},
+                    {"linea": 2, "matricula": "00000000002", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    {"linea": 3, "matricula": "00000000003", "cantidad_total": 15, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 15},
+                    {"linea": 4, "matricula": "00000000004", "cantidad_total": 24, "cantidad_entregada_pdf": 6, "cantidad_pendiente_pdf": 18},
+                ],
+            }])
+            pt = idx_t["proyectos"][0]
+            ok(pt["items"][0].get("corte_version") == 2 and pt["items"][0]["erp_cortes"][0]["delta"] == 10,
+               "fusionar_proyectos guarda corte_version=2 y erp_cortes cuando ERP entrega")
+            ok("corte_version" not in pt["items"][1] and "corte_version" not in pt["items"][2],
+               "fusionar_proyectos NO crea corte_version si ERP no entregó (ni siquiera al subir solo el total)")
+            ok(pt["items"][2]["cantidad_total"] == 15 and pt["items"][2]["cantidad_pendiente_pdf"] == 15,
+               "fusionar_proyectos actualiza total/pendiente sin borrar corte previo")
+            from openpyxl import Workbook, load_workbook
+            wb_t = Workbook()
+            ws_p = wb_t.active; ws_p.title = "Pedidos"
+            ws_p.append(["N° PEDIDO", "FECHA", "ESTADO", "PROYECTO_ID", "PDF_VERSION"])
+            ws_p.append(["P-T1", "2026-12-17 08:00", "PENDIENTE", pt["id"], 1])
+            ws_d = wb_t.create_sheet("Detalle")
+            ws_d.append(["N° PEDIDO", "MATRÍCULA", "CANTIDAD", "CANTIDAD ENTREGADA"])
+            ws_d.append(["P-T1", "00000000001", 10, 0])
+            ws_d.append(["P-T1", "00000000002", 10, 0])
+            ws_d.append(["P-T1", "00000000003", 10, 0])
+            ws_d.append(["P-T1", "00000000004", 10, 0])
+            sal_t = pp.calcular_saldos_proyecto(wb_t, pt)
+            ok(sal_t["00000000001"]["en_curso_app"] == 0 and sal_t["00000000001"]["disponible"] == 0,
+               "Python: ERP entregó total -> en_curso_app=0 (no queda Solicitado)")
+            ok(sal_t["00000000002"]["en_curso_app"] == 10 and sal_t["00000000002"]["disponible"] == 0,
+               "Python: ERP sin entrega -> conserva en_curso_app=10")
+            ok(sal_t["00000000003"]["en_curso_app"] == 10 and sal_t["00000000003"]["disponible"] == 5,
+               "Python: solo subió total (10->15) sin entrega ERP -> conserva 10 solicitados y suma 5 disp")
+            ok(sal_t["00000000004"]["en_curso_app"] == 4 and sal_t["00000000004"]["disponible"] == 14,
+               "Python: ERP entregó parcial (6 de 10) -> 4 siguen solicitados y 14 disponibles")
+
+            # 17) Guard PDF_VERSION en registrar_entrega cuando un ítem tuvo corte_version > ver_ped + ENTREGADO ERP en hoja Proyectos
+            reg_g = tmp / "reg_guard.xlsx"
+            idx_g = tmp / "idx_guard.json"
+            shutil.copy(orig_reg, reg_g)
+            idx_g_data = {
+                "version": 1, "eliminados": [],
+                "proyectos": [{
+                    "id": "26P55M01__R1", "codigo": "26P55M01", "requerimiento": "R1",
+                    "referencia": "PRUEBA GUARD", "tiene_codigo": True, "pdf_version": 2,
+                    "items": [
+                        {"linea": 1, "matricula": "00000000001", "descripcion": "MAT A", "um": "Pieza", "cantidad_total": 10, "cantidad_entregada_pdf": 10, "cantidad_pendiente_pdf": 0, "corte_version": 2, "erp_cortes": [{"ver": 2, "ent_antes": 0, "ent_despues": 10, "delta": 10}]},
+                        {"linea": 2, "matricula": "00000000002", "descripcion": "MAT B", "um": "Pieza", "cantidad_total": 10, "cantidad_entregada_pdf": 0, "cantidad_pendiente_pdf": 10},
+                    ],
+                }],
+            }
+            idx_g.write_text(json.dumps(idx_g_data), encoding="utf-8")
+            wb_g = load_workbook(reg_g)
+            wsp_g, wsd_g = wb_g["Pedidos"], wb_g["Detalle"]
+            hp_g = {wsp_g.cell(1, c).value: c for c in range(1, wsp_g.max_column + 1)}
+            hd_g = {wsd_g.cell(1, c).value: c for c in range(1, wsd_g.max_column + 1)}
+            rg = wsp_g.max_row + 1
+            for k, v in {
+                "N° PEDIDO": "P-TEST-GUARD", "FECHA": "2026-12-17 09:00", "LEGAJO": "10246",
+                "EMPLEADO": "VERA", "CÓDIGO DE OBRA": "26P55M01", "ESTADO": "PENDIENTE",
+                "ÍTEMS": 2, "CANTIDAD PEDIDA": 20, "CANTIDAD ENTREGADA": 0,
+                "PROYECTO_ID": "26P55M01__R1", "REFERENCIA_PROYECTO": "PRUEBA GUARD", "PDF_VERSION": 1,
+                "OBSERVACIONES": "obs", "IMPUTACIÓN": "1-E-1555111-0642-1551-3401-26P55M01",
+                "CUENTA": "1555111", "CENTRO DE COSTO": "0642", "LOCALIZACIÓN": "1551", "USO": "3401",
+            }.items():
+                if k in hp_g:
+                    wsp_g.cell(rg, hp_g[k], v)
+            for mat, desc in [("00000000001", "MAT A"), ("00000000002", "MAT B")]:
+                rdg = wsd_g.max_row + 1
+                for k, v in {
+                    "N° PEDIDO": "P-TEST-GUARD", "FECHA": "2026-12-17 09:00", "LEGAJO": "10246",
+                    "OBRA": "26P55M01", "MATRÍCULA": mat, "DESCRIPCIÓN": desc, "UM": "Pieza",
+                    "CANTIDAD": 10, "CANTIDAD ENTREGADA": 0, "PENDIENTE": 10, "ESTADO": "PENDIENTE",
+                }.items():
+                    if k in hd_g:
+                        wsd_g.cell(rdg, hd_g[k], v)
+            wb_g.save(reg_g)
+            pp.REGISTRO, pp.INDICE_PROYECTOS = reg_g, idx_g
+            wb_g = load_workbook(reg_g)
+            pp.actualizar_hoja_proyectos(wb_g)
+            wspr_g = wb_g["Proyectos"]
+            hpr_g = {wspr_g.cell(1, c).value: c for c in range(1, wspr_g.max_column + 1)}
+            est_hoja = {str(wspr_g.cell(i, hpr_g["MATRÍCULA"]).value): wspr_g.cell(i, hpr_g["ESTADO"]).value for i in range(2, wspr_g.max_row + 1)}
+            ok(est_hoja.get("00000000001") == "ENTREGADO ERP" and est_hoja.get("00000000002") == "SOLICITADO",
+               "actualizar_hoja_proyectos marca ENTREGADO ERP para ítem entregado y SOLICITADO para pendiente")
+            pp.registrar_entrega({
+                "nro_pedido": "P-TEST-GUARD", "legajo": "11123", "observaciones": "Entrega MAT B",
+                "items": [
+                    {"matricula": "00000000001", "cantidad": 0, "causa": "Ya entregado por ERP"},
+                    {"matricula": "00000000002", "cantidad": 10, "causa": ""},
+                ],
+            })
+            wb_g2 = load_workbook(reg_g)
+            ver_fin = int(wb_g2["Pedidos"].cell(rg, hp_g["PDF_VERSION"]).value)
+            sal_fin = pp.calcular_saldos_proyecto(wb_g2, idx_g_data["proyectos"][0])
+            ok(ver_fin == 1, "registrar_entrega conserva PDF_VERSION=1 cuando un ítem tiene corte_version > ver_ped")
+            ok(sal_fin["00000000001"]["en_curso_app"] == 0 and sal_fin["00000000001"]["entregada_pdf"] == 10
+               and sal_fin["00000000002"]["entregada_app"] == 10 and sal_fin["00000000002"]["disponible"] == 0,
+               "saldos tras entrega parcial con corte ERP: MAT A=10 ERP (0 curso), MAT B=10 app (0 disp)")
+
+
         finally:
             pp.REGISTRO = orig_reg
             pp.INDICE_PROYECTOS = orig_idx

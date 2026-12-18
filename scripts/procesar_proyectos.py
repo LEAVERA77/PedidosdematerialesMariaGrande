@@ -647,11 +647,26 @@ def fusionar_erp_proyecto(
             tot_p = float(pit.get("cantidad_total") or 0)
             ent_p = float(pit.get("cantidad_entregada_pdf") or 0)
             pend_p = float(pit.get("cantidad_pendiente_pdf") if pit.get("cantidad_pendiente_pdf") is not None else max(0.0, tot_p - ent_p))
-            if abs(float(ent_n) - ent_p) > 1e-6 or abs(float(pend_n) - pend_p) > 1e-6 or abs(float(tot_n) - tot_p) > 1e-6:
+            cambio_ent = abs(float(ent_n) - ent_p) > 1e-6
+            cambio_pend = abs(float(pend_n) - pend_p) > 1e-6
+            cambio_tot = abs(float(tot_n) - tot_p) > 1e-6
+            if cambio_ent or cambio_pend or cambio_tot:
                 pit["cantidad_total"] = tot_n
                 pit["cantidad_entregada_pdf"] = ent_n
                 pit["cantidad_pendiente_pdf"] = pend_n
-                pit["corte_version"] = nueva_ver
+                if cambio_ent or (float(pend_n) <= 0 and float(ent_n) > 0 and pend_p > 0):
+                    pit["corte_version"] = nueva_ver
+                    pit["erp_actualizado_en"] = ts
+                    cortes = list(pit.get("erp_cortes") or [])
+                    delta_ent = round(float(ent_n) - ent_p, 3)
+                    cortes.append({
+                        "ver": nueva_ver,
+                        "ent_antes": numero_limpio(ent_p),
+                        "ent_despues": ent_n,
+                        "delta": numero_limpio(delta_ent),
+                        "en": ts,
+                    })
+                    pit["erp_cortes"] = cortes[-20:]
                 actualizados += 1
         else:
             nuevo_it = copy.deepcopy(nit)
@@ -666,6 +681,7 @@ def fusionar_erp_proyecto(
             nuevo_it["cantidad_pendiente_pdf"] = pend_n
             if float(ent_n) > 0:
                 nuevo_it["corte_version"] = nueva_ver
+                nuevo_it["erp_actualizado_en"] = ts
             por_mat[mat] = len(items_prev)
             items_prev.append(nuevo_it)
             agregados += 1

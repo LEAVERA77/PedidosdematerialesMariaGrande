@@ -404,7 +404,7 @@ function doGet(e) {
   return json_({
     ok: true,
     servicio: 'Pedido de Materiales - Almacén María Grande',
-    version: '2.7',
+    version: '2.8',
     configurado: !!GH_TOKEN,
     encargado_suministro: ENCARGADO_LEGAJOS.join(','),
     supervisores: SUPERVISOR_LEGAJOS.join(','),
@@ -1847,14 +1847,14 @@ function leerIndiceProyectosGitHub_() {
   var lect = ghLeerArchivo_(PROYECTOS_INDICE_RUTA);
   if (!lect.ok) return { ok: false, motivo: 'error_github', detalle: lect.detalle || '' };
   if (!lect.existe || !lect.texto) {
-    return { ok: true, version: 1, app_version: '2.7', actualizado_en: '', proyectos: [], eliminados: [] };
+    return { ok: true, version: 1, app_version: '2.8', actualizado_en: '', proyectos: [], eliminados: [] };
   }
   try {
     var data = JSON.parse(lect.texto);
     return {
       ok: true,
       version: Number(data.version) || 1,
-      app_version: '2.7',
+      app_version: '2.8',
       actualizado_en: String(data.actualizado_en || ''),
       proyectos: Array.isArray(data.proyectos) ? data.proyectos : [],
       eliminados: Array.isArray(data.eliminados) ? data.eliminados : []
@@ -1985,11 +1985,23 @@ function cargarProyectoGitHub_(datos) {
         var pendP = (pit.cantidad_pendiente_pdf !== undefined && pit.cantidad_pendiente_pdf !== null)
           ? Number(pit.cantidad_pendiente_pdf)
           : Math.max(0, Math.round((totP - entP) * 1000) / 1000);
-        if (Math.abs(entN - entP) > 1e-6 || Math.abs(pendN - pendP) > 1e-6 || Math.abs(totN - totP) > 1e-6) {
+        var cambioEnt = Math.abs(entN - entP) > 1e-6;
+        var cambioPend = Math.abs(pendN - pendP) > 1e-6;
+        var cambioTot = Math.abs(totN - totP) > 1e-6;
+        if (cambioEnt || cambioPend || cambioTot) {
           pit.cantidad_total = totN;
           pit.cantidad_entregada_pdf = entN;
           pit.cantidad_pendiente_pdf = pendN;
-          pit.corte_version = nuevaVer;
+          // Solo avanzar corte_version cuando ERP realmente registró/cambió entregas.
+          // Si solo cambió el total sin entregas ERP, se conserva lo solicitado en la app.
+          if (cambioEnt || (pendN <= 0 && entN > 0 && pendP > 0)) {
+            pit.corte_version = nuevaVer;
+            pit.erp_actualizado_en = ahoraTs;
+            var cortes = Array.isArray(pit.erp_cortes) ? pit.erp_cortes.slice() : [];
+            var deltaEnt = Math.round((entN - entP) * 1000) / 1000;
+            cortes.push({ ver: nuevaVer, ent_antes: entP, ent_despues: entN, delta: deltaEnt, en: ahoraTs });
+            pit.erp_cortes = cortes.slice(-20);
+          }
           actualizados++;
         }
       } else {
@@ -2005,7 +2017,10 @@ function cargarProyectoGitHub_(datos) {
         nuevoIt.cantidad_total = totN;
         nuevoIt.cantidad_entregada_pdf = entN;
         nuevoIt.cantidad_pendiente_pdf = pendN;
-        if (entN > 0) nuevoIt.corte_version = nuevaVer;
+        if (entN > 0) {
+          nuevoIt.corte_version = nuevaVer;
+          nuevoIt.erp_actualizado_en = ahoraTs;
+        }
         porMat[mat] = itemsPrev.length;
         itemsPrev.push(nuevoIt);
         agregados++;

@@ -4,7 +4,7 @@
     <!-- Versión de esta copia: la escribe scripts/build.py con una huella del
          contenido. Va primero, apenas abre el <head>, para que la página pueda
          consultarla pidiendo sólo los primeros bytes del archivo (HTTP Range). -->
-    <meta name="app-version" content="8b432c434bd2">
+    <meta name="app-version" content="6795bfe11a0c">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="description" content="Pedido de materiales matriculados · Almacén María Grande">
@@ -1526,6 +1526,7 @@
         .proy-mov-badge.ent { background: var(--success-suave); border-color: var(--success-borde); color: #184e39; }
         .proy-mov-badge.cur { background: var(--warning-suave); border-color: var(--warning-borde); color: #7c4d00; }
         .proy-mov-badge.sync { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+        .proy-mov-badge.corte { background: #f1f5f9; border-color: #cbd5e1; color: #64748b; text-decoration: line-through; }
 
         .proy-imputacion {
             margin-top: 1rem;
@@ -3443,8 +3444,6 @@
             sincronizandoCount++;
         });
 
-        const entregasPorMat = {};
-        const enCursoApp = {};
         const movimientos = {};
 
         vinculados.forEach(function (p) {
@@ -3457,14 +3456,7 @@
                 if (!mat) return;
                 const cant = Number(d.cantidad) || 0;
                 const ent = Number(d.cantidadEntregada !== undefined ? d.cantidadEntregada : (d.cantidad_entregada || 0)) || 0;
-                const pend = Math.max(0, redondearCantidad(cant - ent));
-                if (ent > 0) {
-                    if (!entregasPorMat[mat]) entregasPorMat[mat] = [];
-                    entregasPorMat[mat].push({ ver: pVer, ent: ent });
-                }
-                if ((est === 'PENDIENTE' || est === 'PARCIAL') && pend > 0) {
-                    enCursoApp[mat] = redondearCantidad((enCursoApp[mat] || 0) + pend);
-                }
+                const pend = (est === 'PENDIENTE' || est === 'PARCIAL') ? Math.max(0, redondearCantidad(cant - ent)) : 0;
                 if (!movimientos[mat]) movimientos[mat] = [];
                 movimientos[mat].push({
                     nro: p.nro || '',
@@ -3477,7 +3469,9 @@
                     pendiente: pend,
                     sincronizando: !!p.sincronizando,
                     pdfVersion: pVer,
-                    anteriorCorte: false
+                    anteriorCorte: false,
+                    pendienteVigente: pend,
+                    cubiertoErp: 0
                 });
             });
         });
@@ -3492,27 +3486,89 @@
             const pendPdf = (it.cantidad_pendiente_pdf !== undefined && it.cantidad_pendiente_pdf !== null)
                 ? Number(it.cantidad_pendiente_pdf)
                 : Math.max(0, redondearCantidad(totalPdf - entPdf));
-            // Si el ítem se actualizó desde un nuevo PDF del ERP, su corte_version
-            // indica desde qué versión cuentan las entregas de la app (sin duplicar
-            // ni pisar ítems que no cambiaron en el ERP). Si no tiene corte_version,
-            // se mantiene la regla heredada por corte_en del proyecto completo.
+            // Regla de prevalencia ERP:
+            // - Las entregas registradas en la app previas al corte_version se reemplazan
+            //   por lo informado en el ERP (siempre prevalece el ERP).
+            // - Lo solicitado (PENDIENTE/PARCIAL) se mantiene vigente si el ERP no lo
+            //   entregó; si el ERP registró entregas nuevas (erp_cortes), cada delta
+            //   absorbe primero entregas previas de la app y luego lo pendiente FIFO.
             const corteItem = Number(it.corte_version) || 0;
             const versionCorte = corteItem > 1 ? corteItem : (corteEn ? pdfVersion : 0);
+            const movsOrd = (movimientos[mat] || []).map(function (m, idx) {
+                return { m: m, idx: idx, entRest: m.entregada, pendRest: m.pendiente, cubierto: 0 };
+            });
+            movsOrd.sort(function (a, b) {
+                if (a.m.pdfVersion !== b.m.pdfVersion) return a.m.pdfVersion - b.m.pdfVersion;
+                const fc = String(a.m.fecha || '').localeCompare(String(b.m.fecha || ''));
+                if (fc !== 0) return fc;
+                return String(a.m.nro || '').localeCompare(String(b.m.nro || ''));
+            });
             let entA = 0;
-            (entregasPorMat[mat] || []).forEach(function (ev) {
-                if (!versionCorte || ev.ver >= versionCorte) {
-                    entA = redondearCantidad(entA + ev.ent);
+            movsOrd.forEach(function (w) {
+                if (w.m.entregada > 0 && (!versionCorte || w.m.pdfVersion >= versionCorte)) {
+                    entA = redondearCantidad(entA + w.m.entregada);
                 }
             });
-            const movsItem = (movimientos[mat] || []).map(function (m) {
-                return Object.assign({}, m, { anteriorCorte: !!(versionCorte && m.pdfVersion < versionCorte) });
+            const cortesLista = Array.isArray(it.erp_cortes) ? it.erp_cortes.slice().sort(function (a, b) {
+                return (Number(a && a.ver) || 0) - (Number(b && b.ver) || 0);
+            }) : [];
+            if (cortesLista.length) {
+                cortesLista.forEach(function (c) {
+                    const cVer = Number(c && c.ver) || 0;
+                    let delta = (c && c.delta !== undefined && c.delta !== null)
+                        ? Number(c.delta)
+                        : ((Number(c && c.ent_despues) || 0) - (Number(c && c.ent_antes) || 0));
+                    delta = redondearCantidad(delta || 0);
+                    if (!(cVer > 0) || !(delta > 0)) return;
+                    for (let i = 0; i < movsOrd.length && delta > 0; i++) {
+                        const w = movsOrd[i];
+                        if (w.m.pdfVersion >= cVer || w.entRest <= 0) continue;
+                        const usa = redondearCantidad(Math.min(delta, w.entRest));
+                        w.entRest = redondearCantidad(w.entRest - usa);
+                        delta = redondearCantidad(delta - usa);
+                    }
+                    for (let i = 0; i < movsOrd.length && delta > 0; i++) {
+                        const w = movsOrd[i];
+                        if (w.m.pdfVersion >= cVer || w.pendRest <= 0) continue;
+                        const usa = redondearCantidad(Math.min(delta, w.pendRest));
+                        w.pendRest = redondearCantidad(w.pendRest - usa);
+                        w.cubierto = redondearCantidad(w.cubierto + usa);
+                        delta = redondearCantidad(delta - usa);
+                    }
+                });
+            } else if (versionCorte > 0) {
+                movsOrd.forEach(function (w) {
+                    if (w.m.pdfVersion < versionCorte && w.pendRest > 0) {
+                        w.cubierto = redondearCantidad(w.cubierto + w.pendRest);
+                        w.pendRest = 0;
+                    }
+                });
+            }
+            if (pendPdf <= 0 && entPdf > 0) {
+                movsOrd.forEach(function (w) {
+                    if (w.pendRest > 0) {
+                        w.cubierto = redondearCantidad(w.cubierto + w.pendRest);
+                        w.pendRest = 0;
+                    }
+                });
+            }
+            let curA = 0;
+            movsOrd.forEach(function (w) { curA = redondearCantidad(curA + w.pendRest); });
+            const movsItem = new Array(movsOrd.length);
+            movsOrd.forEach(function (w) {
+                const entCortada = !!(versionCorte && w.m.pdfVersion < versionCorte);
+                movsItem[w.idx] = Object.assign({}, w.m, {
+                    pendienteVigente: w.pendRest,
+                    cubiertoErp: w.cubierto,
+                    anteriorCorte: (entCortada && w.pendRest <= 0) || (w.m.pendiente > 0 && w.pendRest <= 0 && w.cubierto > 0)
+                });
             });
-            const curA = enCursoApp[mat] || 0;
             const disp = Math.max(0, redondearCantidad(pendPdf - entA - curA));
             const entTotal = redondearCantidad(Math.min(totalPdf, entPdf + entA));
 
             let estadoItem = 'pendiente';
-            if (pendPdf <= 0 && curA <= 0) estadoItem = 'completo_erp';
+            if (pendPdf <= 0 && entPdf > 0) estadoItem = 'completo_erp';
+            else if (pendPdf <= 0 && curA <= 0) estadoItem = 'completo_erp';
             else if (disp <= 0 && curA <= 0) estadoItem = 'completo';
             else if (disp <= 0 && curA > 0) estadoItem = 'solicitado';
             else if (entA > 0 || curA > 0 || entPdf > 0) estadoItem = 'parcial';
@@ -3651,7 +3707,8 @@
                     entregada_antes: entP,
                     entregada_despues: entN,
                     pendiente_antes: pendP,
-                    pendiente_despues: pendN
+                    pendiente_despues: pendN,
+                    entregada_cambio: Math.abs(entN - entP) > 1e-6 || (pendN <= 0 && entN > 0 && pendP > 0)
                 });
             }
         });
@@ -10999,6 +11056,17 @@ document.addEventListener('DOMContentLoaded', function () {
                 return '<option value="' + escaparHTML(u.codigo) + '">' + escaparHTML(u.codigo + ' — ' + u.nombre) + '</option>';
               }).join('') + '</datalist>'
             : '';
+        const erpCubiertoPorMat = {};
+        if (p.proyectoId && Array.isArray(proyectosIndice)) {
+            const proyVinc = proyectosIndice.find(function (pr) { return pr && pr.id === p.proyectoId; });
+            if (proyVinc) {
+                const estVinc = N.calcularEstadoProyecto(proyVinc, pedidosAgrupados, []);
+                (estVinc.items || []).forEach(function (itV) {
+                    const mv = (itV.movimientos || []).find(function (m) { return String(m.nro || '').toUpperCase() === String(p.nro || '').toUpperCase(); });
+                    if (mv && mv.cubiertoErp > 0) erpCubiertoPorMat[itV.matricula] = mv.cubiertoErp;
+                });
+            }
+        }
         const filas = (p.detalle || []).map(function (d, i) {
             const entregada = Number(d.cantidadEntregada || 0);
             const resto = Math.max(0, N.redondearCantidad((Number(d.cantidad) || 0) - entregada));
@@ -11017,6 +11085,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 '<td>' + escaparHTML(d.descripcion) + '<div class="restaante">UM: ' + escaparHTML(d.um) +
                     ' · pedido ' + escaparHTML(N.formatearCantidad(d.cantidad)) +
                     (entregada > 0 ? ' · <strong>ya entregado ' + escaparHTML(N.formatearCantidad(entregada)) + '</strong>' : '') +
+                    (erpCubiertoPorMat[N.normalizarMatricula(d.matricula)] > 0 ? ' · <span style="color:var(--success-color); font-weight:700;">ya entregado por ERP: ' + escaparHTML(N.formatearCantidad(erpCubiertoPorMat[N.normalizarMatricula(d.matricula)])) + '</span>' : '') +
                 '</div></td>' +
                 '<td style="text-align:right; font-weight:600;">' + escaparHTML(N.formatearCantidad(resto)) + '</td>' +
                 '<td class="cant-input">' + (completo
@@ -12235,8 +12304,8 @@ document.addEventListener('DOMContentLoaded', function () {
             const cajaExistente = (actualizables.length
                 ? '<div class="proy-aviso warn"><i class="fas fa-arrows-rotate"></i><div>' +
                   '<strong>' + actualizables.length + ' obra(s) ya guardada(s) tienen cambios en ERP (' + totalItemsAct + ' ítem/s):</strong> ' +
-                  'se sobrescribirá lo entregado/pendiente del ERP en los ítems modificados (sin duplicar entregas previas de esta app). ' +
-                  'Los ítems sin cambios en el ERP mantienen sus entregas locales intactas.' +
+                  'se sobrescribirán como entregados por ERP los ítems cuya cantidad entregada cambió en el PDF (siempre prevalece el ERP). ' +
+                  'Los ítems y cantidades aún no entregados por ERP mantienen vigente lo solicitado en esta app.' +
                   '</div></div>'
                 : '') +
                 (sinCambios.length
@@ -12256,7 +12325,11 @@ document.addEventListener('DOMContentLoaded', function () {
                 const filasMod = d.modificados.map(function (m) {
                     return '<tr>' +
                         '<td><code>' + escaparHTML(m.matricula) + '</code></td>' +
-                        '<td>' + escaparHTML(m.descripcion) + '</td>' +
+                        '<td>' + escaparHTML(m.descripcion) + ' ' +
+                            (m.entregada_cambio
+                                ? '<span class="chip" style="background:#dcfce7; color:#166534; font-size:0.65rem;">Prevalece ERP</span>'
+                                : '<span class="chip" style="font-size:0.65rem;">Conserva solicitado</span>') +
+                        '</td>' +
                         '<td class="num">' + escaparHTML(N.formatearCantidad(m.entregada_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.entregada_despues)) + '</strong></td>' +
                         '<td class="num">' + escaparHTML(N.formatearCantidad(m.pendiente_antes)) + ' → <strong>' + escaparHTML(N.formatearCantidad(m.pendiente_despues)) + '</strong></td>' +
                     '</tr>';
@@ -12774,17 +12847,28 @@ document.addEventListener('DOMContentLoaded', function () {
             const movsHtml = (it.movimientos || []).map(function (m) {
                 const ape = String(m.empleado || m.legajo || '').split(',')[0].trim();
                 const corto = String(m.nro || '').slice(-4);
-                const cls = m.sincronizando ? 'sync' : (m.estado === 'ENTREGADO' ? 'ent' : 'cur');
-                const txt = m.sincronizando
-                    ? ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.cantidad) + ' (enviando…)')
-                    : ('#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.estado === 'ENTREGADO' ? m.entregada : m.cantidad) + ' ' + m.estado.slice(0, 4));
-                return '<span class="proy-mov-badge ' + cls + '" title="' + escaparHTML(m.nro + ' · ' + m.empleado + ' · ' + m.fecha) + '">' + escaparHTML(txt) + '</span>';
+                let cls = m.sincronizando ? 'sync' : (m.estado === 'ENTREGADO' ? 'ent' : 'cur');
+                let txt = '';
+                if (m.sincronizando) {
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.cantidad) + ' (enviando…)';
+                } else if (m.anteriorCorte) {
+                    cls = 'corte';
+                    const cantRef = m.estado === 'ENTREGADO' ? m.entregada : m.cantidad;
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(cantRef) + (m.cubiertoErp > 0 ? ' (ya en ERP)' : ' (previo ERP)');
+                } else if (m.cubiertoErp > 0 && m.pendienteVigente > 0) {
+                    cls = 'cur';
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(m.pendienteVigente) + ' PEND (' + N.formatearCantidad(m.cubiertoErp) + ' en ERP)';
+                } else {
+                    const cantVis = m.estado === 'ENTREGADO' ? m.entregada : (m.pendienteVigente !== undefined ? m.pendienteVigente : m.cantidad);
+                    txt = '#' + corto + ' · ' + ape + ' · ' + N.formatearCantidad(cantVis) + ' ' + m.estado.slice(0, 4);
+                }
+                return '<span class="proy-mov-badge ' + cls + '" title="' + escaparHTML(m.nro + ' · ' + m.empleado + ' · ' + m.fecha + (m.cubiertoErp > 0 ? ' · cubierto por ERP: ' + N.formatearCantidad(m.cubiertoErp) : '')) + '">' + escaparHTML(txt) + '</span>';
             }).join('');
 
             let celdaPedir = '';
             if (agotado) {
                 const lbl = it.estado_item === 'solicitado' ? 'Solicitado'
-                    : (it.estado_item === 'completo_erp' ? 'Completo ERP' : 'Completo');
+                    : (it.estado_item === 'completo_erp' ? 'Entregado por ERP' : 'Completo');
                 const cls = it.estado_item === 'solicitado' ? 'parcial' : 'completo';
                 celdaPedir = '<span class="estado-linea ' + cls + '">' + lbl + '</span>';
             } else {
@@ -12801,7 +12885,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     (it.en_maestro === false ? '<span class="chip sin-codigo" title="No figura en el Maestro de matrículas">Fuera de Maestro</span> ' : '') +
                     '<strong>' + escaparHTML(it.descripcion) + '</strong>' +
                     '<div style="font-size:0.73rem; color:var(--text-muted);">UM: ' + escaparHTML(it.um || 'Pieza') +
-                        (it.cantidad_entregada_pdf > 0 ? ' · Entreg. ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) : '') +
+                        (it.cantidad_entregada_pdf > 0 ? ' · <span style="color:var(--success-color); font-weight:600;">Entregado por ERP: ' + escaparHTML(N.formatearCantidad(it.cantidad_entregada_pdf)) + '</span>' : '') +
                     '</div>' +
                     (movsHtml ? '<div class="proy-mov-lista">' + movsHtml + '</div>' : '') +
                 '</td>' +

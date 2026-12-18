@@ -304,10 +304,9 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
         if not nro:
             continue
         p_ver = a_entero(p.get("PDF_VERSION"), 1) or 1
-        meta_pedidos[nro] = {"estado": est, "pdf_version": p_ver}
+        meta_pedidos[nro] = {"estado": est, "pdf_version": p_ver, "fecha": str(p.get("FECHA") or "")}
 
-    ent_por_mat: dict[str, list[tuple[int, float]]] = {}
-    cur_app: dict[str, float] = {}
+    movs_por_mat: dict[str, list[dict]] = {}
     refs: dict[str, list[str]] = {}
     for d in detalles:
         nro = str(d.get("N° PEDIDO") or "").strip().upper()
@@ -319,11 +318,10 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
             continue
         cant = a_float(d.get("CANTIDAD"), 0.0)
         ent = a_float(d.get("CANTIDAD ENTREGADA"), 0.0)
-        pend = max(0.0, round(cant - ent, 3))
-        if ent > 0:
-            ent_por_mat.setdefault(mat, []).append((info["pdf_version"], ent))
-        if info["estado"] in ("PENDIENTE", "PARCIAL") and pend > 0:
-            cur_app[mat] = round(cur_app.get(mat, 0.0) + pend, 3)
+        pend = max(0.0, round(cant - ent, 3)) if info["estado"] in ("PENDIENTE", "PARCIAL") else 0.0
+        movs_por_mat.setdefault(mat, []).append({
+            "nro": nro, "fecha": info["fecha"], "ver": info["pdf_version"], "ent": ent, "pend": pend,
+        })
         refs.setdefault(mat, [])
         if nro not in refs[mat]:
             refs[mat].append(nro)
@@ -339,8 +337,47 @@ def calcular_saldos_proyecto(wb, proyecto: dict) -> dict[str, dict]:
         pend_pdf = a_float(pend_raw, max(0.0, tot_pdf - ent_pdf)) if pend_raw is not None else max(0.0, tot_pdf - ent_pdf)
         corte_item = a_entero(it.get("corte_version"), 0) or 0
         version_corte = corte_item if corte_item > 1 else (pdf_version if corte_en else 0)
-        ea = round(sum(ev for pv, ev in ent_por_mat.get(mat, []) if not version_corte or pv >= version_corte), 3)
-        ca = cur_app.get(mat, 0.0)
+        movs_ord = sorted(
+            [{"ver": m["ver"], "fecha": m["fecha"], "nro": m["nro"], "ent": m["ent"], "ent_rest": m["ent"], "pend_rest": m["pend"]}
+             for m in movs_por_mat.get(mat, [])],
+            key=lambda x: (x["ver"], x["fecha"], x["nro"]),
+        )
+        ea = round(sum(m["ent"] for m in movs_ord if m["ent"] > 0 and (not version_corte or m["ver"] >= version_corte)), 3)
+        cortes_lista = sorted(
+            [c for c in (it.get("erp_cortes") or []) if isinstance(c, dict)],
+            key=lambda c: a_entero(c.get("ver"), 0) or 0,
+        )
+        if cortes_lista:
+            for c in cortes_lista:
+                c_ver = a_entero(c.get("ver"), 0) or 0
+                delta = a_float(c.get("delta"), a_float(c.get("ent_despues"), 0.0) - a_float(c.get("ent_antes"), 0.0)) if c.get("delta") is not None else (a_float(c.get("ent_despues"), 0.0) - a_float(c.get("ent_antes"), 0.0))
+                delta = round(delta, 3)
+                if c_ver <= 0 or delta <= 0:
+                    continue
+                for m in movs_ord:
+                    if delta <= 0:
+                        break
+                    if m["ver"] >= c_ver or m["ent_rest"] <= 0:
+                        continue
+                    usa = round(min(delta, m["ent_rest"]), 3)
+                    m["ent_rest"] = round(m["ent_rest"] - usa, 3)
+                    delta = round(delta - usa, 3)
+                for m in movs_ord:
+                    if delta <= 0:
+                        break
+                    if m["ver"] >= c_ver or m["pend_rest"] <= 0:
+                        continue
+                    usa = round(min(delta, m["pend_rest"]), 3)
+                    m["pend_rest"] = round(m["pend_rest"] - usa, 3)
+                    delta = round(delta - usa, 3)
+        elif version_corte > 0:
+            for m in movs_ord:
+                if m["ver"] < version_corte:
+                    m["pend_rest"] = 0.0
+        if pend_pdf <= 0 and ent_pdf > 0:
+            for m in movs_ord:
+                m["pend_rest"] = 0.0
+        ca = round(sum(m["pend_rest"] for m in movs_ord), 3)
         disp = max(0.0, round(pend_pdf - ea - ca, 3))
         saldos[mat] = {
             "total_pdf": tot_pdf,
@@ -389,8 +426,8 @@ def actualizar_hoja_proyectos(wb):
             disp = s.get("disponible", 0.0)
             ca = s.get("en_curso_app", 0.0)
             pend_pdf = s.get("pendiente_pdf", 0.0)
-            if pend_pdf <= 0 and ca <= 0:
-                est = "COMPLETO ERP"
+            if (pend_pdf <= 0 and s.get("entregada_pdf", 0.0) > 0) or (pend_pdf <= 0 and ca <= 0):
+                est = "ENTREGADO ERP"
             elif disp <= 0 and ca <= 0:
                 est = "COMPLETO"
             elif disp <= 0 and ca > 0:
@@ -1334,7 +1371,12 @@ def registrar_entrega(datos):
             if p_info:
                 ver_act = int(p_info.get("pdf_version") or 1)
                 ver_ped = a_entero(reg.get("PDF_VERSION"), 1) or 1
-                if ver_act > ver_ped:
+                cortes_items = {
+                    normalizar_matricula(it.get("matricula")): (a_entero(it.get("corte_version"), 0) or 0)
+                    for it in (p_info.get("items") or [])
+                }
+                tiene_corte_erp = any(cortes_items.get(normalizar_matricula(d.get("matricula")), 0) > ver_ped for d in detalle_final)
+                if ver_act > ver_ped and not tiene_corte_erp:
                     ws_p.cell(row=fila_pedido, column=cabecera.index("PDF_VERSION") + 1, value=ver_act)
     imputacion_final = str(reg.get("IMPUTACIÓN") or "")
     cambio_imp = (

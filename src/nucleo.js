@@ -1144,8 +1144,6 @@
             sincronizandoCount++;
         });
 
-        const entregasPorMat = {};
-        const enCursoApp = {};
         const movimientos = {};
 
         vinculados.forEach(function (p) {
@@ -1158,14 +1156,7 @@
                 if (!mat) return;
                 const cant = Number(d.cantidad) || 0;
                 const ent = Number(d.cantidadEntregada !== undefined ? d.cantidadEntregada : (d.cantidad_entregada || 0)) || 0;
-                const pend = Math.max(0, redondearCantidad(cant - ent));
-                if (ent > 0) {
-                    if (!entregasPorMat[mat]) entregasPorMat[mat] = [];
-                    entregasPorMat[mat].push({ ver: pVer, ent: ent });
-                }
-                if ((est === 'PENDIENTE' || est === 'PARCIAL') && pend > 0) {
-                    enCursoApp[mat] = redondearCantidad((enCursoApp[mat] || 0) + pend);
-                }
+                const pend = (est === 'PENDIENTE' || est === 'PARCIAL') ? Math.max(0, redondearCantidad(cant - ent)) : 0;
                 if (!movimientos[mat]) movimientos[mat] = [];
                 movimientos[mat].push({
                     nro: p.nro || '',
@@ -1178,7 +1169,9 @@
                     pendiente: pend,
                     sincronizando: !!p.sincronizando,
                     pdfVersion: pVer,
-                    anteriorCorte: false
+                    anteriorCorte: false,
+                    pendienteVigente: pend,
+                    cubiertoErp: 0
                 });
             });
         });
@@ -1193,27 +1186,89 @@
             const pendPdf = (it.cantidad_pendiente_pdf !== undefined && it.cantidad_pendiente_pdf !== null)
                 ? Number(it.cantidad_pendiente_pdf)
                 : Math.max(0, redondearCantidad(totalPdf - entPdf));
-            // Si el ítem se actualizó desde un nuevo PDF del ERP, su corte_version
-            // indica desde qué versión cuentan las entregas de la app (sin duplicar
-            // ni pisar ítems que no cambiaron en el ERP). Si no tiene corte_version,
-            // se mantiene la regla heredada por corte_en del proyecto completo.
+            // Regla de prevalencia ERP:
+            // - Las entregas registradas en la app previas al corte_version se reemplazan
+            //   por lo informado en el ERP (siempre prevalece el ERP).
+            // - Lo solicitado (PENDIENTE/PARCIAL) se mantiene vigente si el ERP no lo
+            //   entregó; si el ERP registró entregas nuevas (erp_cortes), cada delta
+            //   absorbe primero entregas previas de la app y luego lo pendiente FIFO.
             const corteItem = Number(it.corte_version) || 0;
             const versionCorte = corteItem > 1 ? corteItem : (corteEn ? pdfVersion : 0);
+            const movsOrd = (movimientos[mat] || []).map(function (m, idx) {
+                return { m: m, idx: idx, entRest: m.entregada, pendRest: m.pendiente, cubierto: 0 };
+            });
+            movsOrd.sort(function (a, b) {
+                if (a.m.pdfVersion !== b.m.pdfVersion) return a.m.pdfVersion - b.m.pdfVersion;
+                const fc = String(a.m.fecha || '').localeCompare(String(b.m.fecha || ''));
+                if (fc !== 0) return fc;
+                return String(a.m.nro || '').localeCompare(String(b.m.nro || ''));
+            });
             let entA = 0;
-            (entregasPorMat[mat] || []).forEach(function (ev) {
-                if (!versionCorte || ev.ver >= versionCorte) {
-                    entA = redondearCantidad(entA + ev.ent);
+            movsOrd.forEach(function (w) {
+                if (w.m.entregada > 0 && (!versionCorte || w.m.pdfVersion >= versionCorte)) {
+                    entA = redondearCantidad(entA + w.m.entregada);
                 }
             });
-            const movsItem = (movimientos[mat] || []).map(function (m) {
-                return Object.assign({}, m, { anteriorCorte: !!(versionCorte && m.pdfVersion < versionCorte) });
+            const cortesLista = Array.isArray(it.erp_cortes) ? it.erp_cortes.slice().sort(function (a, b) {
+                return (Number(a && a.ver) || 0) - (Number(b && b.ver) || 0);
+            }) : [];
+            if (cortesLista.length) {
+                cortesLista.forEach(function (c) {
+                    const cVer = Number(c && c.ver) || 0;
+                    let delta = (c && c.delta !== undefined && c.delta !== null)
+                        ? Number(c.delta)
+                        : ((Number(c && c.ent_despues) || 0) - (Number(c && c.ent_antes) || 0));
+                    delta = redondearCantidad(delta || 0);
+                    if (!(cVer > 0) || !(delta > 0)) return;
+                    for (let i = 0; i < movsOrd.length && delta > 0; i++) {
+                        const w = movsOrd[i];
+                        if (w.m.pdfVersion >= cVer || w.entRest <= 0) continue;
+                        const usa = redondearCantidad(Math.min(delta, w.entRest));
+                        w.entRest = redondearCantidad(w.entRest - usa);
+                        delta = redondearCantidad(delta - usa);
+                    }
+                    for (let i = 0; i < movsOrd.length && delta > 0; i++) {
+                        const w = movsOrd[i];
+                        if (w.m.pdfVersion >= cVer || w.pendRest <= 0) continue;
+                        const usa = redondearCantidad(Math.min(delta, w.pendRest));
+                        w.pendRest = redondearCantidad(w.pendRest - usa);
+                        w.cubierto = redondearCantidad(w.cubierto + usa);
+                        delta = redondearCantidad(delta - usa);
+                    }
+                });
+            } else if (versionCorte > 0) {
+                movsOrd.forEach(function (w) {
+                    if (w.m.pdfVersion < versionCorte && w.pendRest > 0) {
+                        w.cubierto = redondearCantidad(w.cubierto + w.pendRest);
+                        w.pendRest = 0;
+                    }
+                });
+            }
+            if (pendPdf <= 0 && entPdf > 0) {
+                movsOrd.forEach(function (w) {
+                    if (w.pendRest > 0) {
+                        w.cubierto = redondearCantidad(w.cubierto + w.pendRest);
+                        w.pendRest = 0;
+                    }
+                });
+            }
+            let curA = 0;
+            movsOrd.forEach(function (w) { curA = redondearCantidad(curA + w.pendRest); });
+            const movsItem = new Array(movsOrd.length);
+            movsOrd.forEach(function (w) {
+                const entCortada = !!(versionCorte && w.m.pdfVersion < versionCorte);
+                movsItem[w.idx] = Object.assign({}, w.m, {
+                    pendienteVigente: w.pendRest,
+                    cubiertoErp: w.cubierto,
+                    anteriorCorte: (entCortada && w.pendRest <= 0) || (w.m.pendiente > 0 && w.pendRest <= 0 && w.cubierto > 0)
+                });
             });
-            const curA = enCursoApp[mat] || 0;
             const disp = Math.max(0, redondearCantidad(pendPdf - entA - curA));
             const entTotal = redondearCantidad(Math.min(totalPdf, entPdf + entA));
 
             let estadoItem = 'pendiente';
-            if (pendPdf <= 0 && curA <= 0) estadoItem = 'completo_erp';
+            if (pendPdf <= 0 && entPdf > 0) estadoItem = 'completo_erp';
+            else if (pendPdf <= 0 && curA <= 0) estadoItem = 'completo_erp';
             else if (disp <= 0 && curA <= 0) estadoItem = 'completo';
             else if (disp <= 0 && curA > 0) estadoItem = 'solicitado';
             else if (entA > 0 || curA > 0 || entPdf > 0) estadoItem = 'parcial';
@@ -1352,7 +1407,8 @@
                     entregada_antes: entP,
                     entregada_despues: entN,
                     pendiente_antes: pendP,
-                    pendiente_despues: pendN
+                    pendiente_despues: pendN,
+                    entregada_cambio: Math.abs(entN - entP) > 1e-6 || (pendN <= 0 && entN > 0 && pendP > 0)
                 });
             }
         });

@@ -1507,6 +1507,7 @@
         .proy-mov-badge.ent { background: var(--success-suave); border-color: var(--success-borde); color: #184e39; }
         .proy-mov-badge.cur { background: var(--warning-suave); border-color: var(--warning-borde); color: #7c4d00; }
         .proy-mov-badge.sync { background: #eff6ff; border-color: #93c5fd; color: #1d4ed8; }
+        .proy-mov-badge.corte { background: #f1f5f9; border-color: #cbd5e1; color: #64748b; text-decoration: line-through; }
 
         .proy-imputacion {
             margin-top: 1rem;

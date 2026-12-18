@@ -176,6 +176,77 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(diffCamb.cambio === true && diffCamb.modificados.length === 1 && diffCamb.modificados[0].entregada_despues === 15
      && diffCamb.agregados.length === 1 && diffCamb.agregados[0].matricula === '03999999999',
      'resumirCambioErpProyecto detecta entregados modificados e ítems nuevos');
+  // Prevalencia ERP sobre pedidos PENDIENTE/PARCIAL de la app (erp_cortes FIFO)
+  {
+    const baseErp = {
+      id: '26P99M01__26P99M01_1', codigo: '26P99M01', requerimiento: '26P99M01_1',
+      tiene_codigo: true, pdf_version: 2, corte_en: '',
+      items: [
+        // A: pedido 10 en v1, ERP entregó los 10 (pend=0) -> sobrescrito como Entregado por ERP
+        { linea: 1, matricula: '00000000001', descripcion: 'Item A', um: 'Pieza', cantidad_total: 10, cantidad_entregada_pdf: 10, cantidad_pendiente_pdf: 0, corte_version: 2, erp_cortes: [{ ver: 2, ent_antes: 0, ent_despues: 10, delta: 10 }] },
+        // B: pedido 10 en v1, ERP NO entregó nada -> sigue vigente como Solicitado
+        { linea: 2, matricula: '00000000002', descripcion: 'Item B', um: 'Pieza', cantidad_total: 10, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 10 },
+        // C: pedido 10 en v1 (total 24), ERP entregó 6 -> 6 ERP + 4 siguen Solicitado + 14 disponibles
+        { linea: 3, matricula: '00000000003', descripcion: 'Item C', um: 'Pieza', cantidad_total: 24, cantidad_entregada_pdf: 6, cantidad_pendiente_pdf: 18, corte_version: 2, erp_cortes: [{ ver: 2, ent_antes: 0, ent_despues: 6, delta: 6 }] },
+        // D: PARCIAL en v1 (ped=10, ent=6, pend=4), ERP registró esos 6 -> 6 ERP sin duplicar + 4 siguen Solicitado + 14 disp
+        { linea: 4, matricula: '00000000004', descripcion: 'Item D', um: 'Pieza', cantidad_total: 24, cantidad_entregada_pdf: 6, cantidad_pendiente_pdf: 18, corte_version: 2, erp_cortes: [{ ver: 2, ent_antes: 0, ent_despues: 6, delta: 6 }] },
+        // E: ENTREGADO en v1 (ped=10, ent=10), ERP corrigió a 6 -> prevalece ERP = 6, disp = 18
+        { linea: 5, matricula: '00000000005', descripcion: 'Item E', um: 'Pieza', cantidad_total: 24, cantidad_entregada_pdf: 6, cantidad_pendiente_pdf: 18, corte_version: 2, erp_cortes: [{ ver: 2, ent_antes: 0, ent_despues: 6, delta: 6 }] },
+        // F: legacy corte_version=2 sin erp_cortes, pedido 10 en v1, ERP entregó 10 -> no duplica (curA=0)
+        { linea: 6, matricula: '00000000006', descripcion: 'Item F', um: 'Pieza', cantidad_total: 24, cantidad_entregada_pdf: 10, cantidad_pendiente_pdf: 14, corte_version: 2 }
+      ]
+    };
+    const pedsErp = [
+      { nro: 'P-E1', proyectoId: baseErp.id, estado: 'PENDIENTE', fecha: '2026-12-17 08:00', pdfVersion: 1, detalle: [
+        { matricula: '00000000001', cantidad: 10, cantidadEntregada: 0 },
+        { matricula: '00000000002', cantidad: 10, cantidadEntregada: 0 },
+        { matricula: '00000000003', cantidad: 10, cantidadEntregada: 0 },
+        { matricula: '00000000006', cantidad: 10, cantidadEntregada: 0 }
+      ] },
+      { nro: 'P-E2', proyectoId: baseErp.id, estado: 'PARCIAL', fecha: '2026-12-17 08:05', pdfVersion: 1, detalle: [
+        { matricula: '00000000004', cantidad: 10, cantidadEntregada: 6 }
+      ] },
+      { nro: 'P-E3', proyectoId: baseErp.id, estado: 'ENTREGADO', fecha: '2026-12-17 08:10', pdfVersion: 1, detalle: [
+        { matricula: '00000000005', cantidad: 10, cantidadEntregada: 10 }
+      ] }
+    ];
+    const rE = Nucleo.calcularEstadoProyecto(baseErp, pedsErp, []);
+    const byM = m => rE.items.find(x => x.matricula === m);
+    ok(byM('00000000001').estado_item === 'completo_erp' && byM('00000000001').en_curso_app === 0 && byM('00000000001').disponible === 0 && byM('00000000001').movimientos[0].anteriorCorte === true && byM('00000000001').movimientos[0].cubiertoErp === 10,
+       'ERP entrega total: sobrescribe pedido pendiente v1 como completo_erp (en_curso=0)');
+    ok(byM('00000000002').estado_item === 'solicitado' && byM('00000000002').en_curso_app === 10 && byM('00000000002').disponible === 0 && byM('00000000002').movimientos[0].anteriorCorte === false,
+       'ERP sin entrega: mantiene vigente en memoria lo solicitado por la app');
+    ok(byM('00000000003').entregada_total === 6 && byM('00000000003').en_curso_app === 4 && byM('00000000003').disponible === 14 && byM('00000000003').movimientos[0].cubiertoErp === 6 && byM('00000000003').movimientos[0].pendienteVigente === 4,
+       'ERP entrega parcial (6 de 10): 6 entregados por ERP y 4 siguen vigentes como solicitados');
+    ok(byM('00000000004').entregada_app === 0 && byM('00000000004').entregada_total === 6 && byM('00000000004').en_curso_app === 4 && byM('00000000004').disponible === 14,
+       'pedido PARCIAL app (6 ent / 4 pend) + ERP registra 6: no duplica los 6 y mantiene los 4 solicitados');
+    ok(byM('00000000005').entregada_app === 0 && byM('00000000005').entregada_total === 6 && byM('00000000005').en_curso_app === 0 && byM('00000000005').disponible === 18,
+       'ERP corrige entrega previa de la app (10 -> 6): siempre prevalece ERP');
+    ok(byM('00000000006').en_curso_app === 0 && byM('00000000006').disponible === 14,
+       'corte_version legado sin erp_cortes descarta pendiente v1 sin duplicar');
+
+    // Multi-versión v1 -> v2 -> v3 FIFO
+    const multi = {
+      id: 'M1', codigo: '26P99M02', tiene_codigo: true, pdf_version: 3, corte_en: '',
+      items: [{ linea: 1, matricula: '00000000010', cantidad_total: 24, cantidad_entregada_pdf: 10, cantidad_pendiente_pdf: 14, corte_version: 3,
+        erp_cortes: [{ ver: 2, ent_antes: 0, ent_despues: 6, delta: 6 }, { ver: 3, ent_antes: 6, ent_despues: 10, delta: 4 }] }]
+    };
+    const rM = Nucleo.calcularEstadoProyecto(multi, [
+      { nro: 'P-1', proyectoId: 'M1', estado: 'PENDIENTE', fecha: '2026-12-17 08:00', pdfVersion: 1, detalle: [{ matricula: '00000000010', cantidad: 10, cantidadEntregada: 0 }] },
+      { nro: 'P-2', proyectoId: 'M1', estado: 'PENDIENTE', fecha: '2026-12-17 09:00', pdfVersion: 2, detalle: [{ matricula: '00000000010', cantidad: 8, cantidadEntregada: 0 }] }
+    ], []);
+    ok(rM.items[0].en_curso_app === 8 && rM.items[0].disponible === 6 && rM.items[0].movimientos[0].pendienteVigente === 0 && rM.items[0].movimientos[1].pendienteVigente === 8,
+       'FIFO multiversión v1->v2->v3 absorbe P-1 (10) y mantiene P-2 (8) vigente');
+  }
+
+  // Cambio solo de total en ERP (ent_pdf=0 sin cambios) no debe crear corte_version
+  ok(diffCamb.modificados[0].entregada_cambio === true, 'resumirCambioErpProyecto marca entregada_cambio=true');
+  const diffSoloTot = Nucleo.resumirCambioErpProyecto(proyParcial, {
+    items: [{ matricula: '03001080024', cantidad_total: 25, cantidad_entregada_pdf: 0, cantidad_pendiente_pdf: 25 }]
+  });
+  ok(diffSoloTot.modificados.length === 1 && diffSoloTot.modificados[0].entregada_cambio === false,
+     'resumirCambioErpProyecto marca entregada_cambio=false cuando solo cambia el total');
+
 
   // Búsqueda
   const pValdez = INDICE_REAL.proyectos.find(x => x.id === '26P03M12__26P03M12_1');
@@ -186,7 +257,7 @@ console.log('\n• Núcleo: cálculo de saldos, antiduplicados y corte ERP');
   ok(Nucleo.buscarProyectos(lista, '', 'SIN_CODIGO').length === 0, 'filtro SIN_CODIGO excluye proyecto con código');
 }
 
-console.log('\n• Apps Script (Code.gs v2.7) en sandbox VM');
+console.log('\n• Apps Script (Code.gs v2.8) en sandbox VM');
 const PROPS_MAIL_MOCK = {
   MAILS_POR_LEGAJO_JSON: JSON.stringify({
     '10246': 'LVERA@EJEMPLO.LOCAL',
@@ -259,7 +330,7 @@ function crearSandboxGas(ghHandler) {
   // doGet version 2.1
   const { sandbox } = crearSandboxGas();
   const ping = JSON.parse(sandbox.doGet({ parameter: {} }).getContent());
-  ok(ping.version === '2.7', 'doGet reporta versión 2.7');
+  ok(ping.version === '2.8', 'doGet reporta versión 2.8');
 
   // Validar pedido diferido
   const basePedido = { obra: '26P03M12', cuenta: '1555111', centro_costo: '0642', ubicacion: '1551', uso: '', observaciones: 'Pedido proyecto' };
@@ -409,8 +480,10 @@ function crearSandboxGas(ghHandler) {
      && Array.isArray(prevUpd.historial_pdfs) && prevUpd.historial_pdfs.length === 1
      && prevUpd.items[0].cantidad_entregada_pdf === 4 && prevUpd.items[0].cantidad_pendiente_pdf === 6
      && prevUpd.items[0].corte_version === 2 && prevUpd.items[0].linea === 1
-     && prevUpd.items[1].cantidad_entregada_pdf === 0 && !prevUpd.items[1].corte_version,
-     'sobrescribe solo el entregado ERP del ítem cambiado (corte_version=2), conserva metadatos, línea e ítem sin cambios');
+     && prevUpd.items[1].cantidad_entregada_pdf === 0 && !prevUpd.items[1].corte_version
+     && Array.isArray(prevUpd.items[0].erp_cortes) && prevUpd.items[0].erp_cortes.length === 1
+     && prevUpd.items[0].erp_cortes[0].delta === 4 && prevUpd.items[0].erp_cortes[0].ver === 2,
+     'sobrescribe solo el entregado ERP del ítem cambiado (corte_version=2 + erp_cortes delta=4), conserva metadatos, línea e ítem sin cambios');
 
   // Validar pedido NULL (imputación diferida completa) y entrega con <= 10 claves en dispatch
   const payloadNull = {
