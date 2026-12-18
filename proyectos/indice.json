@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "actualizado_en": "2026-12-18 08:21:55",
+  "actualizado_en": "2026-12-18 08:22:07",
   "proyectos": [
     {
       "id": "SIN-COD__2563914",
@@ -3351,107 +3351,6 @@
           "en_maestro": true,
           "cantidad_total": 57,
           "cantidad_entregada_pdf": 57,
-          "cantidad_pendiente_pdf": 0
-        }
-      ]
-    },
-    {
-      "id": "7NOV26__26P01M01",
-      "codigo": "7NOV26",
-      "requerimiento": "26P01M01",
-      "fecha_requisicion": "",
-      "referencia": "26P01M01- DIAZ MARCIA - JM ROSAS - SE",
-      "tiene_codigo": true,
-      "cuenta": "1555111",
-      "centro_costo": "0642",
-      "ubicacion": "1551",
-      "uso_en_entrega": true,
-      "imputacion_en_entrega": false,
-      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
-      "pdf_version": 1,
-      "corte_en": "",
-      "subido_por": "ECKERT, ENZO EMANUEL",
-      "subido_legajo": "11123",
-      "subido_en": "2026-12-18 08:20:09",
-      "items": [
-        {
-          "linea": 2,
-          "matricula": "03001080024",
-          "descripcion": "Poste de eucalipto CCA 8m",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 3,
-          "matricula": "03299000027",
-          "descripcion": "Precinto de sujeción para haz de fases",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 5,
-          "cantidad_entregada_pdf": 5,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 4,
-          "matricula": "03300103129",
-          "descripcion": "Arandela MN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 31,
-          "cantidad_entregada_pdf": 4,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 5,
-          "matricula": "03303051529",
-          "descripcion": "Tilla con ojal MN",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 515,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 6,
-          "matricula": "03291501029",
-          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 7,
-          "matricula": "13330326309",
-          "descripcion": "Fusible Tipo Neozed de 63 A",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 8,
-          "matricula": "13300310000",
-          "descripcion": "Pinza de Retención para Acometida Domiciliaria",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 2,
-          "cantidad_entregada_pdf": 2,
-          "cantidad_pendiente_pdf": 0
-        },
-        {
-          "linea": 9,
-          "matricula": "03291508024",
-          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
-          "um": "Pieza",
-          "en_maestro": true,
-          "cantidad_total": 3,
-          "cantidad_entregada_pdf": 3,
           "cantidad_pendiente_pdf": 0
         }
       ]
@@ -14616,6 +14515,112 @@
       "eliminado_legajo": "11123",
       "motivo_eliminacion": "manual",
       "lote_eliminacion": "del-1797592915416"
+    },
+    {
+      "id": "7NOV26__26P01M01",
+      "codigo": "7NOV26",
+      "requerimiento": "26P01M01",
+      "fecha_requisicion": "",
+      "referencia": "26P01M01- DIAZ MARCIA - JM ROSAS - SE",
+      "tiene_codigo": true,
+      "cuenta": "1555111",
+      "centro_costo": "0642",
+      "ubicacion": "1551",
+      "uso_en_entrega": true,
+      "imputacion_en_entrega": false,
+      "archivo_pdf": "proyectos/pdfs/proyectos 18-12-26.pdf",
+      "pdf_version": 1,
+      "corte_en": "",
+      "subido_por": "ECKERT, ENZO EMANUEL",
+      "subido_legajo": "11123",
+      "subido_en": "2026-12-18 08:20:09",
+      "items": [
+        {
+          "linea": 2,
+          "matricula": "03001080024",
+          "descripcion": "Poste de eucalipto CCA 8m",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 3,
+          "matricula": "03299000027",
+          "descripcion": "Precinto de sujeción para haz de fases",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 5,
+          "cantidad_entregada_pdf": 5,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 4,
+          "matricula": "03300103129",
+          "descripcion": "Arandela MN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 31,
+          "cantidad_entregada_pdf": 4,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 5,
+          "matricula": "03303051529",
+          "descripcion": "Tilla con ojal MN",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 515,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 6,
+          "matricula": "03291501029",
+          "descripcion": "Conector Dentado con Portafusible 16-95/4-10mm² Al/Cu",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 7,
+          "matricula": "13330326309",
+          "descripcion": "Fusible Tipo Neozed de 63 A",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 8,
+          "matricula": "13300310000",
+          "descripcion": "Pinza de Retención para Acometida Domiciliaria",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 2,
+          "cantidad_entregada_pdf": 2,
+          "cantidad_pendiente_pdf": 0
+        },
+        {
+          "linea": 9,
+          "matricula": "03291508024",
+          "descripcion": "Conector Derivador de Neutro Preensamblado a Concéntrico",
+          "um": "Pieza",
+          "en_maestro": true,
+          "cantidad_total": 3,
+          "cantidad_entregada_pdf": 3,
+          "cantidad_pendiente_pdf": 0
+        }
+      ],
+      "eliminado_en": "2026-12-18 08:22:07",
+      "eliminado_por": "ECKERT, ENZO EMANUEL",
+      "eliminado_legajo": "11123",
+      "motivo_eliminacion": "manual",
+      "lote_eliminacion": "del-1797592927743"
     }
   ]
 }
